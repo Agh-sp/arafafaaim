@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+#include <limits>
 #include <sstream>
 
 class Vector
@@ -227,7 +229,10 @@ public:
             vector.z = z / length;
         }
         else
-            vector.x = vector.y = 0.0f; vector.z = 1.0f;
+        {
+            vector.x = vector.y = 0.0f;
+            vector.z = 1.0f;
+        }
 
         return vector;
     }
