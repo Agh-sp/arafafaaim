@@ -1,5 +1,7 @@
-﻿#include "includes.h"
+#pragma once
+#include "includes.h"
 #include "xor.h"
+#include "vector.h"
 
 #include <ShlObj_core.h>
 #pragma comment(lib,"shell32")
@@ -50,13 +52,15 @@ static int aimPosSelected = 0;
 const char* boxShape[] = { "3D", "2D" };
 const char* linePos[] = { "Bottom", "Middle", "Top" };
 const char* aimPos[] = { "Head", "Throat", "Body" };
-const char* aimKey[] = { "Capslock", "Shift", "CTRL", "L Click", "R Click" };
+const char* aimKey[] = { "Capslock", "Shift", "CTRL", "Alt", "L Click", "R Click" };
 const char* enemyTeam[] = { "Zula", "Gladio", "All" };
 int enemyTeamSelected;
 
 bool isaimbotting;
 float aimFov = 120.f;
 float aimSmooth = 1.00f;
+float bestAimDist = 120.f;
+uint32_t bestEntity = 0;
 
 struct ProcessInfo {
 	HWND targetHWND;
@@ -120,14 +124,24 @@ features lithellx;
 
 static std::string string_To_UTF8(const std::string& str)
 {
+	if (str.empty())
+		return std::string();
+
 	int nwLen = ::MultiByteToWideChar(CP_ACP, 0, str.c_str(), -1, NULL, 0);
+	if (nwLen <= 0)
+		return str;
 
 	wchar_t* pwBuf = new wchar_t[nwLen + 1];
-	ZeroMemory(pwBuf, nwLen * 2 + 2);
+	ZeroMemory(pwBuf, (nwLen + 1) * sizeof(wchar_t));
 
-	::MultiByteToWideChar(CP_ACP, 0, str.c_str(), str.length(), pwBuf, nwLen);
+	::MultiByteToWideChar(CP_ACP, 0, str.c_str(), (int)str.length(), pwBuf, nwLen);
 
-	int nLen = ::WideCharToMultiByte(CP_UTF8, 0, pwBuf, -1, NULL, NULL, NULL, NULL);
+	int nLen = ::WideCharToMultiByte(CP_UTF8, 0, pwBuf, -1, NULL, 0, NULL, NULL);
+	if (nLen <= 0)
+	{
+		delete[] pwBuf;
+		return str;
+	}
 
 	char* pBuf = new char[nLen + 1];
 	ZeroMemory(pBuf, nLen + 1);
@@ -147,7 +161,6 @@ static std::string string_To_UTF8(const std::string& str)
 
 static void DrawStrokeText(int x, int y, RGBA* color, const char* str)
 {
-	ImFont a;
 	std::string utf_8_1 = std::string(str);
 	std::string utf_8_2 = string_To_UTF8(utf_8_1);
 	ImGui::GetForegroundDrawList()->AddText(ImVec2(x, y - 1), ImGui::ColorConvertFloat4ToU32(ImVec4(1 / 255.0, 1 / 255.0, 1 / 255.0, 255 / 255.0)), utf_8_2.c_str());
@@ -216,15 +229,17 @@ static void DrawLine(int x1, int y1, int x2, int y2, RGBA* color, int thickness)
 template <class dataType>
 dataType readmem(DWORD addressToRead)
 {
-	dataType rpmbuffer;
-	ReadProcessMemory(hProcess, (PVOID)addressToRead, &rpmbuffer, sizeof(rpmbuffer), 0);
+	dataType rpmbuffer{};
+	if (hProcess)
+		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, &rpmbuffer, sizeof(rpmbuffer), 0);
 	return rpmbuffer;
 }
 
 template <class data>
 void readmemB(DWORD addressToRead, data* handle, SIZE_T size)
 {
-	ReadProcessMemory(hProcess, (PVOID)addressToRead, handle, size, 0);
+	if (hProcess && handle && size > 0)
+		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, handle, size, 0);
 }
 
 uintptr_t getProcessIdByName(const char* processName)
@@ -296,13 +311,24 @@ bool AimKey()
 {
 	switch (aimKeySelected)
 	{
-	case 0: return GetAsyncKeyState(VK_CAPITAL); break;
-	case 1: return GetAsyncKeyState(VK_SHIFT); break;
-	case 2: return GetAsyncKeyState(VK_CONTROL); break;
-	case 3: return GetAsyncKeyState(LVKF_ALT); break;
-	case 4: return GetAsyncKeyState(VK_LBUTTON); break;
-	case 5: return GetAsyncKeyState(VK_RBUTTON); break;
-	default: break;
+	case 0: return (GetAsyncKeyState(VK_CAPITAL) & 0x8000) != 0;
+	case 1: return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+	case 2: return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+	case 3: return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+	case 4: return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+	case 5: return (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+	default: return false;
+	}
+}
+
+float GetAimHeightOffset()
+{
+	switch (aimPosSelected)
+	{
+	case 0: return 22.f; // Head
+	case 1: return 15.f; // Throat
+	case 2: return 5.f;  // Body
+	default: return 15.f;
 	}
 }
 
@@ -337,13 +363,13 @@ void Cross(int CenterX, int CenterY)
 
 int SendMoveInput(float dwx, float dwy) {
 
-	INPUT Inputs[3] = { 0 };
-	Inputs[0].type = INPUT_MOUSE;
-	Inputs[0].mi.dx = (LONG)dwx; // X Ekseni
-	Inputs[0].mi.dy = (LONG)dwy; // Y Ekseni
-	Inputs[0].mi.dwFlags = MOUSEEVENTF_MOVE;
+	INPUT Input = { 0 };
+	Input.type = INPUT_MOUSE;
+	Input.mi.dx = (LONG)dwx; // X Ekseni
+	Input.mi.dy = (LONG)dwy; // Y Ekseni
+	Input.mi.dwFlags = MOUSEEVENTF_MOVE;
 
-	SendInput(3, Inputs, sizeof(INPUT));
+	SendInput(1, &Input, sizeof(INPUT));
 	return true;
 }
 
@@ -351,9 +377,12 @@ static void MoveCross()
 {
 	float TargetX = 0;
 	float TargetY = 0;
+	float smooth = (aimSmooth > 0.0f) ? aimSmooth : 1.0f;
 
 	Vector RootPos = readmem<Vector>(pEntityX + 0x3DC);
-	Vector spos2; WorldToScreen(Vector(RootPos.x, RootPos.z += 15.f, RootPos.y), spos2, TempMatrix);
+	Vector spos2;
+	if (!WorldToScreen(Vector(RootPos.x, RootPos.z + GetAimHeightOffset(), RootPos.y), spos2, TempMatrix))
+		return;
 
 	if (spos2.x != 0 || spos2.y != 0)
 	{
@@ -364,15 +393,15 @@ static void MoveCross()
 			{
 				if (spos2.x > ScreenCenterX)
 				{
-					TargetX = -(ScreenCenterX - spos2.x);
-					TargetX /= aimSmooth;
+					TargetX = -(float)(ScreenCenterX - spos2.x);
+					TargetX /= smooth;
 					if (TargetX + ScreenCenterX > ScreenCenterX * 2) TargetX = 0;
 				}
 
 				if (spos2.x < ScreenCenterX)
 				{
-					TargetX = spos2.x - ScreenCenterX;
-					TargetX /= aimSmooth;
+					TargetX = spos2.x - (float)ScreenCenterX;
+					TargetX /= smooth;
 					if (TargetX + ScreenCenterX < 0) TargetX = 0;
 				}
 			}
@@ -382,28 +411,31 @@ static void MoveCross()
 			{
 				if (spos2.y > ScreenCenterY)
 				{
-					TargetY = -(ScreenCenterY - spos2.y);
-					TargetY /= aimSmooth;
+					TargetY = -(float)(ScreenCenterY - spos2.y);
+					TargetY /= smooth;
 					if (TargetY + ScreenCenterY > ScreenCenterY * 2) TargetY = 0;
 				}
 
 				if (spos2.y < ScreenCenterY)
 				{
-					TargetY = spos2.y - ScreenCenterY;
-					TargetY /= aimSmooth;
+					TargetY = spos2.y - (float)ScreenCenterY;
+					TargetY /= smooth;
 					if (TargetY + ScreenCenterY < 0) TargetY = 0;
 				}
 			}
-			SendMoveInput((int)TargetX, (int)TargetY);
+			SendMoveInput(TargetX, TargetY);
 		}
 	}
 }
 
 void Aimbot()
 {
-	if (pEntityX)
+	if (AimKey())
 	{
-		if (AimKey()/* && isAlive(entityx)*/)
+		if (!pEntityX && bestEntity)
+			pEntityX = bestEntity;
+
+		if (pEntityX)
 		{
 			isaimbotting = true;
 			MoveCross();
@@ -411,22 +443,23 @@ void Aimbot()
 		else
 		{
 			isaimbotting = false;
-			pEntityX = 0;
 		}
 	}
 	else
+	{
 		isaimbotting = false;
+		pEntityX = bestEntity;
+	}
 }
 
 void SetEnemy(uint32_t pEntity, Vector RootPos)
 {
-	float max = 30.f;
-
 	Vector enemyPos;
-	WorldToScreen(Vector(RootPos.x, RootPos.z, RootPos.y), enemyPos, TempMatrix);
+	if (!WorldToScreen(Vector(RootPos.x, RootPos.z + GetAimHeightOffset(), RootPos.y), enemyPos, TempMatrix))
+		return;
 
-	if (GetClosestPlayerToCrossHair(enemyPos, max, aimFov))
-		pEntityX = pEntity;
+	if (GetClosestPlayerToCrossHair(enemyPos, bestAimDist, aimFov))
+		bestEntity = pEntity;
 }
 
 void DrawESPBox(Vector Head, Vector Foot, RGBA* dwColor, int thickness)
@@ -537,7 +570,6 @@ namespace Render
 
 		LoopESP();
 
-		ApplyDarkTheme();
 		ImGui::GetIO().MouseDrawCursor = menu;
 		if (menu)
 		{
@@ -548,12 +580,16 @@ namespace Render
 			ImGui::Separator();
 
 			ImGui::Checkbox(XorString("Enable ESP"), &lithellx.esp.box);
+			ImGui::PushItemWidth(100);
+			ImGui::Combo(XorString("##espbox"), &boxSelected, boxShape, IM_ARRAYSIZE(boxShape));
+			ImGui::PopItemWidth();
 
 			ImGui::Checkbox(XorString("Show Distance"), &lithellx.esp.distance);
 
 			ImGui::Checkbox(XorString("Draw Lines"), &lithellx.esp.line);
 			ImGui::PushItemWidth(100);
 			ImGui::Combo(XorString("##espline"), &lineSelected, linePos, IM_ARRAYSIZE(linePos));
+			ImGui::PopItemWidth();
 
 			ImGui::Checkbox(XorString("Show Grenades"), &lithellx.esp.grenade);
 
@@ -571,10 +607,12 @@ namespace Render
 			ImGui::Text(XorString("Aim Position:"));
 			ImGui::PushItemWidth(100);
 			ImGui::Combo(XorString("##aimpos"), &aimPosSelected, aimPos, IM_ARRAYSIZE(aimPos));
+			ImGui::PopItemWidth();
 
 			ImGui::Text(XorString("Aim Key:"));
 			ImGui::PushItemWidth(100);
 			ImGui::Combo(XorString("##aimkey"), &aimKeySelected, aimKey, IM_ARRAYSIZE(aimKey));
+			ImGui::PopItemWidth();
 
 			ImGui::Text(XorString("Aim FOV:"));
 			ImGui::SliderFloat(XorString("##aimfov"), &aimFov, 60.f, 120.f, XorString("%.2f"));
@@ -601,12 +639,15 @@ static void CleanuoD3D()
 {
 	if (p_Device != NULL)
 	{
-		p_Device->EndScene();
 		p_Device->Release();
+		p_Device = NULL;
 	}
 
 	if (p_Object != NULL)
+	{
 		p_Object->Release();
+		p_Object = NULL;
+	}
 }
 
 static int isTopWin()
@@ -627,22 +668,27 @@ static void SetWindowToTarget()
 		HWND XGameWnd = FindWindow(XorString("acknex_mainwin"), 0);
 		if (XGameWnd)
 		{
-			ZeroMemory(&GameRect, sizeof(GameRect));
-			GetWindowRect(XGameWnd, &GameRect);
-			Width = GameRect.right - GameRect.left;
-			Height = GameRect.bottom - GameRect.top;
-			DWORD dwStyle = GetWindowLong(XGameWnd, GWL_STYLE);
-
-			if (dwStyle & WS_BORDER)
+			RECT clientRect = { 0 };
+			POINT xy = { 0, 0 };
+			if (GetClientRect(XGameWnd, &clientRect) && ClientToScreen(XGameWnd, &xy))
 			{
-				GameRect.top += 32;
-				Height -= 39;
+				int newWidth = clientRect.right - clientRect.left;
+				int newHeight = clientRect.bottom - clientRect.top;
+				if (newWidth > 0 && newHeight > 0)
+				{
+					GameRect.left = xy.x;
+					GameRect.top = xy.y;
+					GameRect.right = xy.x + newWidth;
+					GameRect.bottom = xy.y + newHeight;
+					Width = newWidth;
+					Height = newHeight;
+					ScreenCenterX = Width / 2;
+					ScreenCenterY = Height / 2;
+					MoveWindow(MyWnd, GameRect.left, GameRect.top, Width, Height, true);
+				}
 			}
-			ScreenCenterX = Width / 2;
-			ScreenCenterY = Height / 2;
-			MoveWindow(MyWnd, GameRect.left, GameRect.top, Width, Height, true);
 		}
-		Sleep(5);
+		Sleep(10);
 	}
 }
 
@@ -680,15 +726,14 @@ static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM l
 		exit(4);
 		break;
 	case WM_SIZE:
-		if (p_Device != NULL && wParam != SIZE_MINIMIZED)
+		if (p_Device != NULL && wParam != SIZE_MINIMIZED && LOWORD(lParam) > 0 && HIWORD(lParam) > 0)
 		{
 			ImGui_ImplDX9_InvalidateDeviceObjects();
 			p_Params.BackBufferWidth = LOWORD(lParam);
 			p_Params.BackBufferHeight = HIWORD(lParam);
 			HRESULT hr = p_Device->Reset(&p_Params);
-			if (hr == D3DERR_INVALIDCALL)
-				IM_ASSERT(0);
-			ImGui_ImplDX9_CreateDeviceObjects();
+			if (SUCCEEDED(hr))
+				ImGui_ImplDX9_CreateDeviceObjects();
 		}
 		break;
 	default:
@@ -700,29 +745,27 @@ static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM l
 
 static HRESULT DirectXInit(HWND hWnd)
 {
-	CreateThread(0, 0, (LPTHREAD_START_ROUTINE)SetWindowToTarget, 0, 0, 0);
-
-	WNDCLASSEX wClass =
-	{
-		sizeof(WNDCLASSEX),0,WinProc,0,0,nullptr,LoadIcon(nullptr, IDI_APPLICATION),LoadCursor(nullptr, IDC_ARROW),nullptr,nullptr, M_Name,LoadIcon(nullptr, IDI_APPLICATION)
-	};
-
-	if (!RegisterClassEx(&wClass))
-		exit(1);
-
-	GameWnd = FindWindow(XorString("litzext"), 0);
+	GameWnd = FindWindow(XorString("acknex_mainwin"), 0);
 	if (GameWnd)
 	{
 		GetClientRect(GameWnd, &GameRect);
-		POINT xy;
+		POINT xy = { 0, 0 };
 		ClientToScreen(GameWnd, &xy);
 		GameRect.left = xy.x;
 		GameRect.top = xy.y;
 
-		Width = GameRect.right;
-		Height = GameRect.bottom;
+		if (GameRect.right > 0 && GameRect.bottom > 0)
+		{
+			Width = GameRect.right;
+			Height = GameRect.bottom;
+		}
+		ScreenCenterX = Width / 2;
+		ScreenCenterY = Height / 2;
 	}
 	else exit(2);
+
+	CreateThread(0, 0, (LPTHREAD_START_ROUTINE)SetWindowToTarget, 0, 0, 0);
+
 	DwmExtendFrameIntoClientArea(MyWnd, &Margin);
 
 	SetWindowLong(MyWnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
@@ -744,41 +787,51 @@ static HRESULT DirectXInit(HWND hWnd)
 	if (FAILED(p_Object->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &p_Params, 0, &p_Device)))
 	{
 		p_Object->Release();
+		p_Object = NULL;
 		exit(4);
 	}
 
 	ImGui::CreateContext();
+	Render::ApplyDarkTheme();
 	ImGui_ImplWin32_Init(hWnd);
 	ImGui_ImplDX9_Init(p_Device);
 	p_Object->Release();
+	p_Object = NULL;
 
 	return S_OK;
 }
 
 void RenderFrame() {
+	if (!p_Device)
+		return;
 
-	p_Params.BackBufferHeight = rHeight;
-	p_Params.BackBufferWidth = rWidth;
-	p_Device->Reset(&p_Params);
 	p_Device->Clear(0, 0, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
-	p_Device->BeginScene();
-
-	tWnd = FindWindow(XorString("acknex_mainwin"), 0);
-	if (tWnd == GetForegroundWindow())
+	if (SUCCEEDED(p_Device->BeginScene()))
 	{
-		ImGui_ImplDX9_NewFrame();
-		ImGui_ImplWin32_NewFrame();
-		ImGui::NewFrame();
-		Render::DrawMenu(p_Device);
+		tWnd = FindWindow(XorString("acknex_mainwin"), 0);
+		if (tWnd && tWnd == GetForegroundWindow())
+		{
+			ImGui_ImplDX9_NewFrame();
+			ImGui_ImplWin32_NewFrame();
+			ImGui::NewFrame();
+			Render::DrawMenu(p_Device);
+		}
+
+		p_Device->EndScene();
 	}
 
-	p_Device->EndScene();
-	p_Device->PresentEx(0, 0, 0, 0, 0);
+	HRESULT result = p_Device->PresentEx(0, 0, 0, 0, 0);
+	if (result == D3DERR_DEVICELOST && p_Device->TestCooperativeLevel() == D3DERR_DEVICENOTRESET)
+	{
+		ImGui_ImplDX9_InvalidateDeviceObjects();
+		if (SUCCEEDED(p_Device->Reset(&p_Params)))
+			ImGui_ImplDX9_CreateDeviceObjects();
+	}
 }
 
 WPARAM MainLoop()
 {
-	static RECT old_rc;
+	static RECT old_rc = { 0 };
 	ZeroMemory(&Message, sizeof(MSG));
 
 	while (Message.message != WM_QUIT)
@@ -789,55 +842,70 @@ WPARAM MainLoop()
 			DispatchMessage(&Message);
 		}
 
+		if (!IsWindow(GameWnd))
+			GameWnd = FindWindow(XorString("acknex_mainwin"), 0);
+
 		HWND hwnd_active = GetForegroundWindow();
 
-		if (hwnd_active == GameWnd) {
+		if (GameWnd && hwnd_active == GameWnd) {
 			HWND hwndtest = GetWindow(hwnd_active, GW_HWNDPREV);
-			SetWindowPos(MyWnd, hwndtest, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+			if (hwndtest != MyWnd)
+				SetWindowPos(MyWnd, hwndtest ? hwndtest : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 		}
-		RECT rc;
-		POINT xy;
 
-		ZeroMemory(&rc, sizeof(RECT));
-		ZeroMemory(&xy, sizeof(POINT));
-		GetClientRect(GameWnd, &rc);
-		ClientToScreen(GameWnd, &xy);
-		rc.left = xy.x;
-		rc.top = xy.y;
-
-		ImGuiIO& io = ImGui::GetIO();
-		io.ImeWindowHandle = GameWnd;
-
-		POINT p;
-		GetCursorPos(&p);
-		io.MousePos.x = p.x - xy.x;
-		io.MousePos.y = p.y - xy.y;
-
-		if (GetAsyncKeyState(VK_LBUTTON))
+		if (GameWnd)
 		{
-			io.MouseDown[0] = true;
-			io.MouseClicked[0] = true;
-			io.MouseClickedPos[0].x = io.MousePos.x;
-			io.MouseClickedPos[0].x = io.MousePos.y;
-		}
-		else
-			io.MouseDown[0] = false;
-		if (rc.left != old_rc.left || rc.right != old_rc.right || rc.top != old_rc.top || rc.bottom != old_rc.bottom)
-		{
-			old_rc = rc;
+			RECT rc;
+			POINT xy;
 
-			Width = rc.right;
-			Height = rc.bottom;
+			ZeroMemory(&rc, sizeof(RECT));
+			ZeroMemory(&xy, sizeof(POINT));
+			GetClientRect(GameWnd, &rc);
+			ClientToScreen(GameWnd, &xy);
+			rc.left = xy.x;
+			rc.top = xy.y;
 
-			p_Params.BackBufferWidth = Width;
-			p_Params.BackBufferHeight = Height;
-			SetWindowPos(MyWnd, (HWND)0, xy.x, xy.y, Width, Height, SWP_NOREDRAW);
-			p_Device->Reset(&p_Params);
+			ImGuiIO& io = ImGui::GetIO();
+			io.ImeWindowHandle = GameWnd;
+
+			POINT p;
+			GetCursorPos(&p);
+			io.MousePos.x = (float)(p.x - xy.x);
+			io.MousePos.y = (float)(p.y - xy.y);
+
+			if (GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+			{
+				io.MouseDown[0] = true;
+				io.MouseClicked[0] = true;
+				io.MouseClickedPos[0].x = io.MousePos.x;
+				io.MouseClickedPos[0].y = io.MousePos.y;
+			}
+			else
+				io.MouseDown[0] = false;
+
+			if (rc.right > 0 && rc.bottom > 0 &&
+				(rc.left != old_rc.left || rc.right != old_rc.right || rc.top != old_rc.top || rc.bottom != old_rc.bottom))
+			{
+				old_rc = rc;
+
+				Width = rc.right;
+				Height = rc.bottom;
+				ScreenCenterX = Width / 2;
+				ScreenCenterY = Height / 2;
+
+				p_Params.BackBufferWidth = Width;
+				p_Params.BackBufferHeight = Height;
+				SetWindowPos(MyWnd, (HWND)0, xy.x, xy.y, Width, Height, SWP_NOREDRAW | SWP_NOACTIVATE);
+				ImGui_ImplDX9_InvalidateDeviceObjects();
+				if (SUCCEEDED(p_Device->Reset(&p_Params)))
+					ImGui_ImplDX9_CreateDeviceObjects();
+			}
 		}
 		RenderFrame();
-
 	}
 	ImGui_ImplDX9_Shutdown();
+	ImGui_ImplWin32_Shutdown();
+	ImGui::DestroyContext();
 
 	CleanuoD3D();
 	DestroyWindow(MyWnd);
@@ -847,13 +915,11 @@ WPARAM MainLoop()
 
 DWORD InitializeOverlayWindow()
 {
-	const MARGINS margins = { -1 ,-1, -1, -1 };
 	WNDCLASSEXA wc;
-	MSG Msg;
 	HINSTANCE hInstance = 0;
 	wc.cbSize = sizeof(WNDCLASSEX);
 	wc.style = CS_HREDRAW | CS_VREDRAW;
-	wc.lpfnWndProc = DefWindowProc;
+	wc.lpfnWndProc = WinProc;
 	wc.cbClsExtra = 0;
 	wc.cbWndExtra = 0;
 	wc.hInstance = (HINSTANCE)hInstance;
@@ -870,7 +936,7 @@ DWORD InitializeOverlayWindow()
 		XorString("litzext"),
 		XorString("litzext"),
 		WS_POPUP | WS_VISIBLE,
-		GameRect.left, GameRect.top, 1920, 1080,
+		GameRect.left, GameRect.top, Width, Height,
 		NULL, NULL, hInstance, 0);
 
 	SetLayeredWindowAttributes(MyWnd, RGB(0, 0, 0), 255, LWA_ALPHA);

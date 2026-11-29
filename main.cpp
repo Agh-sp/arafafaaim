@@ -1,4 +1,4 @@
-﻿#pragma warning( disable : 4995 )
+#pragma warning( disable : 4995 )
 #pragma warning( disable : 4616 )
 #pragma warning( disable : 3491 )
 #pragma warning( disable : 1097 )
@@ -43,10 +43,10 @@
 
 using namespace std;
 
-#define isLocalPlayer strstr(entity_handle, "FPS_") && strstr(entity_handle, "_MESH.MDL")
-#define isPlayer strstr(entity_handle, "CHAR_") && strstr(entity_handle, "_MESH.MDL")
-#define ZulaTeam strstr(entity_handle, "CHAR_HALIL") || strstr(entity_handle, "CHAR_CEMAL") || strstr(entity_handle, "CHAR_AZAD") || strstr(entity_handle, "CHAR_DAYI") || strstr(entity_handle, "CHAR_TAHIR") || strstr(entity_handle, "CHAR_CETIN") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_SAMIL") || strstr(entity_handle, "CHAR_CUMALI") || strstr(entity_handle, "CHAR_POKADIN") || strstr(entity_handle, "CHAR_BAHRAM") || strstr(entity_handle, "CHAR_LEYLA") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_ALMANCI")
-#define GladioTeam strstr(entity_handle, "CHAR_AZER") || strstr(entity_handle, "CHAR_PIERRE") || strstr(entity_handle, "CHAR_BOB") || strstr(entity_handle, "CHAR_AVI") || strstr(entity_handle, "CHAR_EDWARD") || strstr(entity_handle, "CHAR_GEORGE") || strstr(entity_handle,"CHAR_IVAN") || strstr(entity_handle, "CHAR_JACK") || strstr(entity_handle, "CHAR_ROSA") || strstr(entity_handle, "CHAR_PABLO") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_SALAH") || strstr(entity_handle, "CHAR_XENO") || strstr(entity_handle, "CHAR_KIERA") || strstr(entity_handle, "CHAR_ASYALI")
+#define isLocalPlayer (strstr(entity_handle, "FPS_") && strstr(entity_handle, "_MESH.MDL"))
+#define isPlayer (strstr(entity_handle, "CHAR_") && strstr(entity_handle, "_MESH.MDL"))
+#define ZulaTeam (strstr(entity_handle, "CHAR_HALIL") || strstr(entity_handle, "CHAR_CEMAL") || strstr(entity_handle, "CHAR_AZAD") || strstr(entity_handle, "CHAR_DAYI") || strstr(entity_handle, "CHAR_TAHIR") || strstr(entity_handle, "CHAR_CETIN") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_SAMIL") || strstr(entity_handle, "CHAR_CUMALI") || strstr(entity_handle, "CHAR_POKADIN") || strstr(entity_handle, "CHAR_BAHRAM") || strstr(entity_handle, "CHAR_LEYLA") || strstr(entity_handle, "CHAR_ALMANCI"))
+#define GladioTeam (strstr(entity_handle, "CHAR_AZER") || strstr(entity_handle, "CHAR_PIERRE") || strstr(entity_handle, "CHAR_BOB") || strstr(entity_handle, "CHAR_AVI") || strstr(entity_handle, "CHAR_EDWARD") || strstr(entity_handle, "CHAR_GEORGE") || strstr(entity_handle, "CHAR_IVAN") || strstr(entity_handle, "CHAR_JACK") || strstr(entity_handle, "CHAR_ROSA") || strstr(entity_handle, "CHAR_PABLO") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_SALAH") || strstr(entity_handle, "CHAR_XENO") || strstr(entity_handle, "CHAR_KIERA") || strstr(entity_handle, "CHAR_ASYALI"))
 
 void processCheat(uint32_t pEntity, Vector RootPos, float distance, bool isTeamValid)
 {
@@ -78,10 +78,10 @@ void processCheat(uint32_t pEntity, Vector RootPos, float distance, bool isTeamV
 		}
 
 		char xdist[64];
-		sprintf(xdist, "%.fm", distance);
+		snprintf(xdist, sizeof(xdist), "%.fm", distance);
 
 		if (lithellx.esp.distance)
-			DrawStrokeText(vFeet.x - (strlen(xdist) * 7 / 2), vFeet.y, &Col.yellow, xdist);
+			DrawStrokeText(vFeet.x - (int)(strlen(xdist) * 7 / 2), vFeet.y, &Col.yellow, xdist);
 
 		if (lithellx.aim.aimbot)
 			SetEnemy(pEntity, RootPos);
@@ -90,92 +90,107 @@ void processCheat(uint32_t pEntity, Vector RootPos, float distance, bool isTeamV
 
 void LoopESP()
 {
+	if (!hProcess)
+		return;
+
 	if (baseAddr == 0)
 		baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
 
-	pEntity = readmem<uint32_t>(baseAddr + 0x265E6C);
-	while (pEntity)
+	if (baseAddr == 0)
+		return;
+
+	bestAimDist = aimFov;
+	bestEntity = 0;
+	bool lockedEntitySeen = false;
+
+	uint32_t matViewProj = readmem<uint32_t>(baseAddr + 0x243F8C);
+	if (matViewProj != 0)
 	{
-		if (pEntity != NULL)
+		D3DXMATRIX Draw = readmem<D3DXMATRIX>(matViewProj);
+		if (Draw._44 != 0.0f)
+			TempMatrix = Draw;
+	}
+
+	pEntity = readmem<uint32_t>(baseAddr + 0x265E6C);
+	int maxIterations = 4096;
+	while (pEntity && maxIterations-- > 0)
+	{
+		if (pEntity == pEntityX)
+			lockedEntitySeen = true;
+
+		char entity_handle[64] = { 0 };
+		uint32_t EntityHandle = readmem<uint32_t>(pEntity + 0xC);
+		if (EntityHandle != 0)
 		{
-			char entity_handle[26];
-			uint32_t EntityHandle = readmem<uint32_t>(pEntity + 0xC);
-			readmemB(EntityHandle, entity_handle, sizeof(entity_handle));
+			readmemB(EntityHandle, entity_handle, sizeof(entity_handle) - 1);
+			entity_handle[sizeof(entity_handle) - 1] = '\0';
 
-			if (EntityHandle != NULL)
+			if (isLocalPlayer)
+				LocalPlayer = pEntity;
+
+			//if(strstr(entity_handle, "TPS_") && strstr(entity_handle, ".MDL")) // yeni modelleri bulmak için
+			//	cout << entity_handle << endl;
+
+			if (isPlayer)
 			{
-				if (isLocalPlayer)
-					LocalPlayer = pEntity;
-
-				//if(strstr(entity_handle, "TPS_") && strstr(entity_handle, ".MDL")) // yeni modelleri bulmak için
-				//	cout << entity_handle << endl;
-
-				if (isPlayer)
+				Vector RootPos = readmem<Vector>(pEntity + 0x3DC);
+				float distance = 0.f;
+				if (LocalPlayer != 0)
 				{
-					Vector RootPos = readmem<Vector>(pEntity + 0x3DC);
 					Vector LocalPos = readmem<Vector>(LocalPlayer + 0x3DC);
-					Vector Screen; WorldToScreen(RootPos, Screen, TempMatrix);
-
-					float distance = LocalPos.DistTo(RootPos) / 100.f;
-
-					Vector HeadPos = RootPos;
-					HeadPos.z = RootPos.z + 21.f;
-
-					uint32_t matViewProj = readmem<uint32_t>(baseAddr + 0x243F8C);
-					D3DXMATRIX Draw = readmem<D3DXMATRIX>(matViewProj);
-					if (Draw._44 != 0.0f)
-						TempMatrix = Draw;
-					else
-						Draw = TempMatrix;
-
-					if (true /*isAlive(pEntity)*/)
-					{
-						if (enemyTeamSelected == 0) processCheat(pEntity, RootPos, distance, ZulaTeam);
-						else if (enemyTeamSelected == 1) processCheat(pEntity, RootPos, distance, GladioTeam);
-						else processCheat(pEntity, RootPos, distance, ZulaTeam && GladioTeam);
-					}
+					distance = LocalPos.DistTo(RootPos) / 100.f;
 				}
 
-				if (lithellx.esp.c4)
+				if (true /*isAlive(pEntity)*/)
 				{
-					if (strstr(entity_handle, XorString("SABOTAJ_C4_MEKAN.MDL")))
-					{
-						if (true /*isPlanted(pEntity)*/)
-						{
-							Vector Screen, RootPos = readmem<Vector>(pEntity + 0x3DC);
-							if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))
-							{
-								DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("C4 PLANTED"));
-								DrawLine(ScreenCenterX, ScreenCenterY + ScreenCenterY, Screen.x, Screen.y + 10, &Col.red, 2);
-							}
-						}
-					}
+					if (enemyTeamSelected == 0) processCheat(pEntity, RootPos, distance, ZulaTeam);
+					else if (enemyTeamSelected == 1) processCheat(pEntity, RootPos, distance, GladioTeam);
+					else processCheat(pEntity, RootPos, distance, ZulaTeam || GladioTeam);
 				}
+			}
 
-				if (lithellx.esp.grenade)
+			if (lithellx.esp.c4)
+			{
+				if (strstr(entity_handle, XorString("SABOTAJ_C4_MEKAN.MDL")))
 				{
-					if (strstr(entity_handle, XorString("SIL_BS_M18_MESH.MDL")) ||
-						strstr(entity_handle, XorString("SIL_BG_DUALK4_MESH.MDL")) ||
-						strstr(entity_handle, XorString("SIL_BS_TRP90_MESH.MDL")) ||
-						strstr(entity_handle, XorString("SIL_BF_M84_MESH.MDL")) ||
-						strstr(entity_handle, XorString("SIL_BG_M61_MESH.MDL")) ||
-						strstr(entity_handle, XorString("SIL_BG_C4KUMANDA_MESH.MDL")) ||
-						strstr(entity_handle, XorString("SIL_BG_MK3_MESH.MDL")) ||
-						strstr(entity_handle, XorString("SIL_BG_MK2_MESH.MDL")))
+					if (true /*isPlanted(pEntity)*/)
 					{
 						Vector Screen, RootPos = readmem<Vector>(pEntity + 0x3DC);
-
 						if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))
 						{
-							DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("DANGER"));
+							DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("C4 PLANTED"));
+							DrawLine(ScreenCenterX, ScreenCenterY + ScreenCenterY, Screen.x, Screen.y + 10, &Col.red, 2);
 						}
 					}
 				}
+			}
 
+			if (lithellx.esp.grenade)
+			{
+				if (strstr(entity_handle, XorString("SIL_BS_M18_MESH.MDL")) ||
+					strstr(entity_handle, XorString("SIL_BG_DUALK4_MESH.MDL")) ||
+					strstr(entity_handle, XorString("SIL_BS_TRP90_MESH.MDL")) ||
+					strstr(entity_handle, XorString("SIL_BF_M84_MESH.MDL")) ||
+					strstr(entity_handle, XorString("SIL_BG_M61_MESH.MDL")) ||
+					strstr(entity_handle, XorString("SIL_BG_C4KUMANDA_MESH.MDL")) ||
+					strstr(entity_handle, XorString("SIL_BG_MK3_MESH.MDL")) ||
+					strstr(entity_handle, XorString("SIL_BG_MK2_MESH.MDL")))
+				{
+					Vector Screen, RootPos = readmem<Vector>(pEntity + 0x3DC);
+
+					if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))
+					{
+						DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("DANGER"));
+					}
+				}
 			}
 		}
+
 		pEntity = readmem<uint32_t>(pEntity + 0x4);
 	}
+
+	if (pEntityX != 0 && !lockedEntitySeen)
+		pEntityX = 0;
 
 	if (lithellx.esp.crosshair)
 		Cross(ScreenCenterX, ScreenCenterY);
@@ -190,20 +205,21 @@ bool checkGame()
 	while (true)
 	{
 		HWND gameWindow = FindWindow(XorString("acknex_mainwin"), 0);
-		GetWindowThreadProcessId(gameWindow, &pid);
-		if (pid != 0)
+		if (gameWindow)
 		{
-			printf(XorString("Game found.\n"));
-			return true;
-			break;
-		}
-		else
-		{
-			if (!isWaitingMessagePrinted) {
-				printf(XorString("Waiting for game.\n"));
-				isWaitingMessagePrinted = true;
+			GetWindowThreadProcessId(gameWindow, &pid);
+			if (pid != 0)
+			{
+				printf(XorString("Game found.\n"));
+				return true;
 			}
 		}
+
+		if (!isWaitingMessagePrinted) {
+			printf(XorString("Waiting for game.\n"));
+			isWaitingMessagePrinted = true;
+		}
+		Sleep(100);
 	}
 }
 
@@ -217,6 +233,17 @@ void GameProcessHandler()
 		{
 			if (!checkGame())
 				continue;
+
+			if (!hProcess)
+				hProcess = OpenProcess(PROCESS_VM_READ, FALSE, pid);
+
+			if (!hProcess)
+			{
+				printf(XorString("Failed to open game process. Try running as Administrator.\n"));
+				Sleep(2000);
+				break;
+			}
+
 			printf(XorString("Please wait.\n"));
 			Sleep(1000);
 			isGameChecked = false;
@@ -229,9 +256,15 @@ void GameProcessHandler()
 
 int main()
 {
-	hProcess = OpenProcess(PROCESS_VM_READ, FALSE, getProcessIdByName(processName));
+	uintptr_t initialPid = getProcessIdByName(processName);
+	if (initialPid != 0)
+	{
+		pid = (DWORD)initialPid;
+		hProcess = OpenProcess(PROCESS_VM_READ, FALSE, pid);
+	}
 	GameProcessHandler();
-	CloseHandle(hProcess);
+	if (hProcess)
+		CloseHandle(hProcess);
 }
 
 // github.com/lithellx
