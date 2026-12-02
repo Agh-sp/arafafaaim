@@ -2,6 +2,7 @@
 #include "includes.h"
 #include "xor.h"
 #include "vector.h"
+#include "offsets.h"
 
 #include <ShlObj_core.h>
 #pragma comment(lib,"shell32")
@@ -379,7 +380,7 @@ static void MoveCross()
 	float TargetY = 0;
 	float smooth = (aimSmooth > 0.0f) ? aimSmooth : 1.0f;
 
-	Vector RootPos = readmem<Vector>(pEntityX + 0x3DC);
+	Vector RootPos = readmem<Vector>(pEntityX + Offsets::EntityPosition);
 	Vector spos2;
 	if (!WorldToScreen(Vector(RootPos.x, RootPos.z + GetAimHeightOffset(), RootPos.y), spos2, TempMatrix))
 		return;

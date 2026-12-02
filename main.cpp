@@ -103,7 +103,7 @@ void LoopESP()
 	bestEntity = 0;
 	bool lockedEntitySeen = false;
 
-	uint32_t matViewProj = readmem<uint32_t>(baseAddr + 0x243F8C);
+	uint32_t matViewProj = readmem<uint32_t>(baseAddr + Offsets::ViewMatrixPtr);
 	if (matViewProj != 0)
 	{
 		D3DXMATRIX Draw = readmem<D3DXMATRIX>(matViewProj);
@@ -111,7 +111,7 @@ void LoopESP()
 			TempMatrix = Draw;
 	}
 
-	pEntity = readmem<uint32_t>(baseAddr + 0x265E6C);
+	pEntity = readmem<uint32_t>(baseAddr + Offsets::EntityListHead);
 	int maxIterations = 4096;
 	while (pEntity && maxIterations-- > 0)
 	{
@@ -119,7 +119,7 @@ void LoopESP()
 			lockedEntitySeen = true;
 
 		char entity_handle[64] = { 0 };
-		uint32_t EntityHandle = readmem<uint32_t>(pEntity + 0xC);
+		uint32_t EntityHandle = readmem<uint32_t>(pEntity + Offsets::EntityHandle);
 		if (EntityHandle != 0)
 		{
 			readmemB(EntityHandle, entity_handle, sizeof(entity_handle) - 1);
@@ -133,11 +133,11 @@ void LoopESP()
 
 			if (isPlayer)
 			{
-				Vector RootPos = readmem<Vector>(pEntity + 0x3DC);
+				Vector RootPos = readmem<Vector>(pEntity + Offsets::EntityPosition);
 				float distance = 0.f;
 				if (LocalPlayer != 0)
 				{
-					Vector LocalPos = readmem<Vector>(LocalPlayer + 0x3DC);
+					Vector LocalPos = readmem<Vector>(LocalPlayer + Offsets::EntityPosition);
 					distance = LocalPos.DistTo(RootPos) / 100.f;
 				}
 
@@ -155,7 +155,7 @@ void LoopESP()
 				{
 					if (true /*isPlanted(pEntity)*/)
 					{
-						Vector Screen, RootPos = readmem<Vector>(pEntity + 0x3DC);
+						Vector Screen, RootPos = readmem<Vector>(pEntity + Offsets::EntityPosition);
 						if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))
 						{
 							DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("C4 PLANTED"));
@@ -176,7 +176,7 @@ void LoopESP()
 					strstr(entity_handle, XorString("SIL_BG_MK3_MESH.MDL")) ||
 					strstr(entity_handle, XorString("SIL_BG_MK2_MESH.MDL")))
 				{
-					Vector Screen, RootPos = readmem<Vector>(pEntity + 0x3DC);
+					Vector Screen, RootPos = readmem<Vector>(pEntity + Offsets::EntityPosition);
 
 					if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))
 					{
@@ -186,7 +186,7 @@ void LoopESP()
 			}
 		}
 
-		pEntity = readmem<uint32_t>(pEntity + 0x4);
+		pEntity = readmem<uint32_t>(pEntity + Offsets::EntityNext);
 	}
 
 	if (pEntityX != 0 && !lockedEntitySeen)
