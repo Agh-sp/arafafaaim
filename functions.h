@@ -628,6 +628,8 @@ namespace Render
 			ImGui::Text(XorString("Enemy Team"));
 			ImGui::Combo(XorString("##enemyteam"), &enemyTeamSelected, enemyTeam, IM_ARRAYSIZE(enemyTeam));
 
+			ImGui::Checkbox(XorString("Print Model Names (debug)"), &lithellx.misc.printModelNames);
+
 			ImGui::End();
 		}
 		ImGui::Render();
