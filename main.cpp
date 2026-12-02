@@ -118,18 +118,22 @@ void LoopESP()
 		if (pEntity == pEntityX)
 			lockedEntitySeen = true;
 
-		char entity_handle[64] = { 0 };
-		uint32_t EntityHandle = readmem<uint32_t>(pEntity + 0xC);
-		if (EntityHandle != 0)
+		char entity_handle[128] = { 0 };
+
+		// Acknex 2024: ENTITY + 0x260 points to its model.
+		// The model file name is stored inline at MODEL + 0x10.
+		// Confirmed in ent_for_file at 0x100622D0.
+		uint32_t model = readmem<uint32_t>(pEntity + 0x260);
+		if (model != 0)
 		{
-			readmemB(EntityHandle, entity_handle, sizeof(entity_handle) - 1);
+			readmemB(model + 0x10, entity_handle, sizeof(entity_handle) - 1);
 			entity_handle[sizeof(entity_handle) - 1] = '\0';
+
+			if (lithellx.misc.printModelNames && entity_handle[0] != '\0')
+				printf("entity=%08X model=%08X name=%s\n", (unsigned)pEntity, (unsigned)model, entity_handle);
 
 			if (isLocalPlayer)
 				LocalPlayer = pEntity;
-
-			//if(strstr(entity_handle, "TPS_") && strstr(entity_handle, ".MDL")) // yeni modelleri bulmak için
-			//	cout << entity_handle << endl;
 
 			if (isPlayer)
 			{
