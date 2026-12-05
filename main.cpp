@@ -338,6 +338,7 @@ int main()
 	// اولین خط لاگ: اگه این خط توی zulaext.log کنار exe نیست، یعنی exe جدید اجرا نشده (بیلد قدیمیه)
 	SetUnhandledExceptionFilter(UnhandledExceptionLogger);
 	LogLine("=== zulaext started (new build with crash logging) ===");
+	LogLine(EnableDebugPrivilege() ? "SeDebugPrivilege enabled" : "SeDebugPrivilege NOT enabled (run as Administrator)"); // برای بازکردن پروسه‌های elevated لازم است
 
 	// پیش‌فرض‌های تست اول: ESP از اول روشن باشد و تیم دشمن «All» باشد تا بدون تنظیم منو هم معلوم شود قابلیت‌ها کار می‌کنند یا نه
 	// (قبلاً همه‌چیز خاموش بود و تیم دشمن روی Zula قفل بود؛ اگر کاربر تیم مقابل بود هیچ باکسی نمی‌دید)
@@ -350,7 +351,7 @@ int main()
 	if (initialPid != 0)
 	{
 		pid = (DWORD)initialPid;
-		hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+		hProcess = OpenGameProcess(pid);
 		if (hProcess)
 			s_openedForPid = pid;
 	}
