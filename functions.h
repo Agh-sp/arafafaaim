@@ -839,29 +839,71 @@ namespace Render
 	{
 		ImGuiStyle& style = ImGui::GetStyle();
 
-		style.Colors[ImGuiCol_WindowBg] = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
-		style.Colors[ImGuiCol_Text] = ImVec4(0.95f, 0.95f, 0.95f, 1.00f);
-		style.Colors[ImGuiCol_Border] = ImVec4(0.30f, 0.30f, 0.30f, 1.00f);
-		style.Colors[ImGuiCol_FrameBg] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
-		style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.30f, 0.30f, 0.30f, 1.00f);
-		style.Colors[ImGuiCol_FrameBgActive] = ImVec4(0.40f, 0.40f, 0.40f, 1.00f);
+		// پالت مدرن تیره + اکسنت بنفش گیمینگ
+		const ImVec4 accent(0.49f, 0.36f, 1.00f, 1.00f);       // #7D5CFF
+		const ImVec4 accentDim(0.30f, 0.22f, 0.65f, 1.00f);
+		const ImVec4 accentSoft(0.38f, 0.30f, 0.80f, 1.00f);
 
-		style.Colors[ImGuiCol_Button] = ImVec4(0.25f, 0.25f, 0.25f, 1.00f);
-		style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.35f, 0.35f, 0.35f, 1.00f);
-		style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.45f, 0.45f, 0.45f, 1.00f);
+		style.Colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.05f, 0.07f, 0.96f);
+		style.Colors[ImGuiCol_ChildBg] = ImVec4(0.07f, 0.07f, 0.09f, 1.00f);
+		style.Colors[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.08f, 0.10f, 0.98f);
+		style.Colors[ImGuiCol_Border] = ImVec4(0.20f, 0.20f, 0.27f, 1.00f);
+		style.Colors[ImGuiCol_BorderShadow] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+		style.Colors[ImGuiCol_Text] = ImVec4(0.92f, 0.93f, 0.96f, 1.00f);
+		style.Colors[ImGuiCol_TextDisabled] = ImVec4(0.45f, 0.47f, 0.55f, 1.00f);
 
-		style.Colors[ImGuiCol_Header] = ImVec4(0.30f, 0.30f, 0.30f, 1.00f);
-		style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.40f, 0.40f, 0.40f, 1.00f);
-		style.Colors[ImGuiCol_HeaderActive] = ImVec4(0.50f, 0.50f, 0.50f, 1.00f);
+		style.Colors[ImGuiCol_FrameBg] = ImVec4(0.11f, 0.11f, 0.14f, 1.00f);
+		style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.15f, 0.15f, 0.19f, 1.00f);
+		style.Colors[ImGuiCol_FrameBgActive] = accentDim;
+		style.Colors[ImGuiCol_CheckMark] = accent;
+		style.Colors[ImGuiCol_SliderGrab] = accent;
+		style.Colors[ImGuiCol_SliderGrabActive] = ImVec4(0.65f, 0.55f, 1.00f, 1.00f);
 
-		style.Colors[ImGuiCol_TitleBg] = ImVec4(0.15f, 0.15f, 0.15f, 1.00f);
-		style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
-		style.Colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
+		style.Colors[ImGuiCol_Button] = ImVec4(0.13f, 0.13f, 0.17f, 1.00f);
+		style.Colors[ImGuiCol_ButtonHovered] = accentSoft;
+		style.Colors[ImGuiCol_ButtonActive] = accent;
 
-		style.WindowRounding = 8.0f;
-		style.FrameRounding = 5.0f;
-		style.ScrollbarRounding = 5.0f;
-		style.GrabRounding = 5.0f;
+		style.Colors[ImGuiCol_Header] = ImVec4(0.12f, 0.12f, 0.16f, 1.00f);
+		style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.18f, 0.18f, 0.24f, 1.00f);
+		style.Colors[ImGuiCol_HeaderActive] = accentDim;
+
+		style.Colors[ImGuiCol_Separator] = ImVec4(0.22f, 0.22f, 0.29f, 1.00f);
+		style.Colors[ImGuiCol_SeparatorHovered] = accentSoft;
+		style.Colors[ImGuiCol_SeparatorActive] = accent;
+
+		style.Colors[ImGuiCol_TitleBg] = ImVec4(0.07f, 0.07f, 0.10f, 1.00f);
+		style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.09f, 0.09f, 0.13f, 1.00f);
+		style.Colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.06f, 0.06f, 0.08f, 1.00f);
+
+		style.Colors[ImGuiCol_Tab] = ImVec4(0.09f, 0.09f, 0.12f, 1.00f);
+		style.Colors[ImGuiCol_TabHovered] = accentSoft;
+		style.Colors[ImGuiCol_TabActive] = accent;
+		style.Colors[ImGuiCol_TabUnfocused] = ImVec4(0.08f, 0.08f, 0.10f, 1.00f);
+		style.Colors[ImGuiCol_TabUnfocusedActive] = accentDim;
+
+		style.Colors[ImGuiCol_ScrollbarBg] = ImVec4(0.06f, 0.06f, 0.08f, 1.00f);
+		style.Colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.25f, 0.25f, 0.32f, 1.00f);
+		style.Colors[ImGuiCol_ScrollbarGrabHovered] = accentSoft;
+		style.Colors[ImGuiCol_ScrollbarGrabActive] = accent;
+
+		style.WindowRounding = 10.0f;
+		style.ChildRounding = 8.0f;
+		style.FrameRounding = 6.0f;
+		style.PopupRounding = 8.0f;
+		style.ScrollbarRounding = 8.0f;
+		style.GrabRounding = 6.0f;
+		style.TabRounding = 6.0f;
+		style.WindowBorderSize = 1.0f;
+		style.ChildBorderSize = 1.0f;
+		style.FrameBorderSize = 1.0f;
+		style.WindowPadding = ImVec2(14.0f, 12.0f);
+		style.FramePadding = ImVec2(8.0f, 5.0f);
+		style.ItemSpacing = ImVec2(8.0f, 7.0f);
+		style.ItemInnerSpacing = ImVec2(6.0f, 5.0f);
+		style.IndentSpacing = 18.0f;
+		style.ScrollbarSize = 10.0f;
+		style.GrabMinSize = 12.0f;
+		style.WindowTitleAlign = ImVec2(0.5f, 0.5f);
 	}
 
 	void DrawMenu(IDirect3DDevice9* pDevice)
@@ -879,80 +921,171 @@ namespace Render
 		ImGui::GetIO().MouseDrawCursor = menu;
 		if (menu)
 		{
-			ImGui::Begin(XorString("zulaext"), &menu, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::SetNextWindowSize(ImVec2(440.0f, 500.0f), ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_FirstUseEver);
+			ImGui::Begin(XorString("ZULAEXT"), &menu, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 
-			// Esp
-			ImGui::Text(XorString("ESP"));
-			ImGui::Separator();
+			const ImVec4 accentCol(0.49f, 0.36f, 1.00f, 1.00f);
+			const ImVec4 mutedCol(0.55f, 0.57f, 0.66f, 1.00f);
+			const ImVec4 okCol(0.35f, 0.95f, 0.55f, 1.00f);
+			const ImVec4 badCol(0.98f, 0.45f, 0.45f, 1.00f);
 
-			ImGui::Checkbox(XorString("Enable ESP"), &lithellx.esp.box);
-			ImGui::PushItemWidth(100);
-			ImGui::Combo(XorString("##espbox"), &boxSelected, boxShape, IM_ARRAYSIZE(boxShape));
-			ImGui::PopItemWidth();
-
-			ImGui::Checkbox(XorString("Show Distance"), &lithellx.esp.distance);
-
-			ImGui::Checkbox(XorString("Draw Lines"), &lithellx.esp.line);
-			ImGui::PushItemWidth(100);
-			ImGui::Combo(XorString("##espline"), &lineSelected, linePos, IM_ARRAYSIZE(linePos));
-			ImGui::PopItemWidth();
-
-			ImGui::Checkbox(XorString("Show Grenades"), &lithellx.esp.grenade);
-
-			ImGui::Checkbox(XorString("Show Bomb (C4)"), &lithellx.esp.c4);
-
-			ImGui::Checkbox(XorString("Crosshair"), &lithellx.esp.crosshair);
-
-			// Aimbot
-			ImGui::NewLine();
-			ImGui::Text(XorString("AIM"));
-			ImGui::Separator();
-
-			ImGui::Checkbox(XorString("Enable Aimbot"), &lithellx.aim.aimbot);
-
-			ImGui::Text(XorString("Aim Position:"));
-			ImGui::PushItemWidth(100);
-			ImGui::Combo(XorString("##aimpos"), &aimPosSelected, aimPos, IM_ARRAYSIZE(aimPos));
-			ImGui::PopItemWidth();
-
-			ImGui::Text(XorString("Aim Key:"));
-			ImGui::PushItemWidth(100);
-			ImGui::Combo(XorString("##aimkey"), &aimKeySelected, aimKey, IM_ARRAYSIZE(aimKey));
-			ImGui::PopItemWidth();
-
-			ImGui::Text(XorString("Aim FOV:"));
-			ImGui::SliderFloat(XorString("##aimfov"), &aimFov, 60.f, 120.f, XorString("%.2f"));
-
-			ImGui::Text(XorString("Aim Smooth:"));
-			ImGui::SliderFloat(XorString("##aimsmooth"), &aimSmooth, 0.50f, 5.00f, XorString("%.2f"));
-
-			// Settings
-			ImGui::NewLine();
-			ImGui::Text(XorString("SETTINGS"));
-			ImGui::Separator();
-
-			ImGui::Text(XorString("Enemy Team"));
-			ImGui::Combo(XorString("##enemyteam"), &enemyTeamSelected, enemyTeam, IM_ARRAYSIZE(enemyTeam));
-
-			ImGui::Checkbox(XorString("Print Model Names (debug)"), &lithellx.misc.printModelNames);
-
-			// Test Log: موقع تست بازی Start بزن، هرچی تست می‌کنی لاگ می‌شود، بعد Stop بزن و فایل را بفرست
-			ImGui::NewLine();
-			ImGui::Text(XorString("TEST LOG"));
-			ImGui::Separator();
-			if (g_testLogging)
+			ImGui::TextColored(accentCol, XorString("ZULA"));
+			ImGui::SameLine(0.0f, 2.0f);
+			ImGui::Text(XorString("EXTERNAL OVERLAY"));
 			{
-				if (ImGui::Button(XorString("Stop Log")))
-					StopTestLog();
-				ImGui::SameLine();
-				ImGui::Text(XorString("[REC] Recording..."));
+				const char* ver = "v2.0";
+				float verX = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(ver).x;
+				ImGui::SameLine(verX);
+				ImGui::TextColored(mutedCol, "%s", ver);
 			}
-			else
+			ImGui::PushStyleColor(ImGuiCol_Separator, accentCol);
+			ImGui::Separator();
+			ImGui::PopStyleColor();
+			ImGui::NewLine();
+
+			if (ImGui::BeginTabBar(XorString("##mainTabs")))
 			{
-				if (ImGui::Button(XorString("Start Log")))
-					StartTestLog();
+				if (ImGui::BeginTabItem(XorString("ESP")))
+				{
+					ImGui::TextColored(accentCol, XorString("BOX"));
+					ImGui::Separator();
+					ImGui::Checkbox(XorString("Enable Box ESP"), &lithellx.esp.box);
+					ImGui::SameLine(170.0f);
+					ImGui::PushItemWidth(110.0f);
+					ImGui::Combo(XorString("##espbox"), &boxSelected, boxShape, IM_ARRAYSIZE(boxShape));
+					ImGui::PopItemWidth();
+					ImGui::Checkbox(XorString("Show Distance"), &lithellx.esp.distance);
+
+					ImGui::NewLine();
+					ImGui::TextColored(accentCol, XorString("LINES & MARKERS"));
+					ImGui::Separator();
+					ImGui::Checkbox(XorString("Draw Lines"), &lithellx.esp.line);
+					ImGui::SameLine(170.0f);
+					ImGui::PushItemWidth(110.0f);
+					ImGui::Combo(XorString("##espline"), &lineSelected, linePos, IM_ARRAYSIZE(linePos));
+					ImGui::PopItemWidth();
+					ImGui::Checkbox(XorString("Show Grenades"), &lithellx.esp.grenade);
+					ImGui::Checkbox(XorString("Show Bomb (C4)"), &lithellx.esp.c4);
+					ImGui::Checkbox(XorString("Crosshair"), &lithellx.esp.crosshair);
+					ImGui::EndTabItem();
+				}
+
+				if (ImGui::BeginTabItem(XorString("AIMBOT")))
+				{
+					ImGui::Checkbox(XorString("Enable Aimbot"), &lithellx.aim.aimbot);
+					ImGui::NewLine();
+					ImGui::Text(XorString("Aim Position"));
+					ImGui::SameLine(150.0f);
+					ImGui::PushItemWidth(150.0f);
+					ImGui::Combo(XorString("##aimpos"), &aimPosSelected, aimPos, IM_ARRAYSIZE(aimPos));
+					ImGui::PopItemWidth();
+
+					ImGui::Text(XorString("Aim Key"));
+					ImGui::SameLine(150.0f);
+					ImGui::PushItemWidth(150.0f);
+					ImGui::Combo(XorString("##aimkey"), &aimKeySelected, aimKey, IM_ARRAYSIZE(aimKey));
+					ImGui::PopItemWidth();
+
+					ImGui::NewLine();
+					ImGui::SliderFloat(XorString("Aim FOV"), &aimFov, 60.f, 120.f, "%.0f px");
+					ImGui::SliderFloat(XorString("Aim Smooth"), &aimSmooth, 0.50f, 5.00f, "%.2f");
+					ImGui::NewLine();
+					ImGui::TextColored(mutedCol, XorString("Hold the Aim Key in game to lock on."));
+					ImGui::TextColored(mutedCol, XorString("Smaller FOV looks more legit."));
+					ImGui::EndTabItem();
+				}
+
+				if (ImGui::BeginTabItem(XorString("SETTINGS")))
+				{
+					ImGui::Text(XorString("Enemy Team"));
+					ImGui::SameLine(150.0f);
+					ImGui::PushItemWidth(150.0f);
+					ImGui::Combo(XorString("##enemyteam"), &enemyTeamSelected, enemyTeam, IM_ARRAYSIZE(enemyTeam));
+					ImGui::PopItemWidth();
+
+					ImGui::Checkbox(XorString("Print Model Names (debug)"), &lithellx.misc.printModelNames);
+
+					ImGui::NewLine();
+					ImGui::TextColored(accentCol, XorString("STATUS"));
+					ImGui::Separator();
+					ImGui::TextColored(mutedCol, XorString("Base address:"));
+					ImGui::SameLine(150.0f);
+					if (baseAddr != 0)
+						ImGui::TextColored(okCol, "OK  %p", (void*)baseAddr);
+					else
+						ImGui::TextColored(badCol, XorString("--"));
+					ImGui::TextColored(mutedCol, XorString("Entities scanned:"));
+					ImGui::SameLine(150.0f);
+					ImGui::Text("%d", g_dbgEntitiesScanned);
+					ImGui::TextColored(mutedCol, XorString("Players (Zula / Gladio):"));
+					ImGui::SameLine(150.0f);
+					ImGui::Text("%d / %d", g_dbgPlayersZula, g_dbgPlayersGladio);
+					ImGui::TextColored(mutedCol, XorString("Local player:"));
+					ImGui::SameLine(150.0f);
+					if (g_dbgLocalFound)
+						ImGui::TextColored(okCol, XorString("Found"));
+					else
+						ImGui::TextColored(badCol, XorString("--"));
+					ImGui::TextColored(mutedCol, XorString("Camera matrix:"));
+					ImGui::SameLine(150.0f);
+					if (g_dbgMatrixValid)
+						ImGui::TextColored(okCol, XorString("OK"));
+					else
+						ImGui::TextColored(badCol, XorString("--"));
+					ImGui::TextColored(mutedCol, XorString("Window / FPS:"));
+					ImGui::SameLine(150.0f);
+					ImGui::Text("%dx%d  @  %.0f", Width, Height, (double)ImGui::GetIO().Framerate);
+					ImGui::EndTabItem();
+				}
+
+				if (ImGui::BeginTabItem(XorString("TEST LOG")))
+				{
+					ImGui::TextWrapped(XorString("Press Start Log, test the features in game, then press Stop Log and send the testlog file for analysis."));
+					ImGui::NewLine();
+					if (g_testLogging)
+					{
+						ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.20f, 0.28f, 1.0f));
+						ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.75f, 0.28f, 0.36f, 1.0f));
+						ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.85f, 0.32f, 0.42f, 1.0f));
+						if (ImGui::Button(XorString("Stop Log"), ImVec2(-1.0f, 34.0f)))
+							StopTestLog();
+						ImGui::PopStyleColor(3);
+						double elapsedSec = (double)(GetTickCount64() - g_testLogStartTick) / 1000.0;
+						ImGui::TextColored(ImVec4(1.0f, 0.40f, 0.45f, 1.0f), "[REC] Recording  %.0fs  -  %llu lines", elapsedSec, g_testLogLines);
+					}
+					else
+					{
+						ImGui::PushStyleColor(ImGuiCol_Button, accentCol);
+						ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.58f, 0.45f, 1.0f, 1.0f));
+						ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.42f, 0.30f, 0.92f, 1.0f));
+						if (ImGui::Button(XorString("Start Log"), ImVec2(-1.0f, 34.0f)))
+							StartTestLog();
+						ImGui::PopStyleColor(3);
+					}
+					ImGui::NewLine();
+					ImGui::TextWrapped("%s", g_testLogStatus);
+					ImGui::NewLine();
+					ImGui::TextColored(mutedCol, XorString("- Snapshot every 1 second"));
+					ImGui::TextColored(mutedCol, XorString("- Every setting / aim-lock change"));
+					ImGui::TextColored(mutedCol, XorString("- Flushed per line (crash-safe)"));
+					ImGui::EndTabItem();
+				}
+
+				ImGui::EndTabBar();
 			}
-			ImGui::TextWrapped("%s", g_testLogStatus);
+
+			ImGui::NewLine();
+			ImGui::PushStyleColor(ImGuiCol_Separator, accentCol);
+			ImGui::Separator();
+			ImGui::PopStyleColor();
+			ImGui::TextColored(mutedCol, XorString("Insert: show/hide menu"));
+			{
+				const char* credit = "by lithellx";
+				float creditX = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(credit).x;
+				ImGui::SameLine(creditX);
+				ImGui::TextColored(mutedCol, "%s", credit);
+			}
 
 			ImGui::End();
 		}
