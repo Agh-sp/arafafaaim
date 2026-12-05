@@ -539,6 +539,7 @@ void Box3D(Vector RootPos, RGBA* Color, int Thickness)
 // تا اگر بازی کرش کرد هم لاگ تا لحظه‌ی کرش سالم بماند)، و با Stop Log بسته می‌شود.
 // ============================================================
 static void GetExeLogPath(char* out, size_t outSize); // تعریف کامل پایین‌تر (کنار exe)
+static void LogModuleListForDebug(); // تعریف کامل پایین‌تر (بعد از UnhandledExceptionLogger)
 
 static FILE* g_testLogFile = nullptr;
 static bool g_testLogging = false;
@@ -650,10 +651,17 @@ static void StartTestLog()
 	snprintf(g_testLogStatus, sizeof(g_testLogStatus), "Recording to: %s", g_testLogPath);
 
 	char header[512];
+#ifdef _WIN64
+	const char* archStr = "x64(WRONG-build-must-be-Win32)";
+#else
+	const char* archStr = "x86";
+#endif
 	snprintf(header, sizeof(header),
-		"=== TEST LOG START pid=%lu baseAddr=%p width=%d height=%d ===",
-		(unsigned long)pid, (void*)baseAddr, Width, Height);
+		"=== TEST LOG START pid=%lu baseAddr=%p hProcess=%p arch=%s width=%d height=%d ===",
+		(unsigned long)pid, (void*)baseAddr, (void*)hProcess, archStr, Width, Height);
 	TestLogWrite(header);
+	if (baseAddr == 0)
+		LogModuleListForDebug(); // لیست ماژول‌ها همینجا توی فایل تست بیاید، نه فقط لاگ استارتاپ
 	TestLogSnapshot("start");
 }
 

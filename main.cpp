@@ -95,9 +95,16 @@ void LoopESP()
 
 	if (baseAddr == 0)
 	{
-		baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
-		if (baseAddr == 0)
-			baseAddr = getModuleBaseAddr(XorString("zula.exe")); // پشتیبان: اگر acknex.dll با exe اصلی ادغام/تغییرنام داده شده باشد
+		// فقط ثانیه‌ای یک بار تلاش کن؛ قبلاً هر فریم (۱۴۴ بار در ثانیه) اسنپ‌شات ماژول گرفته می‌شد که هم سنگین است هم آنتی‌چیت را تحریک می‌کند
+		static ULONGLONG s_lastBaseTryTick = 0;
+		ULONGLONG nowTick = GetTickCount64();
+		if (nowTick - s_lastBaseTryTick >= 1000)
+		{
+			s_lastBaseTryTick = nowTick;
+			baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
+			if (baseAddr == 0)
+				baseAddr = getModuleBaseAddr(XorString("zula.exe")); // پشتیبان: اگر acknex.dll با exe اصلی ادغام/تغییرنام داده شده باشد
+		}
 	}
 
 	if (baseAddr == 0)
