@@ -251,6 +251,27 @@ static HANDLE OpenGameProcess(DWORD targetPid)
 	return OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, targetPid);
 }
 
+// فعال‌کردن SeDebugPrivilege: برای بازکردن پروسه‌های elevated/محافظت‌شده لازم است (اگر توکن‌مان اصلاً نداشته باشد بی‌اثر است)
+static bool EnableDebugPrivilege()
+{
+	HANDLE tok = NULL;
+	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok))
+		return false;
+	LUID luid = { 0 };
+	bool ok = LookupPrivilegeValueA(NULL, SE_DEBUG_NAME, &luid) != FALSE;
+	if (ok)
+	{
+		TOKEN_PRIVILEGES tp = { 0 };
+		tp.PrivilegeCount = 1;
+		tp.Privileges[0].Luid = luid;
+		tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+		SetLastError(0);
+		ok = AdjustTokenPrivileges(tok, FALSE, &tp, 0, NULL, NULL) != FALSE && GetLastError() != ERROR_NOT_ALL_ASSIGNED;
+	}
+	CloseHandle(tok);
+	return ok;
+}
+
 // ReadProcessMemory با گزارش نتیجه؛ برای دیاگنوستیک لازم است gle و bytes خوانده‌شده را بدانیم
 static bool RpmTry(DWORD address, void* out, SIZE_T size, DWORD* gleOut, SIZE_T* bytesOut)
 {
@@ -569,6 +590,7 @@ void Box3D(Vector RootPos, RGBA* Color, int Thickness)
 // ============================================================
 static void GetExeLogPath(char* out, size_t outSize); // تعریف کامل پایین‌تر (کنار exe)
 static void LogModuleListForDebug(); // تعریف کامل پایین‌تر (بعد از UnhandledExceptionLogger)
+static void LogOffsetsProbe(); // تعریف کامل پایین‌تر (بعد از LogHandleDiagnostics)
 static void LogLine(const char* msg); // تعریف کامل پایین‌تر (کنار exe)
 
 static FILE* g_testLogFile = nullptr;
@@ -692,6 +714,8 @@ static void StartTestLog()
 	TestLogWrite(header);
 	if (baseAddr == 0)
 		LogModuleListForDebug(); // لیست ماژول‌ها همینجا توی فایل تست بیاید، نه فقط لاگ استارتاپ
+	else
+		LogOffsetsProbe(); // baseAddr هست: آفست‌ها را پروب کن تا اعتبارشان در تست‌لاگ بیاید
 	TestLogSnapshot("start");
 }
 
@@ -761,8 +785,21 @@ typedef struct _ZP_PROCESS_BASIC_INFORMATION_32
 	DWORD UniqueProcessId;
 	DWORD Reserved3;
 } ZP_PROCESS_BASIC_INFORMATION_32;
+typedef struct _ZP_MEMORY_BASIC_INFORMATION_32
+{
+	DWORD BaseAddress;
+	DWORD AllocationBase;
+	DWORD AllocationProtect;
+	DWORD RegionSize;
+	DWORD State;
+	DWORD Protect;
+	DWORD Type;
+} ZP_MEMORY_BASIC_INFORMATION_32;
 
 extern "C" NTSTATUS NTAPI NtQueryInformationProcess(HANDLE ProcessHandle, ULONG ProcessInformationClass, PVOID ProcessInformation, ULONG ProcessInformationLength, PULONG ReturnLength);
+extern "C" NTSTATUS NTAPI NtReadVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress, PVOID Buffer, SIZE_T NumberOfBytesToRead, PSIZE_T NumberOfBytesRead);
+extern "C" NTSTATUS NTAPI NtQueryVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress, ULONG MemoryInformationClass, PVOID MemoryInformation, SIZE_T MemoryInformationLength, PSIZE_T ReturnLength);
+extern "C" NTSTATUS NTAPI NtQueryObject(HANDLE Handle, ULONG ObjectInformationClass, PVOID ObjectInformation, ULONG ObjectInformationLength, PULONG ReturnLength);
 
 static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logModules)
 {
@@ -1292,6 +1329,23 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// برای یک هندل مشخص: ماسک دسترسی واقعی + تست خواندن PEB+0x0C را لاگ کن
+static void LogHandleAccess(const char* tag, HANDLE h, DWORD pebAddr)
+{
+	char buf[512];
+	unsigned char obi[64] = { 0 };
+	ULONG retLen = 0;
+	NTSTATUS st = NtQueryObject(h, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
+	ULONG granted = *(ULONG*)(obi + 4);
+	DWORD ldrVal = 0;
+	SIZE_T br = 0;
+	SetLastError(0);
+	BOOL ok = ReadProcessMemory(h, (LPCVOID)(uintptr_t)(pebAddr + 0x0C), &ldrVal, sizeof(ldrVal), &br);
+	snprintf(buf, sizeof(buf), "BASEADDR DEBUG: handle[%s] grantedAccess=0x%08lX VM_READ=%d NtQueryObject=0x%08lX RPM(PEB+0x0C)=%s gle=%lu bytes=%lu value=0x%08lX", tag, (unsigned long)granted, (granted & PROCESS_VM_READ) ? 1 : 0, (unsigned long)st, ok ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)br, (unsigned long)ldrVal);
+	LogLine(buf);
+	TestLogWrite(buf);
+}
+
 // دیاگنوستیک عمیق هندل: دقیقاً مشخص می‌کند چرا خواندن حافظه رد می‌شود
 // (ماسک دسترسی واقعی هندل، نتیجه‌ی NtReadVirtualMemory، مسیر exe پروسه‌ی هدف، elevated بودن ما، integrity بازی)
 static void LogHandleDiagnostics()
@@ -1403,6 +1457,231 @@ static void LogHandleDiagnostics()
 		LogLine(buf);
 		TestLogWrite(buf);
 	}
+	// وضعیت ناحیه‌ی حافظه‌ی PEB + خواندن ImageBaseAddress و هدر exe هدف (MZ)
+	{
+		ZP_PROCESS_BASIC_INFORMATION_32 pbi = { 0 };
+		ULONG retLen = 0;
+		NTSTATUS qst = NtQueryInformationProcess(hProcess, 0, &pbi, sizeof(pbi), &retLen);
+		if (qst == 0 && pbi.PebBaseAddress)
+		{
+			ZP_MEMORY_BASIC_INFORMATION_32 mbi = { 0 };
+			SIZE_T qvRet = 0;
+			NTSTATUS vst = NtQueryVirtualMemory(hProcess, (PVOID)(uintptr_t)pbi.PebBaseAddress, 0 /*MemoryBasicInformation*/, &mbi, sizeof(mbi), &qvRet);
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryVirtualMemory(PEB) status=0x%08lX base=0x%08lX regionSize=0x%08lX state=0x%08lX protect=0x%08lX type=0x%08lX", (unsigned long)vst, (unsigned long)mbi.BaseAddress, (unsigned long)mbi.RegionSize, (unsigned long)mbi.State, (unsigned long)mbi.Protect, (unsigned long)mbi.Type);
+			LogLine(buf);
+			TestLogWrite(buf);
+
+			DWORD imgBase = 0;
+			DWORD gle2 = 0;
+			SIZE_T br2 = 0;
+			bool ibOk = RpmTry(pbi.PebBaseAddress + 0x08, &imgBase, sizeof(imgBase), &gle2, &br2);
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM PEB+0x08 ImageBaseAddress %s gle=%lu value=0x%08lX", ibOk ? "OK" : "FAILED", (unsigned long)gle2, (unsigned long)imgBase);
+			LogLine(buf);
+			TestLogWrite(buf);
+
+			if (imgBase)
+			{
+				USHORT mz = 0;
+				bool mzOk = RpmTry(imgBase, &mz, sizeof(mz), &gle2, &br2);
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM image header %s gle=%lu magic=0x%04X (0x5A4D=MZ)", mzOk ? "OK" : "FAILED", (unsigned long)gle2, (unsigned long)mz);
+				LogLine(buf);
+				TestLogWrite(buf);
+			}
+		}
+		else
+		{
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryInformationProcess(recheck) status=0x%08lX peb=0x%08lX", (unsigned long)qst, (unsigned long)pbi.PebBaseAddress);
+			LogLine(buf);
+			TestLogWrite(buf);
+		}
+	}
+	// دیباگ‌پورت و سطح حفاظت پروسه: اگر پروسه Protected باشد خواندن خارجی ذاتاً رد می‌شود
+	{
+		ULONG_PTR debugPort = 0;
+		ULONG rl = 0;
+		NTSTATUS dst = NtQueryInformationProcess(hProcess, 7 /*ProcessDebugPort*/, &debugPort, sizeof(debugPort), &rl);
+		unsigned char prot = 0;
+		NTSTATUS pst = NtQueryInformationProcess(hProcess, 61 /*ProcessProtectionInformation*/, &prot, sizeof(prot), &rl);
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: ProcessDebugPort status=0x%08lX value=0x%08lX | ProcessProtection status=0x%08lX level=%u (0=None)", (unsigned long)dst, (unsigned long)debugPort, (unsigned long)pst, (unsigned)prot);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+	// وضعیت SeDebugPrivilege در توکن خودمان (حاضر است؟ فعال است؟)
+	{
+		HANDLE tok = NULL;
+		if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
+		{
+			LUID luid = { 0 };
+			if (LookupPrivilegeValueA(NULL, SE_DEBUG_NAME, &luid))
+			{
+				PRIVILEGE_SET ps = { 0 };
+				ps.PrivilegeCount = 1;
+				ps.Control = PRIVILEGE_SET_ALL_NECESSARY;
+				ps.Privilege[0].Luid = luid;
+				ps.Privilege[0].Attributes = 0;
+				BOOL hasPriv = FALSE;
+				if (PrivilegeCheck(tok, &ps, &hasPriv))
+					snprintf(buf, sizeof(buf), "BASEADDR DEBUG: SeDebugPrivilege present=%d enabled=%d", hasPriv ? 1 : 0, (ps.Privilege[0].Attributes & SE_PRIVILEGE_ENABLED) ? 1 : 0);
+				else
+					snprintf(buf, sizeof(buf), "BASEADDR DEBUG: PrivilegeCheck(SeDebug) failed gle=%lu", (unsigned long)GetLastError());
+			}
+			else
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: LookupPrivilegeValue(SeDebug) failed gle=%lu", (unsigned long)GetLastError());
+			CloseHandle(tok);
+		}
+		else
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcessToken(self, SeDebug check) failed gle=%lu", (unsigned long)GetLastError());
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+	// مقایسه‌ی سه هندل: فعلی، تازه با VM_READ|QUERY، تازه با ALL_ACCESS — ماسک واقعی + تست خواندن برای هرکدام
+	{
+		ZP_PROCESS_BASIC_INFORMATION_32 pbi = { 0 };
+		ULONG rl = 0;
+		if (NtQueryInformationProcess(hProcess, 0, &pbi, sizeof(pbi), &rl) == 0 && pbi.PebBaseAddress)
+		{
+			LogHandleAccess("current", hProcess, pbi.PebBaseAddress);
+			HANDLE hMin = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+			if (hMin)
+			{
+				LogHandleAccess("fresh-min", hMin, pbi.PebBaseAddress);
+				CloseHandle(hMin);
+			}
+			else
+			{
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: fresh-min OpenProcess failed gle=%lu", (unsigned long)GetLastError());
+				LogLine(buf);
+				TestLogWrite(buf);
+			}
+			HANDLE hAll3 = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+			if (hAll3)
+			{
+				LogHandleAccess("fresh-all", hAll3, pbi.PebBaseAddress);
+				CloseHandle(hAll3);
+			}
+			else
+			{
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: fresh-all OpenProcess failed gle=%lu", (unsigned long)GetLastError());
+				LogLine(buf);
+				TestLogWrite(buf);
+			}
+		}
+	}
+	// روش سوم شمارش ماژول‌ها: EnumProcessModulesEx (psapi، بارگذاری داینامیک)
+	{
+		HMODULE psapi = LoadLibraryA("psapi.dll");
+		if (psapi)
+		{
+			typedef BOOL(WINAPI* PFN_EnumProcessModulesEx)(HANDLE, HMODULE*, DWORD, LPDWORD, DWORD);
+			typedef DWORD(WINAPI* PFN_GetModuleBaseNameA)(HANDLE, HMODULE, LPSTR, DWORD);
+			PFN_EnumProcessModulesEx fnEnum = (PFN_EnumProcessModulesEx)GetProcAddress(psapi, "EnumProcessModulesEx");
+			PFN_GetModuleBaseNameA fnName = (PFN_GetModuleBaseNameA)GetProcAddress(psapi, "GetModuleBaseNameA");
+			if (fnEnum)
+			{
+				HMODULE mods[64] = { 0 };
+				DWORD needed = 0;
+				SetLastError(0);
+				BOOL okE = fnEnum(hProcess, mods, sizeof(mods), &needed, 0x03 /*LIST_MODULES_ALL*/);
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: EnumProcessModulesEx %s gle=%lu neededBytes=%lu", okE ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)needed);
+				LogLine(buf);
+				TestLogWrite(buf);
+				if (okE && needed >= sizeof(HMODULE) && fnName)
+				{
+					char mn[MAX_PATH] = { 0 };
+					DWORD nl = fnName(hProcess, mods[0], mn, sizeof(mn));
+					snprintf(buf, sizeof(buf), "BASEADDR DEBUG: EnumProcessModulesEx first module=%s base=%p nameLen=%lu", mn, (void*)mods[0], (unsigned long)nl);
+					LogLine(buf);
+					TestLogWrite(buf);
+				}
+			}
+			else
+			{
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: EnumProcessModulesEx export not found");
+				LogLine(buf);
+				TestLogWrite(buf);
+			}
+			FreeLibrary(psapi);
+		}
+		else
+		{
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: LoadLibrary(psapi) failed gle=%lu", (unsigned long)GetLastError());
+			LogLine(buf);
+			TestLogWrite(buf);
+		}
+	}
+}
+
+// پروب آفست‌ها: مقادیر خام ماتریس و entityها را یک بار در لاگ بنویس تا اعتبار آفست‌ها (0x243F8C / 0x265E6C / 0x260 / 0x3DC) معلوم شود
+static void LogOffsetsProbe()
+{
+	char buf[512];
+	DWORD gle = 0;
+	SIZE_T br = 0;
+	if (!baseAddr)
+	{
+		snprintf(buf, sizeof(buf), "OFFSETS PROBE: skipped, baseAddr=0");
+		LogLine(buf);
+		TestLogWrite(buf);
+		return;
+	}
+
+	// ماتریس: اول پوینتر در baseAddr+0x243F8C، بعد خود ماتریس از روی آن پوینتر
+	DWORD matPtr = 0;
+	bool okPtr = RpmTry((DWORD)(baseAddr + 0x243F8C), &matPtr, sizeof(matPtr), &gle, &br);
+	float m[16] = { 0 };
+	bool okMat = false;
+	if (matPtr)
+		okMat = RpmTry(matPtr, m, sizeof(m), &gle, &br);
+	snprintf(buf, sizeof(buf), "OFFSETS PROBE: matrixPtr RPM %s gle=%lu matPtr=0x%08lX | matrix RPM %s m00=%.4f m11=%.4f m22=%.4f m33=%.4f m41=%.4f m42=%.4f m43=%.4f", okPtr ? "OK" : "FAILED", (unsigned long)gle, (unsigned long)matPtr, okMat ? "OK" : "FAILED", m[0], m[5], m[10], m[15], m[12], m[13], m[14]);
+	LogLine(buf);
+	TestLogWrite(buf);
+
+	// هد لیست entityها در baseAddr+0x265E6C
+	DWORD head = 0;
+	bool okHead = RpmTry((DWORD)(baseAddr + 0x265E6C), &head, sizeof(head), &gle, &br);
+	snprintf(buf, sizeof(buf), "OFFSETS PROBE: entityHead RPM %s gle=%lu head=0x%08lX", okHead ? "OK" : "FAILED", (unsigned long)gle, (unsigned long)head);
+	LogLine(buf);
+	TestLogWrite(buf);
+
+	// چند entity اول: مدل (entity+0x260)، نام (مدل+0x10)، موقعیت (entity+0x3DC)؛ لینک بعدی در entity+0x4
+	DWORD cur = head;
+	int shown = 0;
+	while (cur && shown < 8)
+	{
+		DWORD model = 0;
+		RpmTry(cur + 0x260, &model, sizeof(model), &gle, &br);
+		char name[128] = { 0 };
+		if (model)
+		{
+			RpmTry(model + 0x10, name, sizeof(name) - 1, &gle, &br);
+			name[sizeof(name) - 1] = '\0';
+		}
+		float pos[3] = { 0, 0, 0 };
+		RpmTry(cur + 0x3DC, pos, sizeof(pos), &gle, &br);
+		snprintf(buf, sizeof(buf), "OFFSETS PROBE: entity[%d]=0x%08lX model=0x%08lX name=\"%s\" pos=(%.2f, %.2f, %.2f)", shown, (unsigned long)cur, (unsigned long)model, name, pos[0], pos[1], pos[2]);
+		LogLine(buf);
+		TestLogWrite(buf);
+		DWORD next = 0;
+		if (!RpmTry(cur + 0x4, &next, sizeof(next), &gle, &br))
+			break;
+		cur = next;
+		shown++;
+	}
+
+	// طول کل لیست (تا ۴۰۹۶) بدون لاگ تک‌تک
+	int total = 0;
+	DWORD c2 = head;
+	while (c2 && total < 4096)
+	{
+		DWORD nx = 0;
+		if (!RpmTry(c2 + 0x4, &nx, sizeof(nx), &gle, &br))
+			break;
+		c2 = nx;
+		total++;
+	}
+	snprintf(buf, sizeof(buf), "OFFSETS PROBE: entity list length=%d (shown first %d)", total, shown);
+	LogLine(buf);
+	TestLogWrite(buf);
 }
 
 // وقتی baseAddr پیدا نمی‌شود، لیست ماژول‌های بازی را یک بار در لاگ بنویس تا معلوم شود acknex.dll چه نامی دارد
@@ -1422,6 +1701,9 @@ static void LogModuleListForDebug()
 		if (pebBase)
 			baseAddr = pebBase;
 	}
+
+	if (baseAddr)
+		LogOffsetsProbe(); // آفست‌ها را هم پروب کن تا اعتبارشان در تست‌لاگ معلوم شود
 
 	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
 	if (snap == INVALID_HANDLE_VALUE)
