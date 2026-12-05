@@ -1000,6 +1000,47 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// وقتی baseAddr پیدا نمی‌شود، لیست ماژول‌های بازی را یک بار در لاگ بنویس تا معلوم شود acknex.dll چه نامی دارد
+static void LogModuleListForDebug()
+{
+	char buf[512];
+	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+	if (snap == INVALID_HANDLE_VALUE)
+	{
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: CreateToolhelp32Snapshot failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
+		LogLine(buf);
+		TestLogWrite(buf);
+		return;
+	}
+
+	MODULEENTRY32 me = { sizeof(MODULEENTRY32) };
+	int count = 0;
+	if (Module32First(snap, &me))
+	{
+		do
+		{
+			if (count >= 120)
+				break;
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: module[%d] %s base=%p size=%lu",
+				count, me.szModule, (void*)me.modBaseAddr, (unsigned long)me.modBaseSize);
+			LogLine(buf);
+			TestLogWrite(buf);
+			count++;
+		} while (Module32Next(snap, &me));
+	}
+	else
+	{
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: Module32First failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+	CloseHandle(snap);
+
+	snprintf(buf, sizeof(buf), "BASEADDR DEBUG: enumerated %d modules (looking for acknex.dll / zula.exe)", count);
+	LogLine(buf);
+	TestLogWrite(buf);
+}
+
 static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam)
 {
 	if (ImGui_ImplWin32_WndProcHandler(hWnd, Message, wParam, lParam))

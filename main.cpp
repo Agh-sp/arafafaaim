@@ -94,10 +94,22 @@ void LoopESP()
 		return;
 
 	if (baseAddr == 0)
+	{
 		baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
+		if (baseAddr == 0)
+			baseAddr = getModuleBaseAddr(XorString("zula.exe")); // پشتیبان: اگر acknex.dll با exe اصلی ادغام/تغییرنام داده شده باشد
+	}
 
 	if (baseAddr == 0)
+	{
+		static bool s_moduleListLogged = false;
+		if (!s_moduleListLogged)
+		{
+			s_moduleListLogged = true;
+			LogModuleListForDebug();
+		}
 		return;
+	}
 
 	bestAimDist = aimFov;
 	bestEntity = 0;
@@ -256,7 +268,8 @@ void GameProcessHandler()
 				continue;
 
 			if (!hProcess)
-				hProcess = OpenProcess(PROCESS_VM_READ, FALSE, pid);
+				// PROCESS_QUERY_INFORMATION برای Module32First/Next لازم است؛ بدون آن baseAddr همیشه ۰ می‌ماند
+				hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
 
 			if (!hProcess)
 			{
@@ -293,7 +306,7 @@ int main()
 	if (initialPid != 0)
 	{
 		pid = (DWORD)initialPid;
-		hProcess = OpenProcess(PROCESS_VM_READ, FALSE, pid);
+		hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
 	}
 	GameProcessHandler();
 	if (hProcess)
