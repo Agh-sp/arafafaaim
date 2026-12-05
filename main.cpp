@@ -94,10 +94,22 @@ void LoopESP()
 		return;
 
 	if (baseAddr == 0)
+	{
 		baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
+		if (baseAddr == 0)
+			baseAddr = getModuleBaseAddr(XorString("zula.exe")); // پشتیبان: اگر acknex.dll با exe اصلی ادغام/تغییرنام داده شده باشد
+	}
 
 	if (baseAddr == 0)
+	{
+		static bool s_moduleListLogged = false;
+		if (!s_moduleListLogged)
+		{
+			s_moduleListLogged = true;
+			LogModuleListForDebug();
+		}
 		return;
+	}
 
 	bestAimDist = aimFov;
 	bestEntity = 0;
@@ -140,7 +152,26 @@ void LoopESP()
 			entity_handle[sizeof(entity_handle) - 1] = '\0';
 
 			if (lithellx.misc.printModelNames && entity_handle[0] != '\0')
-				printf("entity=%08X model=%08X name=%s\n", (unsigned)pEntity, (unsigned)model, entity_handle);
+			{
+				// هر اسم مدل فقط یک بار چاپ شود (کنسول مخفی است و فایل لاگ هم نباید با تکرار هر فریم باد کند)
+				static char s_seenNames[128][128] = { 0 };
+				static int s_seenCount = 0;
+				bool seen = false;
+				for (int i = 0; i < s_seenCount; i++)
+				{
+					if (strcmp(s_seenNames[i], entity_handle) == 0) { seen = true; break; }
+				}
+				if (!seen && s_seenCount < 128)
+				{
+					strncpy_s(s_seenNames[s_seenCount], entity_handle, _TRUNCATE);
+					s_seenCount++;
+					char dbg[512];
+					snprintf(dbg, sizeof(dbg), "entity=%08X model=%08X name=%s", (unsigned)pEntity, (unsigned)model, entity_handle);
+					printf("%s\n", dbg);
+					LogLine(dbg);
+					TestLogWrite(dbg);
+				}
+			}
 
 			if (isLocalPlayer)
 			{
@@ -256,7 +287,8 @@ void GameProcessHandler()
 				continue;
 
 			if (!hProcess)
-				hProcess = OpenProcess(PROCESS_VM_READ, FALSE, pid);
+				// PROCESS_QUERY_INFORMATION برای Module32First/Next لازم است؛ بدون آن baseAddr همیشه ۰ می‌ماند
+				hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
 
 			if (!hProcess)
 			{
@@ -282,11 +314,18 @@ int main()
 	SetUnhandledExceptionFilter(UnhandledExceptionLogger);
 	LogLine("=== zulaext started (new build with crash logging) ===");
 
+	// پیش‌فرض‌های تست اول: ESP از اول روشن باشد و تیم دشمن «All» باشد تا بدون تنظیم منو هم معلوم شود قابلیت‌ها کار می‌کنند یا نه
+	// (قبلاً همه‌چیز خاموش بود و تیم دشمن روی Zula قفل بود؛ اگر کاربر تیم مقابل بود هیچ باکسی نمی‌دید)
+	lithellx.esp.box = true;
+	lithellx.esp.distance = true;
+	lithellx.esp.line = true;
+	enemyTeamSelected = 2; // All
+
 	uintptr_t initialPid = getProcessIdByName(processName);
 	if (initialPid != 0)
 	{
 		pid = (DWORD)initialPid;
-		hProcess = OpenProcess(PROCESS_VM_READ, FALSE, pid);
+		hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
 	}
 	GameProcessHandler();
 	if (hProcess)

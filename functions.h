@@ -723,7 +723,8 @@ static void ApplyMenuClickThrough(bool menuOpen)
 		want &= ~WS_EX_TRANSPARENT;
 	else
 		want |= WS_EX_TRANSPARENT;
-	want |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+	// NOACTIVATE: پنجره‌ی Overlay هرگز فوکوس/اکتیو نمی‌شود تا بازی foreground بماند و نیازی به Alt-Tab نباشد
+	want |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
 	if (want != exStyle)
 	{
 		SetWindowLong(MyWnd, GWL_EXSTYLE, want);
@@ -769,6 +770,8 @@ namespace Render
 		{
 			menu = !menu;
 			TestLogWrite(menu ? "event menu opened (Insert)" : "event menu closed (Insert)");
+			if (!menu && GameWnd && IsWindow(GameWnd))
+				SetForegroundWindow(GameWnd); // منو بسته شد: بازی همان لحظه فوکوس بگیرد، بدون Alt-Tab
 		}
 
 		LoopESP();
@@ -1000,6 +1003,47 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// وقتی baseAddr پیدا نمی‌شود، لیست ماژول‌های بازی را یک بار در لاگ بنویس تا معلوم شود acknex.dll چه نامی دارد
+static void LogModuleListForDebug()
+{
+	char buf[512];
+	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+	if (snap == INVALID_HANDLE_VALUE)
+	{
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: CreateToolhelp32Snapshot failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
+		LogLine(buf);
+		TestLogWrite(buf);
+		return;
+	}
+
+	MODULEENTRY32 me = { sizeof(MODULEENTRY32) };
+	int count = 0;
+	if (Module32First(snap, &me))
+	{
+		do
+		{
+			if (count >= 120)
+				break;
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: module[%d] %s base=%p size=%lu",
+				count, me.szModule, (void*)me.modBaseAddr, (unsigned long)me.modBaseSize);
+			LogLine(buf);
+			TestLogWrite(buf);
+			count++;
+		} while (Module32Next(snap, &me));
+	}
+	else
+	{
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: Module32First failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+	CloseHandle(snap);
+
+	snprintf(buf, sizeof(buf), "BASEADDR DEBUG: enumerated %d modules (looking for acknex.dll / zula.exe)", count);
+	LogLine(buf);
+	TestLogWrite(buf);
+}
+
 static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam)
 {
 	if (ImGui_ImplWin32_WndProcHandler(hWnd, Message, wParam, lParam))
@@ -1082,7 +1126,7 @@ static HRESULT DirectXInit(HWND hWnd)
 	DwmExtendFrameIntoClientArea(MyWnd, &Margin);
 
 	// TOPMOST باید بماند، وگرنه Overlay زیر پنجره‌ی بازی قایم می‌شود و منو دیده نمی‌شود
-	SetWindowLong(MyWnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+	SetWindowLong(MyWnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE);
 	SetWindowPos(MyWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
 	HRESULT hrObject = Direct3DCreate9Ex(D3D_SDK_VERSION, &p_Object);
@@ -1307,7 +1351,8 @@ DWORD InitializeOverlayWindow()
 	}
 
 	MyWnd = CreateWindowExA(
-		WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST,
+		// TOOLWINDOW: در تسک‌بار و لیست Alt-Tab ویندوز نمی‌آید؛ NOACTIVATE: فوکوس را از بازی نمی‌دزدد
+		WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
 		"litzext",
 		"litzext",
 		WS_POPUP | WS_VISIBLE,
@@ -1332,7 +1377,7 @@ DWORD InitializeOverlayWindow()
 	MARGINS Margin = { -1 };
 	DwmExtendFrameIntoClientArea(MyWnd, &Margin);
 
-	ShowWindow(MyWnd, SW_SHOW);
+	ShowWindow(MyWnd, SW_SHOWNOACTIVATE);
 	UpdateWindow(MyWnd);
 	EnumWindows(EnumWindowsCallback, (LPARAM)&proc);
 	system("cls");
@@ -1357,6 +1402,14 @@ DWORD InitializeOverlayWindow()
 		}
 		Sleep(1000);
 		return 1;
+	}
+	// کنسول سیاه را مخفی کن تا صفحه‌ی جدا در ویندوز/Alt-Tab ساخته نشود؛ همه‌ی لاگ‌ها در فایل می‌روند
+	{
+		HWND consoleWnd = GetConsoleWindow();
+		if (consoleWnd)
+			ShowWindow(consoleWnd, SW_HIDE);
+		if (GameWnd && IsWindow(GameWnd))
+			SetForegroundWindow(GameWnd);
 	}
 	LogLine("InitializeOverlayWindow: DirectXInit OK, entering MainLoop (menu is drawn every frame; Insert toggles it)");
 	MainLoop();
