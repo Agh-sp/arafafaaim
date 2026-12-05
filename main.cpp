@@ -152,7 +152,26 @@ void LoopESP()
 			entity_handle[sizeof(entity_handle) - 1] = '\0';
 
 			if (lithellx.misc.printModelNames && entity_handle[0] != '\0')
-				printf("entity=%08X model=%08X name=%s\n", (unsigned)pEntity, (unsigned)model, entity_handle);
+			{
+				// هر اسم مدل فقط یک بار چاپ شود (کنسول مخفی است و فایل لاگ هم نباید با تکرار هر فریم باد کند)
+				static char s_seenNames[128][128] = { 0 };
+				static int s_seenCount = 0;
+				bool seen = false;
+				for (int i = 0; i < s_seenCount; i++)
+				{
+					if (strcmp(s_seenNames[i], entity_handle) == 0) { seen = true; break; }
+				}
+				if (!seen && s_seenCount < 128)
+				{
+					strncpy_s(s_seenNames[s_seenCount], entity_handle, _TRUNCATE);
+					s_seenCount++;
+					char dbg[512];
+					snprintf(dbg, sizeof(dbg), "entity=%08X model=%08X name=%s", (unsigned)pEntity, (unsigned)model, entity_handle);
+					printf("%s\n", dbg);
+					LogLine(dbg);
+					TestLogWrite(dbg);
+				}
+			}
 
 			if (isLocalPlayer)
 			{
