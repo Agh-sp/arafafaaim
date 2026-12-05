@@ -2,6 +2,7 @@
 #include "includes.h"
 #include "xor.h"
 #include "vector.h"
+#include "driver.h"
 
 #include <ShlObj_core.h>
 #pragma comment(lib,"shell32")
@@ -230,7 +231,9 @@ template <class dataType>
 dataType readmem(DWORD addressToRead)
 {
 	dataType rpmbuffer{};
-	if (hProcess)
+	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
+		rpmbuffer = driver::read<dataType>((uintptr_t)addressToRead);
+	else if (hProcess)
 		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, &rpmbuffer, sizeof(rpmbuffer), 0);
 	return rpmbuffer;
 }
@@ -238,7 +241,13 @@ dataType readmem(DWORD addressToRead)
 template <class data>
 void readmemB(DWORD addressToRead, data* handle, SIZE_T size)
 {
-	if (hProcess && handle && size > 0)
+	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
+	{
+		auto val = driver::read<uintptr_t>((uintptr_t)addressToRead);
+		if (size <= sizeof(val))
+			memcpy(handle, &val, size);
+	}
+	else if (hProcess && handle && size > 0)
 		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, handle, size, 0);
 }
 
@@ -279,17 +288,54 @@ static bool RpmTry(DWORD address, void* out, SIZE_T size, DWORD* gleOut, SIZE_T*
 		*gleOut = 0;
 	if (bytesOut)
 		*bytesOut = 0;
-	if (!hProcess || !out || size == 0)
+	if (!out || size == 0)
 	{
 		if (gleOut)
 			*gleOut = ERROR_INVALID_HANDLE;
 		return false;
 	}
-	SetLastError(0);
-	BOOL ok = ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)address, out, size, bytesOut);
+
+	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
+	{
+		if (size <= sizeof(uintptr_t))
+		{
+			uintptr_t val = driver::read<uintptr_t>((uintptr_t)address);
+			memcpy(out, &val, size);
+			if (gleOut) *gleOut = 0;
+			if (bytesOut) *bytesOut = size;
+			return true;
+		}
+		else
+		{
+			// برای اندازه‌های بزرگ‌تر از یک پوینتر، تکه‌تکه بخوان
+			uint8_t* dst = (uint8_t*)out;
+			SIZE_T remaining = size;
+			DWORD offset = 0;
+			while (remaining > 0)
+			{
+				SIZE_T chunk = remaining > sizeof(uintptr_t) ? sizeof(uintptr_t) : remaining;
+				uintptr_t val = driver::read<uintptr_t>((uintptr_t)address + offset);
+				memcpy(dst + offset, &val, chunk);
+				offset += (DWORD)chunk;
+				remaining -= chunk;
+			}
+			if (gleOut) *gleOut = 0;
+			if (bytesOut) *bytesOut = size;
+			return true;
+		}
+	}
+	else if (hProcess)
+	{
+		SetLastError(0);
+		BOOL ok = ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)address, out, size, bytesOut);
+		if (gleOut)
+			*gleOut = ok ? 0 : GetLastError();
+		return ok != FALSE;
+	}
+
 	if (gleOut)
-		*gleOut = ok ? 0 : GetLastError();
-	return ok != FALSE;
+		*gleOut = ERROR_INVALID_HANDLE;
+	return false;
 }
 
 uintptr_t getProcessIdByName(const char* processName)

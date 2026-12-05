@@ -1,0 +1,445 @@
+
+UnknownCheats - Leading the game hacking and cheat development scene since 2000	
+UnKnoWnCheaTs Game Hacking Portal	UnKnoWnCheaTs Game Hacking Forum – Cheats, Hacks, and Tutorials	Download Game Hacks, Cheats and Hacking Tools – UnKnoWnCheaTs	Donate to Support UnKnoWnCheaTs Game Hacking Community	User Settings and Preferences – UnKnoWnCheaTs Control Panel	Quick Access to Game Hacking Forums and Tools	Search UnKnoWnCheaTs	Join the UnKnoWnCheaTs Discord and IRC for Game Hacking Chat	Game Hacking Wiki – Tutorials and Guides on UnKnoWnCheaTs	Toggle Dark Mode
+
+Go Back	 	UnKnoWnCheaTs - Multiplayer Game Hacking and Cheats
+First-Person Shooters
+Other FPS Games
+Reload this Page [Source] Zula Aimbot (Coding + Video)
+advertisements
+Advanced Forum Search
+New Posts | New Threads
+New Posts: Last Login
+Mark All Forums Read
+Total Posts: 0
+Threads Started: 0
+Reputation: 10
+Last Login: 2nd December 2026 at 02:45 PM
+Your Notifications: 1 
+UnKnoWnCheaTs Community Rules
+
+Reply Submit Thread to Reddit RedditSubmit Thread to Twitter TwitterSubmit Thread to Facebook Facebook
+ 
+Thread Tools 	Search this Thread 
+Zula Aimbot (Coding + Video)
+Old 25th November 2017, 11:04 AM	  #1
+Mo1ra
+Banned
+
+Mo1ra's Avatar
+
+Join Date: Jul 2017
+Posts: 219
+Reputation: 6137
+Rep Power: 0
+Mo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATS
+Recognitions
+Members who have contributed financial support towards UnKnoWnCheaTs. Donator (1)
+Points: 16,260, Level: 16
+Points: 16,260, Level: 16	Points: 16,260, Level: 16	Points: 16,260, Level: 16
+Level up: 90%, 140 Points needed
+Level up: 90%	Level up: 90%	Level up: 90%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Zula Aimbot (Coding + Video)Zula Aimbot (Coding + Video)Zula Aimbot (Coding + Video)
+Zula Aimbot (Coding + Video)
+In our previous lessons: (ESP Box + DIP Hook + EndScene etc.)
+Now I am sharing the aimbot source. 
+Code:
+// Zula Endscene Mid Hook
+DWORD ESADDR = (DWORD)GetModuleHandleA("acknex.dll") + 0x3250A; // Endscene Address
+DWORD RETES = (ESADDR + 0x8);// Es Ret.
+ 
+// Zula DrawIndexedPrimitive Mid Hook
+DWORD DIPAddr = FindPattern((DWORD)GetModuleHandleA("d3dx9_42.dll"), 0x97b000, (PBYTE)"\x33\xDB\x6B\xD2\x03\x52", "xxxxxx");
+DWORD RetDIP = ( DIPAddr + 0x5 ); // 
+ 
+D3DVIEWPORT9 viewPort;
+ 
+struct ModelPlayer2
+{
+	D3DXVECTOR3 Player;
+	float CrossDist;
+}; 
+std::vector<ModelPlayer2*>cPlayerA;
+void W2AIM(LPDIRECT3DDEVICE9 pDevice, float AimH) // Call W2AIM in DIP
+{
+	
+	D3DXMATRIX projection, view, world;
+	ModelPlayer2 *pPlayer = new ModelPlayer2;
+	D3DXVECTOR3 pOut(0,AimH,0), pV(0,AimH,0);
+	pDevice->GetViewport(&viewPort);
+	pDevice->GetTransform(D3DTS_PROJECTION, &projection);
+	pDevice->GetTransform(D3DTS_VIEW, &view);
+	pDevice->GetTransform(D3DTS_WORLD, &world);
+ 
+	D3DXVec3Project(&pOut, &pV, &viewPort, &projection, &view, &world);
+ 
+	if(pOut.z < 1)
+	{
+		pPlayer->Player.x = pOut.x;
+		pPlayer->Player.y = pOut.y;
+//		pPlayer->Player.z = pOut.z;
+	}
+	cPlayerA.push_back(pPlayer);
+}
+Code:
+float GetDistance( float Xx, float Yy, float xX, float yY )
+{
+    return sqrt( ( yY - Yy ) * ( yY - Yy ) + ( xX - Xx ) * ( xX - Xx ) );
+}
+int aimsmooth = 2;
+int aimfov = 60;
+EndScene:
+
+Code:
+float ScreenCenterX = viewPort.Width / 2.0f;
+	float ScreenCenterY = viewPort.Height / 2.0f;
+ 
+	Cross(CenterX, CenterY, pDevice);
+	if (cPlayerA.size() != NULL)
+	{
+		UINT BestTarget = -1;
+		DOUBLE fClosestPos = 99999;
+ 
+		for (size_t i = 0; i < cPlayerA.size(); i += 1)
+		{
+			// Aimbot Fov
+			float radiusx = aimfov * (ScreenCenterX / 100);
+			float radiusy = aimfov * (ScreenCenterY / 100);
+ 
+			// GetCrossDistance
+			cPlayerA[i]->CrossDist = GetDistance(cPlayerA[i]->Player.x, cPlayerA[i]->Player.y, ScreenCenterX, ScreenCenterY);
+ 
+			// If in Fov
+			if(cPlayerA[i]->Player.x >= ScreenCenterX - radiusx &&
+			   cPlayerA[i]->Player.x <= ScreenCenterX + radiusx &&
+			   cPlayerA[i]->Player.y >= ScreenCenterY - radiusy &&
+			   cPlayerA[i]->Player.y <= ScreenCenterY + radiusy)
+ 
+			   if(cPlayerA[i]->CrossDist < fClosestPos)
+			   {
+				   fClosestPos = cPlayerA[i]->CrossDist;
+				   BestTarget = i;
+			   }
+		}
+		if (BestTarget != -1)
+		{
+			double DistX = (double)cPlayerA[BestTarget]->Player.x - viewPort.Width / 2.0f;
+			double DistY = (double)cPlayerA[BestTarget]->Player.y - viewPort.Height / 2.0f;
+ 
+			// Aimbot Smooth
+			aimsmooth /= DistX;
+			aimsmooth /= DistY;
+			if(GetAsyncKeyState(VK_CAPITAL) & 0x8000)
+			{
+				mouse_event(MOUSEEVENTF_MOVE, DistX, DistY, NULL, NULL);
+			}
+		}
+		cPlayerA.clear();
+	}
+Aim targets
+Code:
+float AimHhead = 28.0f; // Head
+float AimHbody = 0.0f; // Body
+float AimHlegs = -28.0f; // Legs
+DIP & ES Mid Hook:
+
+Code:
+_declspec (naked) HRESULT WINAPI DrawIndexedPrimitiveMid() // All Players
+{
+	static LPDIRECT3DDEVICE9 pDevice;
+ 
+	__asm
+	{
+		xor ebx,ebx
+		imul edx,edx,03
+		mov dword ptr ds: [pDevice], eax
+		pushad
+	}
+	// call w2s in DIP
+	W2S(pDevice);
+	W2AIM(pDevice, AimHhead);
+	__asm
+	{
+		popad
+		jmp RetDIP
+	}
+}
+ 
+ 
+_declspec (naked) HRESULT WINAPI EndSceneMid()
+{
+	static LPDIRECT3DDEVICE9 pDevice;
+	__asm
+	{
+		mov ecx, [eax]
+		mov edx, dword ptr ds: [ecx+0xA8]
+		mov dword ptr ds: [pDevice], eax
+		pushad
+	}
+	EndScene(pDevice); // call ES
+ 
+	__asm
+	{
+		popad
+		jmp RETES
+	}
+}
+Code:
+unsigned __stdcall ZLHOOK(LPVOID param)
+{
+	while (TRUE)
+	{
+		if(memcmp((void*)ESADDR, (void*)(PBYTE)"\x8B\x08", 2) == 0)
+		{
+			Sleep(100);
+			DetourCreate((PBYTE)ESADDR, (PBYTE)EndSceneMid, 5); // Es
+			DetourCreate((PBYTE)DIPAddr, (PBYTE)DrawIndexedPrimitiveMid, 5); // DIP
+		}
+		Sleep(50);
+	}
+	return 0;
+}
+/*
+HRESULT WINAPI EasyBypass(LPVOID Param)
+{
+}
+*/
+ 
+bool __stdcall DllMain(HMODULE _1, PVOID _2, PVOID _3)
+{
+	DisableThreadLibraryCalls(_1);
+	EraseHeaders(_1);
+	HideModule(_1);
+	if(DWORD(_2) == 0x00000001)
+    {
+		_beginthreadex(0, 0, ZLHOOK, 0, 0, 0);
+	}
+	return TRUE;
+}
+
+
+have fun 
+Last edited by Mo1ra; 25th November 2017 at 11:27 AM.
+Mo1ra is offline
+Last Active: 20th September 2022
+
+Add to Mo1ra's Reputation Take from Mo1ra's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 27th November 2017, 11:09 AM	  #2
+oBozkurtTm
+n00bie
+
+
+oBozkurtTm's Avatar
+
+Join Date: Jul 2017
+Posts: 10
+Reputation: -105
+Rep Power: 0
+oBozkurtTm is an outcastoBozkurtTm is an outcast
+Points: 823, Level: 1
+Points: 823, Level: 1	Points: 823, Level: 1	Points: 823, Level: 1
+Level up: 85%, 77 Points needed
+Level up: 85%	Level up: 85%	Level up: 85%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+thank u mo1ra. you are first
+oBozkurtTm is offline
+Last Active: 10th September 2019
+
+Add to oBozkurtTm's Reputation Take from oBozkurtTm's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 27th November 2017, 09:17 PM	  #3
+emre353535
+n00bie
+
+
+emre353535's Avatar
+
+Join Date: Mar 2017
+Posts: 7
+Reputation: 10
+Rep Power: 237
+emre353535 has made posts that are generally average in quality
+Points: 1,998, Level: 3
+Points: 1,998, Level: 3	Points: 1,998, Level: 3	Points: 1,998, Level: 3
+Level up: 86%, 102 Points needed
+Level up: 86%	Level up: 86%	Level up: 86%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Zula Aimbot (Coding + Video)
+Hi Mo1ra,
+Thanks for the codes,
+
+I tried to use the codes above, but I could not.
+It's very glad if you share the whole project.
+
+Thanks
+
+Emre
+emre353535 is offline
+Last Active: 19th July 2024
+
+Add to emre353535's Reputation Take from emre353535's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 27th November 2017, 11:44 PM	  #4
+oBozkurtTm
+n00bie
+
+
+oBozkurtTm's Avatar
+
+Join Date: Jul 2017
+Posts: 10
+Reputation: -105
+Rep Power: 0
+oBozkurtTm is an outcastoBozkurtTm is an outcast
+Points: 823, Level: 1
+Points: 823, Level: 1	Points: 823, Level: 1	Points: 823, Level: 1
+Level up: 85%, 77 Points needed
+Level up: 85%	Level up: 85%	Level up: 85%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Quote:
+Originally Posted by emre353535 View Post
+Hi Mo1ra,
+Thanks for the codes,
+
+I tried to use the codes above, but I could not.
+It's very glad if you share the whole project.
+
+Thanks
+
+Emre
+he provided the codes.
+for other function,import codes google search.
+you can't low enough to ask the project
+Good luck
+
+-Bozkurt
+oBozkurtTm is offline
+Last Active: 10th September 2019
+
+Add to oBozkurtTm's Reputation Take from oBozkurtTm's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 28th November 2017, 06:18 AM	  #5
+Mo1ra
+Banned
+
+Mo1ra's Avatar
+
+Threadstarter
+Join Date: Jul 2017
+Posts: 219
+Reputation: 6137
+Rep Power: 0
+Mo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATSMo1ra DEFINES UNKNOWNCHEATS
+Recognitions
+Members who have contributed financial support towards UnKnoWnCheaTs. Donator (1)
+Points: 16,260, Level: 16
+Points: 16,260, Level: 16	Points: 16,260, Level: 16	Points: 16,260, Level: 16
+Level up: 90%, 140 Points needed
+Level up: 90%	Level up: 90%	Level up: 90%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Zula Aimbot (Coding + Video)Zula Aimbot (Coding + Video)Zula Aimbot (Coding + Video)
+Quote:
+Originally Posted by emre353535 View Post
+Hi Mo1ra,
+Thanks for the codes,
+
+I tried to use the codes above, but I could not.
+It's very glad if you share the whole project.
+
+Thanks
+
+Emre
+Paylaşacağım yakın bir zamanda zaten.. Türküm bu arada.
+Mo1ra is offline
+Last Active: 20th September 2022
+
+Add to Mo1ra's Reputation Take from Mo1ra's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 28th November 2017, 04:07 PM	  #6
+kaka55537
+1337 H4x0!2
+
+
+kaka55537's Avatar
+
+Join Date: Aug 2012
+Posts: 135
+Reputation: 10
+Rep Power: 350
+kaka55537 has made posts that are generally average in quality
+Points: 7,622, Level: 10
+Points: 7,622, Level: 10	Points: 7,622, Level: 10	Points: 7,622, Level: 10
+Level up: 2%, 1,078 Points needed
+Level up: 2%	Level up: 2%	Level up: 2%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Zula Aimbot (Coding + Video)Zula Aimbot (Coding + Video)Zula Aimbot (Coding + Video)
+Esp hook ES Mid ???
+kaka55537 is offline
+Last Active: 13th July 2025
+
+Add to kaka55537's Reputation Take from kaka55537's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Reply Submit Thread to Reddit RedditSubmit Thread to Twitter TwitterSubmit Thread to Facebook Facebook
+
+ collapse quick replyQuick Reply
+Message:
+Remove Text Formatting
+	
+Bold
+Italic
+Underline
+	
+
+	
+	
+Insert Link
+Insert Image
+	
+Wrap [QUOTE] tags around selected text
+	
+Wrap [CODE] tags around selected text
+ 	
+Decrease Size
+Increase Size
+
+
+Options
+Quote message in reply?
+Old Thread Warning
+exclamation iconThis Thread is more than 3294 days old. It is very likely that it does not need any further discussion and thus bumping it serves no purpose.
+If you still feel it is necessary to make a new reply, you can still do so though.
+I am aware that this Thread is rather old but I still want to make a reply.
+ 
+
+collapse similar threadsSimilar Threads
+Thread	Thread Starter	Forum	Replies	Last Post
+[Release] Zula Chams [BETA]	gusdnide	Other FPS Games	33	19th August 2018 03:19 AM
+[Tutorial] Zula DIP Hook (Coding + Video)	Mo1ra	Other FPS Games	5	1st March 2018 12:20 AM
+[Coding] Zula Esp Box (Coding + Video)	Mo1ra	Other FPS Games	8	24th January 2018 08:42 PM
+[Source] Zula Easy Bypass | Coding | [Xigncode3]	Mo1ra	Other FPS Games	16	11th January 2018 05:56 PM
+[Release] Zula Europe HWID Ban Bypass & Getting the D3D Pointer	wlan	Other FPS Games	5	23rd September 2017 06:32 PM
+
+Currently Active Users Viewing This Thread: 2 (1 members and 1 guests)
+azizgho
+
+Tags
+float, dip, 2.0f;, aimbot, return, aimfov, aimsmooth, besttarget, double, int
+
+« Previous Thread | Next Thread »
+
+Forum Jump
+
+    Other FPS Games
+
+Log Out azizgho
+
+All times are GMT. The time now is 10:47 AM.
+Copyright ©2000-2026, Unknowncheats™
+DMCA - View Staff
+Terms of Use - Privacy Policy - Forum Rules

@@ -14,6 +14,7 @@ if not exist build mkdir build
 
 echo Compiling...
 "%CL_PATH%" %CFLAGS% %INCLUDES% main.cpp ImGui\imgui.cpp ImGui\imgui_draw.cpp ImGui\imgui_impl_dx9.cpp ImGui\imgui_impl_win32.cpp ImGui\imgui_tables.cpp ImGui\imgui_widgets.cpp
+"%CL_PATH%" %CFLAGS% %INCLUDES% driver.cpp
 
 if errorlevel 1 goto error
 

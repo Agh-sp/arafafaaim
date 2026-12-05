@@ -35,6 +35,7 @@
 #include "vector.h"
 #include "functions.h"
 #include "includes.h"
+#include "driver.h"
 
 #pragma comment(lib,"WS2_32")
 #pragma comment(lib, "ntdll.lib")
@@ -315,6 +316,10 @@ void GameProcessHandler()
 				hProcess = OpenGameProcess(pid);
 				if (hProcess)
 					s_openedForPid = pid;
+		// راه‌اندازی درایور برای خواندن حافظه بدون ReadProcessMemory (Bypass آنتی‌چیت)
+		driver::process_id = pid;
+		if (!driver::driver_handle || driver::driver_handle == INVALID_HANDLE_VALUE)
+			driver::find_driver();
 				else
 				{
 					DWORD gle = GetLastError();
@@ -364,6 +369,10 @@ int main()
 		hProcess = OpenGameProcess(pid);
 		if (hProcess)
 			s_openedForPid = pid;
+		// راه‌اندازی درایور برای خواندن حافظه بدون ReadProcessMemory (Bypass آنتی‌چیت)
+		driver::process_id = pid;
+		if (!driver::driver_handle || driver::driver_handle == INVALID_HANDLE_VALUE)
+			driver::find_driver();
 	}
 	GameProcessHandler();
 	if (hProcess)
