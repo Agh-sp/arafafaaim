@@ -1,4 +1,4 @@
-﻿#pragma warning( disable : 4995 )
+#pragma warning( disable : 4995 )
 #pragma warning( disable : 4616 )
 #pragma warning( disable : 3491 )
 #pragma warning( disable : 1097 )
@@ -71,28 +71,86 @@ void processCheat(uint32_t pEntity, Vector RootPos, float distance, bool isTeamV
 				0;                                            // Top
 		
 			DrawLine(ScreenCenterX, startY, target.x, target.y, &Col.white, 1);
+			g_dbgLinesDrawn++;
 		}
 
 		if (lithellx.esp.box) {
 			if (boxSelected == 0) Box3D(RootPos, &Col.red, 1.7);
 			else if (boxSelected == 1) DrawESPBox(vHead, vFeet, &Col.red, 1.7);
+			g_dbgBoxesDrawn++;
 		}
 
 		char xdist[64];
 		snprintf(xdist, sizeof(xdist), "%.fm", distance);
 
-		if (lithellx.esp.distance)
+		if (lithellx.esp.distance) {
 			DrawStrokeText(vFeet.x - (int)(strlen(xdist) * 7 / 2), vFeet.y, &Col.yellow, xdist);
+			g_dbgTextsDrawn++;
+		}
 
 		if (lithellx.aim.aimbot)
 			SetEnemy(pEntity, RootPos);
 	}
 }
 
+// ============================================================================
+// اتصال درایور livaexternal.sys (از پوشه اموزش) برای pid جاری.
+// اگر وصل شد همه‌ی خواندن‌های حافظه (آدرس پایه، ماتریس، Entityها) از مسیر
+// کرنل می‌روند و خطاهای تست‌لاگ مثل OpenProcess failed / RPM PEB FAILED / baseAddr=0
+// دیگر پیش نمی‌آیند. اگر وصل نشد، مثل قبل ReadProcessMemory (fallback) ادامه می‌دهد.
+// تلاش تکراری هر ۳ ثانیه یک‌بار انجام می‌شود و فقط «تغییر وضعیت» در لاگ ثبت می‌شود.
+// ============================================================================
+static void SetupDriverForPid(DWORD targetPid)
+{
+	driver::process_id = targetPid;
+	if (driver::is_connected())
+		return;
+
+	static ULONGLONG s_lastTryTick = 0;
+	static bool s_failLogged = false;
+	ULONGLONG nowTick = GetTickCount64();
+	if (s_lastTryTick != 0 && nowTick - s_lastTryTick < 3000)
+		return;
+	s_lastTryTick = nowTick;
+
+	if (driver::find_driver())
+	{
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "[driver] livaexternal CONNECTED pid=%lu - memory reads via kernel driver", (unsigned long)targetPid);
+		LogLine(dbg);
+		s_failLogged = false;
+	}
+	else if (!s_failLogged)
+	{
+		s_failLogged = true;
+		DWORD gle = GetLastError();
+		char dbg[320];
+		snprintf(dbg, sizeof(dbg), "[driver] livaexternal NOT loaded gle=%lu - fallback ReadProcessMemory (load livaexternal.sys to bypass anti-cheat)",
+			(unsigned long)gle);
+		LogLine(dbg);
+	}
+}
+
 void LoopESP()
 {
-	if (!hProcess)
+	// حتی اگر OpenProcess شکست خورده باشد، با درایور وصل می‌شود ادامه داد
+	if (!hProcess && !driver::is_connected())
+	{
+		// دلیل اینکه ESP کار نمی‌کند را در تست‌لاگ ثبت کن (حداکثر هر ۵ ثانیه یک‌بار)
+		static ULONGLONG s_lastSkipLog = 0;
+		ULONGLONG nowSkip = GetTickCount64();
+		if (g_testLogging && (s_lastSkipLog == 0 || nowSkip - s_lastSkipLog >= 5000))
+		{
+			s_lastSkipLog = nowSkip;
+			char b[192];
+			snprintf(b, sizeof(b), "ESP SKIP: no hProcess and no driver (pid=%lu) - overlay cannot read memory", (unsigned long)pid);
+			TestLogWrite(b);
+		}
 		return;
+	}
+
+	if (pid)
+		SetupDriverForPid(pid); // تلاش زیر ۳ ثانیه no-op است؛ برای اتصال دیرهنگام درایور
 
 	if (baseAddr == 0)
 	{
@@ -102,14 +160,37 @@ void LoopESP()
 		if (nowTick - s_lastBaseTryTick >= 1000)
 		{
 			s_lastBaseTryTick = nowTick;
-			// Ø§ÙˆÙ„ Ø±ÙˆØ´ PEB (ÙÙ‚Ø· Ø®ÙˆØ§Ù†Ø¯Ù† Ø­Ø§ÙØ¸Ù‡ØŒ Ø¨Ø¯ÙˆÙ† Ø§Ø³Ù†Ù¾â€ŒØ´Ø§Øª)Ø› Ø§Ú¯Ø± Ù†Ø´Ø¯ØŒ Toolhelp Ø¨Ù‡â€ŒØ¹Ù†ÙˆØ§Ù† Ù¾Ø´ØªÛŒØ¨Ø§Ù†
+
+			// روش‌های PEB/Toolhelp (وقتی درایور وصل است، خواندن حافظه از مسیر کرنل انجام می‌شود)
 			baseAddr = getModuleBaseViaPEB(XorString("acknex.dll"));
 			if (baseAddr == 0)
 				baseAddr = getModuleBaseViaPEB(XorString("zula.exe"));
 			if (baseAddr == 0)
 				baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
 			if (baseAddr == 0)
-				baseAddr = getModuleBaseAddr(XorString("zula.exe")); // Ù¾Ø´ØªÛŒØ¨Ø§Ù†: Ø§Ú¯Ø± acknex.dll Ø¨Ø§ exe Ø§ØµÙ„ÛŒ Ø§Ø¯ØºØ§Ù…/ØªØºÛŒÛŒØ±Ù†Ø§Ù… Ø¯Ø§Ø¯Ù‡ Ø´Ø¯Ù‡ Ø¨Ø§Ø´Ø¯
+				baseAddr = getModuleBaseAddr(XorString("zula.exe")); // پشتیبان: اگر acknex.dll با exe اصلی ادغام شده
+
+			// آخرین پشتیبان (فقط با درایور): آدرس پایه تصویر اصلی پروسه مستقیم از کرنل
+			// (PsGetProcessSectionBaseAddress) — بدون ReadProcessMemory، بدون PEB، بدون Toolhelp
+			if (baseAddr == 0 && driver::is_connected() && pid)
+			{
+				uintptr_t drvBase = driver::find_image(pid);
+				if (drvBase)
+					baseAddr = drvBase;
+			}
+		}
+	} // پایان بلوک if (baseAddr == 0) — بسته شدن درست آکولادها
+
+	// یک‌بار موقع اولین موفقیت، پیدا شدن آدرس پایه را در لاگ/تست‌لاگ ثبت کن (خط ارور نیست)
+	if (baseAddr != 0)
+	{
+		static bool s_baseLogged = false;
+		if (!s_baseLogged)
+		{
+			s_baseLogged = true;
+			char dbg[256];
+			snprintf(dbg, sizeof(dbg), "baseAddr resolved -> %p (driver=%s)", (void*)baseAddr, driver::is_connected() ? "connected" : "none");
+			LogLine(dbg);
 		}
 	}
 
@@ -182,7 +263,6 @@ void LoopESP()
 					snprintf(dbg, sizeof(dbg), "entity=%08X model=%08X name=%s", (unsigned)pEntity, (unsigned)model, entity_handle);
 					printf("%s\n", dbg);
 					LogLine(dbg);
-					TestLogWrite(dbg);
 				}
 			}
 
@@ -196,6 +276,15 @@ void LoopESP()
 			{
 				if (ZulaTeam) g_dbgPlayersZula++;
 				else if (GladioTeam) g_dbgPlayersGladio++;
+				// اولین بازیکن دیده‌شده + اسم مدلش برای تست‌لاگ (در هر اسنپ‌شات می‌آید)
+				if (g_dbgFirstPlayer == 0)
+				{
+					g_dbgFirstPlayer = pEntity;
+					strncpy_s(g_dbgFirstName, entity_handle, _TRUNCATE);
+					char b[192];
+					snprintf(b, sizeof(b), "event firstPlayer seen entity=%08X name=%s", (unsigned)pEntity, g_dbgFirstName);
+					LogLine(b);
+				}
 				Vector RootPos = readmem<Vector>(pEntity + 0x3DC);
 				float distance = 0.f;
 				if (LocalPlayer != 0)
@@ -224,6 +313,8 @@ void LoopESP()
 						{
 							DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("C4 PLANTED"));
 							DrawLine(ScreenCenterX, ScreenCenterY + ScreenCenterY, Screen.x, Screen.y + 10, &Col.red, 2);
+							g_dbgTextsDrawn++;
+							g_dbgLinesDrawn++;
 						}
 					}
 				}
@@ -246,6 +337,7 @@ void LoopESP()
 					if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))
 					{
 						DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("DANGER"));
+						g_dbgTextsDrawn++;
 					}
 				}
 			}
@@ -306,7 +398,12 @@ void GameProcessHandler()
 				CloseHandle(hProcess);
 				hProcess = NULL;
 				baseAddr = 0;
+				// عوض شدن پروسه‌ی بازی (ری‌استارت/لاگین دوباره) — همه‌چیز از نو پیدا می‌شود
+				TestLogWrite("event game process changed -> hProcess closed, baseAddr reset to 0");
 			}
+
+			// اتصال درایور برای pid جاری (لاگ فقط موقع تغییر وضعیت)
+			SetupDriverForPid(pid);
 
 			if (!hProcess)
 			{
@@ -315,27 +412,28 @@ void GameProcessHandler()
 				// ابتدا با دسترسی کامل سعی می‌شود؛ اگر رد شد، به حداقل دسترسی لازم برمی‌گردد
 				hProcess = OpenGameProcess(pid);
 				if (hProcess)
+				{
 					s_openedForPid = pid;
-		// راه‌اندازی درایور برای خواندن حافظه بدون ReadProcessMemory (Bypass آنتی‌چیت)
-		driver::process_id = pid;
-		if (!driver::driver_handle || driver::driver_handle == INVALID_HANDLE_VALUE)
-			driver::find_driver();
+				}
 				else
 				{
+					// (باگ قبلی: این else به شرط درایور وصل شده بود و پیام «OpenProcess failed» را حتی وقتی
+					//  همه‌چیز درست بود در تست‌لاگ می‌نوشت؛ حالا فقط وقتی OpenProcess واقعاً شکست خورده ثبت می‌شود)
 					DWORD gle = GetLastError();
 					char dbg[256];
-                    snprintf(dbg, sizeof(dbg), "OpenProcess failed pid=%lu gle=%lu", (unsigned long)pid, (unsigned long)gle);
+					snprintf(dbg, sizeof(dbg), "OpenProcess failed pid=%lu gle=%lu driver=%s",
+						(unsigned long)pid, (unsigned long)gle, driver::is_connected() ? "connected" : "none");
 					LogLine(dbg);
-					TestLogWrite(dbg);
-				}
-			}
 
-			if (!hProcess)
-			{
-				// قبلاً اینجا break بود و کنسول ساکت بسته می‌شد؛ حالا تلاش را تکرار کن تا پیام روی صفحه بماند
-                    printf(XorString("Failed to open game process. Try running as Administrator.\n"));
-				Sleep(2000);
-				continue;
+					if (!driver::is_connected())
+					{
+						// درایور هم وصل نیست؛ بدون هندل بازی کاری نمی‌شود کرد — پیام بده و دوباره تلاش کن
+						printf(XorString("Failed to open game process. Try running as Administrator.\n"));
+						Sleep(2000);
+						continue;
+					}
+					// درایور وصل است: خواندن حافظه از مسیر کرنل انجام می‌شود؛ بدون hProcess ادامه بده
+				}
 			}
 
 			printf(XorString("Please wait.\n"));
@@ -369,10 +467,8 @@ int main()
 		hProcess = OpenGameProcess(pid);
 		if (hProcess)
 			s_openedForPid = pid;
-		// راه‌اندازی درایور برای خواندن حافظه بدون ReadProcessMemory (Bypass آنتی‌چیت)
-		driver::process_id = pid;
-		if (!driver::driver_handle || driver::driver_handle == INVALID_HANDLE_VALUE)
-			driver::find_driver();
+		// اتصال درایور livaexternal (کد در پوشه اموزش) — خواندن حافظه بدون ReadProcessMemory
+		SetupDriverForPid(pid);
 	}
 	GameProcessHandler();
 	if (hProcess)

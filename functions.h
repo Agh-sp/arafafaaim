@@ -45,6 +45,26 @@ D3DXMATRIX TempMatrix;
 
 bool menu = true;
 
+// ============================================================
+// شمارنده‌های دقیق تست‌لاگ: همیشه فعال‌اند (ارزان‌اند) و فقط
+// موقع روشن بودن Start Log در فایل تست نوشته می‌شوند.
+// با اینها از روی یک فایل testlog کاملاً معلوم می‌شود مشکل کجاست:
+// خواندن‌ها شکست می‌خورند؟ W2S رد می‌شود؟ باکسی رسم نمی‌شود؟
+// ============================================================
+static long long g_dbgReadOk = 0;          // خواندن‌های موفق (درایور یا RPM)
+static long long g_dbgReadFail = 0;        // کل خواندن‌های شکست‌خورده
+static long long g_dbgReadFailLogged = 0;  // چند نمونه‌ی شکست به‌صورت خط جدا نوشته شده (سقف دارد)
+static long long g_dbgW2SOk = 0;           // WorldToScreen موفق
+static long long g_dbgW2SFail = 0;         // WorldToScreen شکست (پشت ماتریس/خارج صفحه)
+static long long g_dbgBoxesDrawn = 0;      // باکس‌های واقعاً رسم‌شده
+static long long g_dbgLinesDrawn = 0;      // خطوط ESP رسم‌شده
+static long long g_dbgTextsDrawn = 0;      // متن‌های ESP (فاصله/C4/DANGER)
+static long long g_dbgAimInputs = 0;       // حرکات ماوس ارسال‌شده توسط ایم‌بات
+static long long g_dbgDeviceLost = 0;      // چند بار D3D device lost شده
+static uint32_t g_dbgFirstPlayer = 0;      // اولین بازیکن دیده‌شده در این اجرا
+static char g_dbgFirstName[48] = { 0 };    // اسم مدل اولین بازیکن
+static void TestLogReadFail(const char* fn, uint32_t addr, DWORD size, DWORD gle); // تعریف کامل کنار TestLogWrite
+
 static int boxSelected = 0;
 static int lineSelected = 0;
 static int aimKeySelected = 0;
@@ -231,24 +251,46 @@ template <class dataType>
 dataType readmem(DWORD addressToRead)
 {
 	dataType rpmbuffer{};
-	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
-		rpmbuffer = driver::read<dataType>((uintptr_t)addressToRead);
+	if (driver::is_connected())
+	{
+		// از طریق درایور هسته‌ای (بدون ReadProcessMemory — آنتی‌چیت بیت VM_READ را از هندل حذف می‌کند)
+		// read_buffer خودش تکه‌ها را داخل صفحه ۴KB نگه می‌دارد تا ماتریس/داده‌های بزرگ سالم برسند
+		if (driver::read_buffer((uintptr_t)addressToRead, &rpmbuffer, (DWORD)sizeof(rpmbuffer)))
+			g_dbgReadOk++;
+		else
+			TestLogReadFail("readmem", (uint32_t)addressToRead, (DWORD)sizeof(rpmbuffer), GetLastError());
+	}
 	else if (hProcess)
-		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, &rpmbuffer, sizeof(rpmbuffer), 0);
+	{
+		if (ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, &rpmbuffer, sizeof(rpmbuffer), 0))
+			g_dbgReadOk++;
+		else
+			TestLogReadFail("readmem", (uint32_t)addressToRead, (DWORD)sizeof(rpmbuffer), GetLastError());
+	}
 	return rpmbuffer;
 }
 
 template <class data>
 void readmemB(DWORD addressToRead, data* handle, SIZE_T size)
 {
-	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
+	if (!handle || size == 0)
+		return;
+	if (driver::is_connected())
 	{
-		auto val = driver::read<uintptr_t>((uintptr_t)addressToRead);
-		if (size <= sizeof(val))
-			memcpy(handle, &val, size);
+		// باگ قبلی: بافرهای بزرگ‌تر از sizeof(uintptr_t) (مثلاً اسم مدل ۱۲۷ بایتی)
+		// اصلاً کپی نمی‌شدند → اسم‌ها خالی می‌ماندند و ESP با درایور کار نمی‌کرد
+		if (driver::read_buffer((uintptr_t)addressToRead, handle, (DWORD)size))
+			g_dbgReadOk++;
+		else
+			TestLogReadFail("readmemB", (uint32_t)addressToRead, (DWORD)size, GetLastError());
 	}
-	else if (hProcess && handle && size > 0)
-		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, handle, size, 0);
+	else if (hProcess)
+	{
+		if (ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, handle, size, 0))
+			g_dbgReadOk++;
+		else
+			TestLogReadFail("readmemB", (uint32_t)addressToRead, (DWORD)size, GetLastError());
+	}
 }
 
 // اول با دسترسی کامل باز کن؛ اگر پروسه‌ی محافظت‌شده ردش کرد با حداقل دسترسی لازم برگرد
@@ -295,41 +337,33 @@ static bool RpmTry(DWORD address, void* out, SIZE_T size, DWORD* gleOut, SIZE_T*
 		return false;
 	}
 
-	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
+	if (driver::is_connected())
 	{
-		if (size <= sizeof(uintptr_t))
-		{
-			uintptr_t val = driver::read<uintptr_t>((uintptr_t)address);
-			memcpy(out, &val, size);
-			if (gleOut) *gleOut = 0;
-			if (bytesOut) *bytesOut = size;
-			return true;
-		}
+		// یک‌جا و بدون عبور از مرز صفحه ۴KB (خواندن تکه‌تکه قبلی داده ناقص می‌داد)
+		SetLastError(0);
+		bool ok = driver::read_buffer((uintptr_t)address, out, (DWORD)size);
+		DWORD gle = ok ? 0 : GetLastError();
+		if (ok)
+			g_dbgReadOk++;
 		else
-		{
-			// برای اندازه‌های بزرگ‌تر از یک پوینتر، تکه‌تکه بخوان
-			uint8_t* dst = (uint8_t*)out;
-			SIZE_T remaining = size;
-			DWORD offset = 0;
-			while (remaining > 0)
-			{
-				SIZE_T chunk = remaining > sizeof(uintptr_t) ? sizeof(uintptr_t) : remaining;
-				uintptr_t val = driver::read<uintptr_t>((uintptr_t)address + offset);
-				memcpy(dst + offset, &val, chunk);
-				offset += (DWORD)chunk;
-				remaining -= chunk;
-			}
-			if (gleOut) *gleOut = 0;
-			if (bytesOut) *bytesOut = size;
-			return true;
-		}
+			TestLogReadFail("RpmTry", (uint32_t)address, (DWORD)size, gle);
+		if (gleOut)
+			*gleOut = gle;
+		if (bytesOut)
+			*bytesOut = ok ? size : 0;
+		return ok;
 	}
 	else if (hProcess)
 	{
 		SetLastError(0);
 		BOOL ok = ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)address, out, size, bytesOut);
+		DWORD gle = ok ? 0 : GetLastError();
+		if (ok)
+			g_dbgReadOk++;
+		else
+			TestLogReadFail("RpmTry", (uint32_t)address, (DWORD)size, gle);
 		if (gleOut)
-			*gleOut = ok ? 0 : GetLastError();
+			*gleOut = gle;
 		return ok != FALSE;
 	}
 
@@ -389,7 +423,10 @@ bool WorldToScreen(Vector WorldPos, Vector& Screen, D3DXMATRIX matrix)
 	float z = WorldPos.x * matrix._13 + WorldPos.y * matrix._23 + WorldPos.z * matrix._33 + matrix._43;
 
 	if (z < 0.0f)
+	{
+		g_dbgW2SFail++; // پشت دوربین / نامعتبر — در اسنپ‌شات تست‌لاگ می‌آید
 		return false;
+	}
 
 	float x = WorldPos.x * matrix._11 + WorldPos.y * matrix._21 + WorldPos.z * matrix._31 + matrix._41;
 	float y = WorldPos.x * matrix._12 + WorldPos.y * matrix._22 + WorldPos.z * matrix._32 + matrix._42;
@@ -400,6 +437,7 @@ bool WorldToScreen(Vector WorldPos, Vector& Screen, D3DXMATRIX matrix)
 	Screen.x = (1.0f + x) * (Width / 2);
 	Screen.y = (1.0f - y) * (Height / 2);
 
+	g_dbgW2SOk++;
 	return true;
 }
 
@@ -465,6 +503,7 @@ int SendMoveInput(float dwx, float dwy) {
 	Input.mi.dy = (LONG)dwy; // Y Ekseni
 	Input.mi.dwFlags = MOUSEEVENTF_MOVE;
 
+	g_dbgAimInputs++; // فقط وقتی واقعاً حرکت ماوس ارسال شده (در اسنپ‌شات تست‌لاگ)
 	SendInput(1, &Input, sizeof(INPUT));
 	return true;
 }
@@ -670,6 +709,24 @@ static void TestLogWrite(const char* msg)
 	g_testLogLines++;
 }
 
+// ثبت نمونه‌های شکست خواندن حافظه: حداکثر ۵۰ خط جدا نوشته می‌شود (با fn/addr/size/gle)
+// تا علت دقیق معلوم شود؛ بقیه فقط شمارش می‌شوند و در اسنپ‌شات می‌آیند (جلوی اسپم را می‌گیرد)
+static void TestLogReadFail(const char* fn, uint32_t addr, DWORD size, DWORD gle)
+{
+	g_dbgReadFail++;
+	if (!g_testLogging || !g_testLogFile)
+		return;
+	if (g_dbgReadFailLogged >= 50)
+		return;
+	g_dbgReadFailLogged++;
+	char buf[320];
+	snprintf(buf, sizeof(buf),
+		"READ FAIL #%d fn=%s addr=0x%08X size=%lu gle=%lu  (total fails=%lld; further fails only counted)",
+		(int)g_dbgReadFailLogged, fn ? fn : "?", (unsigned)addr,
+		(unsigned long)size, (unsigned long)gle, g_dbgReadFail);
+	TestLogWrite(buf);
+}
+
 static void TestLogSnapshot(const char* reason)
 {
 	if (!g_testLogging || !g_testLogFile)
@@ -690,7 +747,10 @@ static void TestLogSnapshot(const char* reason)
 		"SNAPSHOT reason=%s menu=%d espBox=%d boxType=%d distance=%d line=%d linePos=%d grenade=%d c4=%d crosshair=%d "
 		"aimbot=%d aimPos=%d aimKey=%d aimKeyDown=%d aimFov=%.1f aimSmooth=%.2f enemyTeam=%d "
 		"entities=%d playersZula=%d playersGladio=%d localFound=%d matrixValid=%d c4Seen=%d grenadeSeen=%d "
-		"bestEntity=%08X lockedEntity=%08X baseAddr=%p pid=%lu width=%d height=%d fps=%.1f",
+		"bestEntity=%08X lockedEntity=%08X baseAddr=%p pid=%lu width=%d height=%d fps=%.1f driver=%s "
+		"frames=%llu readsOk=%lld readsFail=%lld w2sOk=%lld w2sFail=%lld "
+		"drawnBox=%lld drawnLine=%lld drawnText=%lld aimInputs=%lld devLost=%lld "
+		"m41=%.3f m42=%.3f m43=%.3f m44=%.4f firstPlayer=%08X firstName=%s aimDist=%.0f",
 		reason,
 		menu ? 1 : 0,
 		lithellx.esp.box ? 1 : 0, boxSelected,
@@ -705,7 +765,16 @@ static void TestLogSnapshot(const char* reason)
 		g_dbgLocalFound ? 1 : 0, g_dbgMatrixValid ? 1 : 0,
 		g_dbgC4Seen ? 1 : 0, g_dbgGrenadeSeen ? 1 : 0,
 		(unsigned)bestEntity, (unsigned)pEntityX, (void*)baseAddr,
-		(unsigned long)pid, Width, Height, fps);
+		(unsigned long)pid, Width, Height, fps,
+		driver::is_connected() ? "livaexternal" : "none",
+		g_dbgFrameCount,
+		g_dbgReadOk, g_dbgReadFail,
+		g_dbgW2SOk, g_dbgW2SFail,
+		g_dbgBoxesDrawn, g_dbgLinesDrawn, g_dbgTextsDrawn,
+		g_dbgAimInputs, g_dbgDeviceLost,
+		(double)TempMatrix._41, (double)TempMatrix._42, (double)TempMatrix._43, (double)TempMatrix._44,
+		(unsigned)g_dbgFirstPlayer, g_dbgFirstName[0] ? g_dbgFirstName : "-",
+		(double)bestAimDist);
 	TestLogWrite(buf);
 }
 
@@ -743,6 +812,7 @@ static void StartTestLog()
 	setvbuf(g_testLogFile, NULL, _IONBF, 0); // بدون بافر: هر خط فوراً روی دیسک
 	g_testLogging = true;
 	g_testLogLines = 0;
+	g_dbgReadFailLogged = 0; // سقف ۵۰ خط READ FAIL برای هر نشست لاگ جدید از نو شمرده شود
 	g_testLogStartTick = GetTickCount64();
 	g_lastSnapshotTick = 0;
 	g_framesAtLastSnapshot = g_dbgFrameCount;
@@ -755,9 +825,117 @@ static void StartTestLog()
 	const char* archStr = "x86";
 #endif
 	snprintf(header, sizeof(header),
-		"=== TEST LOG START pid=%lu baseAddr=%p hProcess=%p arch=%s width=%d height=%d ===",
-		(unsigned long)pid, (void*)baseAddr, (void*)hProcess, archStr, Width, Height);
+		"=== TEST LOG START pid=%lu baseAddr=%p hProcess=%p arch=%s driver=%s width=%d height=%d ===",
+		(unsigned long)pid, (void*)baseAddr, (void*)hProcess, archStr,
+		driver::is_connected() ? "livaexternal(OK)" : "none(RPM-fallback)", Width, Height);
 	TestLogWrite(header);
+
+	// ---- اطلاعات دقیق محیط اجرا، همان لحظه‌ی Start Log (برای اینکه بعداً بدون حدس مشکل معلوم شود) ----
+	{
+		// نسخه‌ی ویندوز + مسیر exe
+		typedef struct _ZP_OSVERSIONINFOW {
+			ULONG dwOSVersionInfoSize;
+			ULONG dwMajorVersion;
+			ULONG dwMinorVersion;
+			ULONG dwBuildNumber;
+			ULONG dwPlatformId;
+			WCHAR szCSDVersion[128];
+		} ZP_OSVERSIONINFOW;
+		extern "C" LONG NTAPI RtlGetVersion(ZP_OSVERSIONINFOW*);
+		extern "C" NTSTATUS NTAPI NtQueryObject(HANDLE, ULONG, PVOID, ULONG, PULONG);
+
+		char line[600];
+		char exePath[MAX_PATH] = { 0 };
+		GetModuleFileNameA(NULL, exePath, MAX_PATH);
+		snprintf(line, sizeof(line), "ENV exe=%s", exePath);
+		TestLogWrite(line);
+
+		ZP_OSVERSIONINFOW osvi = { 0 };
+		osvi.dwOSVersionInfoSize = sizeof(osvi);
+		LONG osr = RtlGetVersion(&osvi);
+		snprintf(line, sizeof(line), "ENV windows build=%lu major=%lu minor=%lu rtlStatus=0x%lX",
+			(unsigned long)osvi.dwBuildNumber, (unsigned long)osvi.dwMajorVersion,
+			(unsigned long)osvi.dwMinorVersion, (unsigned long)osr);
+		TestLogWrite(line);
+
+		// آیا ادمین هستیم؟ (بدون ادمین خواندن پروسه‌ی elevated رد می‌شود)
+		{
+			HANDLE tok = NULL;
+			if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
+			{
+				TOKEN_ELEVATION te = { 0 };
+				DWORD teSize = 0;
+				if (GetTokenInformation(tok, TokenElevation, &te, sizeof(te), &teSize))
+					snprintf(line, sizeof(line), "ENV elevated=%lu (1=Administrator)", (unsigned long)te.TokenIsElevated);
+				else
+					snprintf(line, sizeof(line), "ENV elevated=? GetTokenInformation failed gle=%lu", (unsigned long)GetLastError());
+				CloseHandle(tok);
+			}
+			else
+				snprintf(line, sizeof(line), "ENV elevated=? OpenProcessToken failed gle=%lu", (unsigned long)GetLastError());
+			TestLogWrite(line);
+		}
+
+		// ماسک دسترسی واقعی هندل بازی — فقط NtQueryObject؛ عمداً تست RPM زده نمی‌شود
+		// (تا اگر درایور وصل است خطای کاذب «RPM FAILED» وارد لاگ نشود)
+		{
+			if (hProcess)
+			{
+				unsigned char obi[64] = { 0 };
+				ULONG retLen = 0;
+				NTSTATUS st = NtQueryObject(hProcess, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
+				ULONG granted = *(ULONG*)(obi + 4);
+				snprintf(line, sizeof(line), "ENV hProcess=%p grantedAccess=0x%08lX VM_READ=%d QUERY_INFO=%d NtQueryObject=0x%08lX",
+					(void*)hProcess, (unsigned long)granted,
+					(granted & PROCESS_VM_READ) ? 1 : 0, (granted & PROCESS_QUERY_INFORMATION) ? 1 : 0, (unsigned long)st);
+			}
+			else
+				snprintf(line, sizeof(line), "ENV hProcess=NULL (memory reads go through kernel driver only)");
+			TestLogWrite(line);
+		}
+
+		// پنجره‌ی بازی: آیا هست؟ کجاست؟ foreground است؟
+		{
+			HWND gw = FindWindow(XorString("acknex_mainwin"), NULL);
+			if (gw)
+			{
+				RECT rc = { 0 };
+				GetWindowRect(gw, &rc);
+				DWORD gwpid = 0;
+				GetWindowThreadProcessId(gw, &gwpid);
+				snprintf(line, sizeof(line), "ENV gameWindow=%p pid=%lu rect=(%ld,%ld)-(%ld,%ld) size=%ldx%ld foreground=%d",
+					(void*)gw, (unsigned long)gwpid,
+					(long)rc.left, (long)rc.top, (long)rc.right, (long)rc.bottom,
+					(long)(rc.right - rc.left), (long)(rc.bottom - rc.top),
+					(GetForegroundWindow() == gw) ? 1 : 0);
+			}
+			else
+				snprintf(line, sizeof(line), "ENV gameWindow=NOT FOUND (acknex_mainwin)");
+			TestLogWrite(line);
+		}
+
+		// همه‌ی تنظیمات منو در لحظه‌ی شروع (بعداً با اسنپ‌شات‌ها مقایسه می‌شود)
+		snprintf(line, sizeof(line),
+			"SETTINGS menu=%d box=%d boxType=%d distance=%d line=%d linePos=%d grenade=%d c4=%d crosshair=%d "
+			"aimbot=%d aimPos=%d aimKey=%d aimFov=%.0f aimSmooth=%.2f enemyTeam=%d printModelNames=%d",
+			menu ? 1 : 0,
+			lithellx.esp.box ? 1 : 0, boxSelected,
+			lithellx.esp.distance ? 1 : 0,
+			lithellx.esp.line ? 1 : 0, lineSelected,
+			lithellx.esp.grenade ? 1 : 0, lithellx.esp.c4 ? 1 : 0, lithellx.esp.crosshair ? 1 : 0,
+			lithellx.aim.aimbot ? 1 : 0, aimPosSelected, aimKeySelected,
+			(double)aimFov, (double)aimSmooth, enemyTeamSelected,
+			lithellx.misc.printModelNames ? 1 : 0);
+		TestLogWrite(line);
+
+		// مبنا (baseline) شمارنده‌ها: اختلاف هر اسنپ‌شات بعدی با این خط = اتفاقات همان بازه
+		snprintf(line, sizeof(line),
+			"COUNTERS baseline readsOk=%lld readsFail=%lld w2sOk=%lld w2sFail=%lld drawnBox=%lld drawnLine=%lld drawnText=%lld aimInputs=%lld devLost=%lld frames=%llu",
+			g_dbgReadOk, g_dbgReadFail, g_dbgW2SOk, g_dbgW2SFail,
+			g_dbgBoxesDrawn, g_dbgLinesDrawn, g_dbgTextsDrawn, g_dbgAimInputs, g_dbgDeviceLost, g_dbgFrameCount);
+		TestLogWrite(line);
+	}
+
 	if (baseAddr == 0)
 		LogModuleListForDebug(); // لیست ماژول‌ها همینجا توی فایل تست بیاید، نه فقط لاگ استارتاپ
 	else
@@ -809,6 +987,81 @@ static void TestLogOnFrame()
 	if (enemyTeamSelected != s_prevEnemyTeam) { snprintf(buf, sizeof(buf), "event setting enemyTeam %d->%d", s_prevEnemyTeam, enemyTeamSelected); TestLogWrite(buf); s_prevEnemyTeam = enemyTeamSelected; }
 	if (bestEntity != s_prevBest) { snprintf(buf, sizeof(buf), "event aim bestEntity %08X->%08X locked=%08X aimKeyDown=%d", (unsigned)s_prevBest, (unsigned)bestEntity, (unsigned)pEntityX, AimKey() ? 1 : 0); TestLogWrite(buf); s_prevBest = bestEntity; }
 	if (pEntityX != s_prevLocked) { snprintf(buf, sizeof(buf), "event aim lockedEntity %08X->%08X aimKeyDown=%d", (unsigned)s_prevLocked, (unsigned)pEntityX, AimKey() ? 1 : 0); TestLogWrite(buf); s_prevLocked = pEntityX; }
+
+	// ---- رویدادهای گذار جدید: دقیقاً لحظه‌ای که چیزی «از سالم به خراب» (یا برعکس) می‌شود ----
+	{
+		// سلامت ماتریس دوربین: اگر وسط بازی false شد یعنی خواندن ماتریس/آفست خراب شده
+		static int s_prevMatrix = -1;
+		if (s_prevMatrix == -1) s_prevMatrix = g_dbgMatrixValid ? 1 : 0;
+		int curMatrix = g_dbgMatrixValid ? 1 : 0;
+		if (curMatrix != s_prevMatrix)
+		{
+			snprintf(buf, sizeof(buf), "event matrixValid %d->%d m44=%.4f m41=%.2f m42=%.2f m43=%.2f",
+				s_prevMatrix, curMatrix, (double)TempMatrix._44, (double)TempMatrix._41, (double)TempMatrix._42, (double)TempMatrix._43);
+			TestLogWrite(buf);
+			s_prevMatrix = curMatrix;
+		}
+
+		// لیست Entity: صفر شدن/از صفر درآمدن (قطع شدن لیست یا خراب شدن آفست)
+		static int s_prevEntZero = -1;
+		int entZero = (g_dbgEntitiesScanned == 0) ? 1 : 0;
+		if (s_prevEntZero == -1) s_prevEntZero = entZero;
+		if (entZero != s_prevEntZero)
+		{
+			snprintf(buf, sizeof(buf), "event entitiesZero %d->%d scanned=%d players=%d/%d", s_prevEntZero, entZero,
+				g_dbgEntitiesScanned, g_dbgPlayersZula, g_dbgPlayersGladio);
+			TestLogWrite(buf);
+			s_prevEntZero = entZero;
+		}
+
+		// پیدا شدن/گم شدن خودت (LocalPlayer)
+		static int s_prevLocal = -1;
+		int localNow = g_dbgLocalFound ? 1 : 0;
+		if (s_prevLocal == -1) s_prevLocal = localNow;
+		if (localNow != s_prevLocal)
+		{
+			snprintf(buf, sizeof(buf), "event localFound %d->%d", s_prevLocal, localNow);
+			TestLogWrite(buf);
+			s_prevLocal = localNow;
+		}
+
+		// تغییر اسلایدرهای FOV/Smooth و چک‌باکس debug (قبلاً فقط در اسنپ‌شات بود)
+		static float s_prevFov = -1.f, s_prevSmooth = -1.f;
+		if (s_prevFov < 0.f) { s_prevFov = aimFov; s_prevSmooth = aimSmooth; }
+		if (aimFov != s_prevFov) { snprintf(buf, sizeof(buf), "event setting aimFov %.0f->%.0f", (double)s_prevFov, (double)aimFov); TestLogWrite(buf); s_prevFov = aimFov; }
+		if (aimSmooth != s_prevSmooth) { snprintf(buf, sizeof(buf), "event setting aimSmooth %.2f->%.2f", (double)s_prevSmooth, (double)aimSmooth); TestLogWrite(buf); s_prevSmooth = aimSmooth; }
+		static int s_prevPrintModels = -1;
+		int pm = lithellx.misc.printModelNames ? 1 : 0;
+		if (s_prevPrintModels == -1) s_prevPrintModels = pm;
+		if (pm != s_prevPrintModels) { snprintf(buf, sizeof(buf), "event setting printModelNames %d->%d", s_prevPrintModels, pm); TestLogWrite(buf); s_prevPrintModels = pm; }
+
+		// فشردن/رها کردن کلید Aim (مهم‌ترین ورودی ایم‌بات)
+		static int s_prevAimDown = -1;
+		int aimDown = AimKey() ? 1 : 0;
+		if (s_prevAimDown == -1) s_prevAimDown = aimDown;
+		if (aimDown != s_prevAimDown)
+		{
+			snprintf(buf, sizeof(buf), "event aimKeyDown %d->%d (key=%s)", s_prevAimDown, aimDown, aimKey[aimKeySelected]);
+			TestLogWrite(buf);
+			s_prevAimDown = aimDown;
+		}
+
+		// فوکوس ویندوز: بازی foreground است یا Overlay یا برنامه‌ی دیگر؟ (برای تشخیص «کلیک به کجا می‌رسد»)
+		static int s_prevFocus = -1;
+		{
+			HWND fg = GetForegroundWindow();
+			int focusNow = (fg && GameWnd && fg == GameWnd) ? 1 : ((fg && MyWnd && fg == MyWnd) ? 2 : 0);
+			if (s_prevFocus == -1) s_prevFocus = focusNow;
+			else if (focusNow != s_prevFocus)
+			{
+				snprintf(buf, sizeof(buf), "event focus -> %s (game=%p overlay=%p fg=%p)",
+					focusNow == 1 ? "GAME" : focusNow == 2 ? "OVERLAY" : "other",
+					(void*)GameWnd, (void*)MyWnd, (void*)fg);
+				TestLogWrite(buf);
+				s_prevFocus = focusNow;
+			}
+		}
+	}
 
 	if (!g_testLogging)
 		return;
@@ -864,7 +1117,6 @@ static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logMo
 			char buf[256];
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryInformationProcess failed status=0x%08lX peb=0x%08lX", (unsigned long)status, (unsigned long)pbi.PebBaseAddress);
 			LogLine(buf);
-			TestLogWrite(buf);
 		}
 		return 0;
 	}
@@ -874,7 +1126,6 @@ static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logMo
 		char buf[256];
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryInformationProcess ok status=0x%08lX peb=0x%08lX", (unsigned long)status, (unsigned long)pbi.PebBaseAddress);
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 
 	DWORD ldr = 0;
@@ -886,7 +1137,6 @@ static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logMo
 		char buf[256];
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM PEB+0x0C -> Ldr %s gle=%lu bytes=%lu value=0x%08lX", ldrOk ? "OK" : "FAILED", (unsigned long)rpmGle, (unsigned long)bytesRead, (unsigned long)ldr);
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 	if (!ldr)
 		return 0;
@@ -900,7 +1150,6 @@ static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logMo
 		char buf[256];
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM listHead=0x%08lX -> Flink %s gle=%lu bytes=%lu value=0x%08lX", (unsigned long)listHead, flinkOk ? "OK" : "FAILED", (unsigned long)rpmGle, (unsigned long)bytesRead, (unsigned long)current);
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 	int count = 0;
 	while (current && current != listHead && count < 256)
@@ -930,7 +1179,6 @@ static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logMo
 			char buf[512];
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: PEB module[%d] %s base=%p size=%lu", count, asciiName, (void*)(uintptr_t)dllBase, (unsigned long)imageSize);
 			LogLine(buf);
-			TestLogWrite(buf);
 		}
 
 		if (findName && foundBase && dllBase && _stricmp(asciiName, findName) == 0)
@@ -1175,6 +1423,12 @@ namespace Render
 					ImGui::TextColored(mutedCol, XorString("Window / FPS:"));
 					ImGui::SameLine(150.0f);
 					ImGui::Text("%dx%d  @  %.0f", Width, Height, (double)ImGui::GetIO().Framerate);
+					ImGui::TextColored(mutedCol, XorString("Memory driver:"));
+					ImGui::SameLine(150.0f);
+					if (driver::is_connected())
+						ImGui::TextColored(okCol, XorString("livaexternal OK"));
+					else
+						ImGui::TextColored(badCol, XorString("not loaded (RPM fallback)"));
 					ImGui::EndTabItem();
 				}
 
@@ -1205,8 +1459,21 @@ namespace Render
 					ImGui::NewLine();
 					ImGui::TextWrapped("%s", g_testLogStatus);
 					ImGui::NewLine();
-					ImGui::TextColored(mutedCol, XorString("- Snapshot every 1 second"));
-					ImGui::TextColored(mutedCol, XorString("- Every setting / aim-lock change"));
+					if (g_testLogging)
+					{
+						// آمار زنده حین ضبط: اگر چیزی خراب باشد همین‌جا هم دیده می‌شود
+						ImGui::TextColored(accentCol, XorString("LIVE COUNTERS"));
+						ImGui::Text("reads ok/fail:   %lld / %lld", g_dbgReadOk, g_dbgReadFail);
+						ImGui::Text("w2s ok/fail:     %lld / %lld", g_dbgW2SOk, g_dbgW2SFail);
+						ImGui::Text("drawn box/line/text: %lld / %lld / %lld", g_dbgBoxesDrawn, g_dbgLinesDrawn, g_dbgTextsDrawn);
+						ImGui::Text("aim inputs: %lld   frames: %llu   deviceLost: %lld", g_dbgAimInputs, g_dbgFrameCount, g_dbgDeviceLost);
+						ImGui::Text("entities: %d   players: %d/%d   matrix: %s", g_dbgEntitiesScanned, g_dbgPlayersZula, g_dbgPlayersGladio, g_dbgMatrixValid ? "OK" : "BAD");
+						ImGui::NewLine();
+					}
+					ImGui::TextColored(mutedCol, XorString("- Snapshot every 1 second (counters + matrix + first player)"));
+					ImGui::TextColored(mutedCol, XorString("- Every setting / aim / focus / matrix change"));
+					ImGui::TextColored(mutedCol, XorString("- Read failures with addr + error code (first 50)"));
+					ImGui::TextColored(mutedCol, XorString("- All zulaext.log lines are mirrored here"));
 					ImGui::TextColored(mutedCol, XorString("- Flushed per line (crash-safe)"));
 					ImGui::EndTabItem();
 				}
@@ -1345,6 +1612,9 @@ static void LogLine(const char* msg)
 	}
 	printf("%s\n", msg);
 	fflush(stdout);
+	// آینه در تست‌لاگ: هرچه وارد zulaext.log شود (مراحل DirectX، پنجره، کرش، دیاگ‌ها)
+	// هنگام روشن بودن Start Log همین‌جا هم ثبت شود — فایل testlog کامل و تنها باشد
+	TestLogWrite(msg);
 }
 
 // Crash/exit را ساکت رد نکن: دلیل را توی کنسول، فایل zulaext.log (کنار exe) و MessageBox نشان بده
@@ -1370,8 +1640,7 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 	void* addr = (info && info->ExceptionRecord) ? info->ExceptionRecord->ExceptionAddress : nullptr;
 	char buf[512];
 	snprintf(buf, sizeof(buf), "UNHANDLED EXCEPTION code=0x%08lX address=%p", (unsigned long)code, addr);
-	LogLine(buf);
-	TestLogWrite(buf); // اگر وسط تست لاگ کرش کرد، توی فایل تست هم ثبت شود
+	LogLine(buf); // اگر وسط تست لاگ کرش کرد، توی فایل تست هم ثبت شود
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -1389,7 +1658,6 @@ static void LogHandleAccess(const char* tag, HANDLE h, DWORD pebAddr)
 	BOOL ok = ReadProcessMemory(h, (LPCVOID)(uintptr_t)(pebAddr + 0x0C), &ldrVal, sizeof(ldrVal), &br);
 	snprintf(buf, sizeof(buf), "BASEADDR DEBUG: handle[%s] grantedAccess=0x%08lX VM_READ=%d NtQueryObject=0x%08lX RPM(PEB+0x0C)=%s gle=%lu bytes=%lu value=0x%08lX", tag, (unsigned long)granted, (granted & PROCESS_VM_READ) ? 1 : 0, (unsigned long)st, ok ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)br, (unsigned long)ldrVal);
 	LogLine(buf);
-	TestLogWrite(buf);
 }
 
 // دیاگنوستیک عمیق هندل: دقیقاً مشخص می‌کند چرا خواندن حافظه رد می‌شود
@@ -1407,7 +1675,6 @@ static void LogHandleDiagnostics()
 		else
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: QueryFullProcessImageNameA failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 
 	// ماسک دسترسی واقعی هندل ما: اگر بیت VM_READ (0x10) نباشد یعنی آنتی‌چیت دسترسی را از هندل حذف کرده
@@ -1418,7 +1685,6 @@ static void LogHandleDiagnostics()
 		ULONG granted = *(ULONG*)(obi + 4); // GrantedAccess در آفست ۴ ساختار
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: hProcess grantedAccess=0x%08lX VM_READ=%d QUERY_INFO=%d NtQueryObject=0x%08lX", (unsigned long)granted, (granted & PROCESS_VM_READ) ? 1 : 0, (granted & PROCESS_QUERY_INFORMATION) ? 1 : 0, (unsigned long)st);
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 
 	// دوباره PEB را بگیر و با NtReadVirtualMemory مستقیم بخوان؛ NTSTATUS دقیق علت رد شدن را می‌گوید
@@ -1433,7 +1699,6 @@ static void LogHandleDiagnostics()
 			rst = NtReadVirtualMemory(hProcess, (PVOID)(uintptr_t)(pbi.PebBaseAddress + 0x0C), &ldrNt, sizeof(ldrNt), &brNt);
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtReadVirtualMemory PEB+0x0C status=0x%08lX bytes=%lu value=0x%08lX (NtQuery=0x%08lX peb=0x%08lX)", (unsigned long)rst, (unsigned long)brNt, (unsigned long)ldrNt, (unsigned long)qst, (unsigned long)pbi.PebBaseAddress);
 		LogLine(buf);
-		TestLogWrite(buf);
 
 		// تست هندل دوم با PROCESS_ALL_ACCESS: اگر این خواند، مشکل از سطح دسترسی هندل فعلی است
 		HANDLE hAll = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
@@ -1445,14 +1710,12 @@ static void LogHandleDiagnostics()
 			BOOL okAll = ReadProcessMemory(hAll, (LPCVOID)(uintptr_t)(pbi.PebBaseAddress + 0x0C), &ldrAll, sizeof(ldrAll), &brAll);
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: ALL_ACCESS handle RPM PEB+0x0C %s gle=%lu bytes=%lu value=0x%08lX", okAll ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)brAll, (unsigned long)ldrAll);
 			LogLine(buf);
-			TestLogWrite(buf);
 			CloseHandle(hAll);
 		}
 		else
 		{
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcess(PROCESS_ALL_ACCESS) failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
 			LogLine(buf);
-			TestLogWrite(buf);
 		}
 	}
 
@@ -1472,7 +1735,6 @@ static void LogHandleDiagnostics()
 		else
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcessToken(self) failed gle=%lu", (unsigned long)GetLastError());
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 
 	// integrity level پروسه‌ی بازی؛ اگر توکنش باز نشود gle خودش یک سرنخ است
@@ -1501,7 +1763,6 @@ static void LogHandleDiagnostics()
 		else
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcessToken(target) failed gle=%lu", (unsigned long)GetLastError());
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 	// وضعیت ناحیه‌ی حافظه‌ی PEB + خواندن ImageBaseAddress و هدر exe هدف (MZ)
 	{
@@ -1515,7 +1776,6 @@ static void LogHandleDiagnostics()
 			NTSTATUS vst = NtQueryVirtualMemory(hProcess, (PVOID)(uintptr_t)pbi.PebBaseAddress, 0 /*MemoryBasicInformation*/, &mbi, sizeof(mbi), &qvRet);
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryVirtualMemory(PEB) status=0x%08lX base=0x%08lX regionSize=0x%08lX state=0x%08lX protect=0x%08lX type=0x%08lX", (unsigned long)vst, (unsigned long)mbi.BaseAddress, (unsigned long)mbi.RegionSize, (unsigned long)mbi.State, (unsigned long)mbi.Protect, (unsigned long)mbi.Type);
 			LogLine(buf);
-			TestLogWrite(buf);
 
 			DWORD imgBase = 0;
 			DWORD gle2 = 0;
@@ -1523,7 +1783,6 @@ static void LogHandleDiagnostics()
 			bool ibOk = RpmTry(pbi.PebBaseAddress + 0x08, &imgBase, sizeof(imgBase), &gle2, &br2);
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM PEB+0x08 ImageBaseAddress %s gle=%lu value=0x%08lX", ibOk ? "OK" : "FAILED", (unsigned long)gle2, (unsigned long)imgBase);
 			LogLine(buf);
-			TestLogWrite(buf);
 
 			if (imgBase)
 			{
@@ -1531,14 +1790,12 @@ static void LogHandleDiagnostics()
 				bool mzOk = RpmTry(imgBase, &mz, sizeof(mz), &gle2, &br2);
 				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM image header %s gle=%lu magic=0x%04X (0x5A4D=MZ)", mzOk ? "OK" : "FAILED", (unsigned long)gle2, (unsigned long)mz);
 				LogLine(buf);
-				TestLogWrite(buf);
 			}
 		}
 		else
 		{
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryInformationProcess(recheck) status=0x%08lX peb=0x%08lX", (unsigned long)qst, (unsigned long)pbi.PebBaseAddress);
 			LogLine(buf);
-			TestLogWrite(buf);
 		}
 	}
 	// دیباگ‌پورت و سطح حفاظت پروسه: اگر پروسه Protected باشد خواندن خارجی ذاتاً رد می‌شود
@@ -1550,7 +1807,6 @@ static void LogHandleDiagnostics()
 		NTSTATUS pst = NtQueryInformationProcess(hProcess, 61 /*ProcessProtectionInformation*/, &prot, sizeof(prot), &rl);
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: ProcessDebugPort status=0x%08lX value=0x%08lX | ProcessProtection status=0x%08lX level=%u (0=None)", (unsigned long)dst, (unsigned long)debugPort, (unsigned long)pst, (unsigned)prot);
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 	// وضعیت SeDebugPrivilege در توکن خودمان (حاضر است؟ فعال است؟)
 	{
@@ -1578,7 +1834,6 @@ static void LogHandleDiagnostics()
 		else
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcessToken(self, SeDebug check) failed gle=%lu", (unsigned long)GetLastError());
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 	// مقایسه‌ی سه هندل: فعلی، تازه با VM_READ|QUERY، تازه با ALL_ACCESS — ماسک واقعی + تست خواندن برای هرکدام
 	{
@@ -1597,7 +1852,6 @@ static void LogHandleDiagnostics()
 			{
 				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: fresh-min OpenProcess failed gle=%lu", (unsigned long)GetLastError());
 				LogLine(buf);
-				TestLogWrite(buf);
 			}
 			HANDLE hAll3 = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
 			if (hAll3)
@@ -1609,7 +1863,6 @@ static void LogHandleDiagnostics()
 			{
 				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: fresh-all OpenProcess failed gle=%lu", (unsigned long)GetLastError());
 				LogLine(buf);
-				TestLogWrite(buf);
 			}
 		}
 	}
@@ -1630,21 +1883,18 @@ static void LogHandleDiagnostics()
 				BOOL okE = fnEnum(hProcess, mods, sizeof(mods), &needed, 0x03 /*LIST_MODULES_ALL*/);
 				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: EnumProcessModulesEx %s gle=%lu neededBytes=%lu", okE ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)needed);
 				LogLine(buf);
-				TestLogWrite(buf);
 				if (okE && needed >= sizeof(HMODULE) && fnName)
 				{
 					char mn[MAX_PATH] = { 0 };
 					DWORD nl = fnName(hProcess, mods[0], mn, sizeof(mn));
 					snprintf(buf, sizeof(buf), "BASEADDR DEBUG: EnumProcessModulesEx first module=%s base=%p nameLen=%lu", mn, (void*)mods[0], (unsigned long)nl);
 					LogLine(buf);
-					TestLogWrite(buf);
 				}
 			}
 			else
 			{
 				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: EnumProcessModulesEx export not found");
 				LogLine(buf);
-				TestLogWrite(buf);
 			}
 			FreeLibrary(psapi);
 		}
@@ -1652,7 +1902,6 @@ static void LogHandleDiagnostics()
 		{
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: LoadLibrary(psapi) failed gle=%lu", (unsigned long)GetLastError());
 			LogLine(buf);
-			TestLogWrite(buf);
 		}
 	}
 }
@@ -1667,7 +1916,6 @@ static void LogOffsetsProbe()
 	{
 		snprintf(buf, sizeof(buf), "OFFSETS PROBE: skipped, baseAddr=0");
 		LogLine(buf);
-		TestLogWrite(buf);
 		return;
 	}
 
@@ -1680,14 +1928,12 @@ static void LogOffsetsProbe()
 		okMat = RpmTry(matPtr, m, sizeof(m), &gle, &br);
 	snprintf(buf, sizeof(buf), "OFFSETS PROBE: matrixPtr RPM %s gle=%lu matPtr=0x%08lX | matrix RPM %s m00=%.4f m11=%.4f m22=%.4f m33=%.4f m41=%.4f m42=%.4f m43=%.4f", okPtr ? "OK" : "FAILED", (unsigned long)gle, (unsigned long)matPtr, okMat ? "OK" : "FAILED", m[0], m[5], m[10], m[15], m[12], m[13], m[14]);
 	LogLine(buf);
-	TestLogWrite(buf);
 
 	// هد لیست entityها در baseAddr+0x265E6C
 	DWORD head = 0;
 	bool okHead = RpmTry((DWORD)(baseAddr + 0x265E6C), &head, sizeof(head), &gle, &br);
 	snprintf(buf, sizeof(buf), "OFFSETS PROBE: entityHead RPM %s gle=%lu head=0x%08lX", okHead ? "OK" : "FAILED", (unsigned long)gle, (unsigned long)head);
 	LogLine(buf);
-	TestLogWrite(buf);
 
 	// چند entity اول: مدل (entity+0x260)، نام (مدل+0x10)، موقعیت (entity+0x3DC)؛ لینک بعدی در entity+0x4
 	DWORD cur = head;
@@ -1706,7 +1952,6 @@ static void LogOffsetsProbe()
 		RpmTry(cur + 0x3DC, pos, sizeof(pos), &gle, &br);
 		snprintf(buf, sizeof(buf), "OFFSETS PROBE: entity[%d]=0x%08lX model=0x%08lX name=\"%s\" pos=(%.2f, %.2f, %.2f)", shown, (unsigned long)cur, (unsigned long)model, name, pos[0], pos[1], pos[2]);
 		LogLine(buf);
-		TestLogWrite(buf);
 		DWORD next = 0;
 		if (!RpmTry(cur + 0x4, &next, sizeof(next), &gle, &br))
 			break;
@@ -1727,7 +1972,6 @@ static void LogOffsetsProbe()
 	}
 	snprintf(buf, sizeof(buf), "OFFSETS PROBE: entity list length=%d (shown first %d)", total, shown);
 	LogLine(buf);
-	TestLogWrite(buf);
 }
 
 // وقتی baseAddr پیدا نمی‌شود، لیست ماژول‌های بازی را یک بار در لاگ بنویس تا معلوم شود acknex.dll چه نامی دارد
@@ -1735,7 +1979,15 @@ static void LogModuleListForDebug()
 {
 	char buf[512];
 
-	LogHandleDiagnostics();
+	if (driver::is_connected())
+	{
+		// درایور وصل است: همه‌ی خواندن‌ها از مسیر کرنل می‌روند؛ دیاگنوستیک هندل/RPM
+		// (منبع خطاهای gle=5 / grantedAccess VM_READ=0 در تست‌لاگ) بی‌معناست و نباید اسپم شود
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: driver=livaexternal connected - RPM/grantedAccess diagnostics skipped (reads via kernel)");
+		LogLine(buf);
+	}
+	else
+		LogHandleDiagnostics();
 
 	// اول لیست PEB (فقط خواندن حافظه)؛ اگر acknex.dll آنجا بود baseAddr را هم همانجا ست کن
 	{
@@ -1743,7 +1995,6 @@ static void LogModuleListForDebug()
 		int pebCount = WalkPEBModules("acknex.dll", &pebBase, true);
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: PEB enumerated %d modules, acknex.dll base=%p", pebCount, (void*)pebBase);
 		LogLine(buf);
-		TestLogWrite(buf);
 		if (pebBase)
 			baseAddr = pebBase;
 	}
@@ -1756,7 +2007,6 @@ static void LogModuleListForDebug()
 	{
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: CreateToolhelp32Snapshot failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
 		LogLine(buf);
-		TestLogWrite(buf);
 		return;
 	}
 
@@ -1771,7 +2021,6 @@ static void LogModuleListForDebug()
 			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: module[%d] %s base=%p size=%lu",
 				count, me.szModule, (void*)me.modBaseAddr, (unsigned long)me.modBaseSize);
 			LogLine(buf);
-			TestLogWrite(buf);
 			count++;
 		} while (Module32Next(snap, &me));
 	}
@@ -1779,13 +2028,11 @@ static void LogModuleListForDebug()
 	{
 		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: Module32First failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
 		LogLine(buf);
-		TestLogWrite(buf);
 	}
 	CloseHandle(snap);
 
 	snprintf(buf, sizeof(buf), "BASEADDR DEBUG: enumerated %d modules (looking for acknex.dll / zula.exe)", count);
 	LogLine(buf);
-	TestLogWrite(buf);
 }
 
 static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam)
@@ -1954,9 +2201,28 @@ void RenderFrame() {
 	HRESULT result = p_Device->PresentEx(0, 0, 0, 0, 0);
 	if (result == D3DERR_DEVICELOST && p_Device->TestCooperativeLevel() == D3DERR_DEVICENOTRESET)
 	{
+		g_dbgDeviceLost++;
+		TestLogWrite("event D3D device lost -> attempting Reset");
 		ImGui_ImplDX9_InvalidateDeviceObjects();
 		if (SUCCEEDED(p_Device->Reset(&p_Params)))
+		{
 			ImGui_ImplDX9_CreateDeviceObjects();
+			TestLogWrite("event D3D Reset OK");
+		}
+		else
+			TestLogWrite("event D3D Reset FAILED (overlay may freeze until next size change)");
+	}
+	else if (result != D3DERR_DEVICELOST && FAILED(result))
+	{
+		// خطاهای دیگر Present (مثل DEVICE_REMOVED) — کمتر دیده می‌شوند ولی مهم‌اند
+		static DWORD s_lastPresentFail = 0;
+		if (GetTickCount64() - s_lastPresentFail > 1000) // حداکثر ۱ خط در ثانیه
+		{
+			s_lastPresentFail = GetTickCount64();
+			char b[160];
+			snprintf(b, sizeof(b), "event PresentEx FAILED hr=0x%08lX", (unsigned long)result);
+			TestLogWrite(b);
+		}
 	}
 }
 
@@ -1988,6 +2254,22 @@ WPARAM MainLoop()
 
 		if (!IsWindow(GameWnd))
 			GameWnd = FindWindow(XorString("acknex_mainwin"), 0);
+
+		// تغییر/گم شدن پنجره‌ی بازی وسط تست (مثلاً ری‌استارت بازی) را ثبت کن
+		{
+			static HWND s_lastGw = NULL;
+			if (GameWnd != s_lastGw)
+			{
+				if (s_lastGw != NULL || GameWnd != NULL)
+				{
+					char b[192];
+					snprintf(b, sizeof(b), "event gameWindow %s old=%p new=%p (size=%dx%d)",
+						GameWnd ? "updated" : "LOST", (void*)s_lastGw, (void*)GameWnd, Width, Height);
+					TestLogWrite(b);
+				}
+				s_lastGw = GameWnd;
+			}
+		}
 
 		// Overlay باید بالای بازی بماند تا منو/ESP دیده شود.
 		// کد قبلی Overlay را هر فریم زیر پنجره‌ی بازی می‌فرستاد و منو پشت بازی قایم می‌شد.
@@ -2038,6 +2320,10 @@ WPARAM MainLoop()
 				// Reset اضافه در فریم اول می‌توانست آبجکت‌های ImGui را خراب و برنامه را ساکت کرش کند
 				if ((int)p_Params.BackBufferWidth != Width || (int)p_Params.BackBufferHeight != Height)
 				{
+					char b[192];
+					snprintf(b, sizeof(b), "event resize %dx%d -> %dx%d (game client changed)",
+						(int)p_Params.BackBufferWidth, (int)p_Params.BackBufferHeight, Width, Height);
+					TestLogWrite(b);
 					p_Params.BackBufferWidth = Width;
 					p_Params.BackBufferHeight = Height;
 					SetWindowPos(MyWnd, (HWND)0, xy.x, xy.y, Width, Height, SWP_NOREDRAW | SWP_NOACTIVATE);

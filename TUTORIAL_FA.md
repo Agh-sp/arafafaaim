@@ -153,6 +153,18 @@ zulaext.vcxproj  ──Build──▶  Release\zulaext.exe
 
 ---
 
+### درایور کرنلی livaexternal (پوشه اموزش) 🆕
+
+یکی از دلایل اصلی ارورهای تست‌لاگ (مثل `baseAddr=0`، `RPM PEB ... FAILED gle=5` و `grantedAccess ... VM_READ=0`) این است که آنتی‌چیت بازی بیت `VM_READ` را از هندل خارجی حذف می‌کند و `ReadProcessMemory` رد می‌شود. راه‌حل همین پروژه: درایور کرنلی `livaexternal.sys` که کدش در پوشه‌ی `اموزش` است (`drv.cpp` / `drv.vcxproj` / `drv.sln`) و کلاینت کاربری‌اش در `driver.h` و `driver.cpp` ریشه‌ی ریپو.
+
+- **ساخت درایور:** `اموزش/drv.sln` را در Visual Studio باز کن (پیش‌نیاز: Windows SDK + Windows Driver Kit — جزئیات نصب در `اموزش/اموزش2.txt`) → کانفیگ **Release | x64** بگیر و Build کن (کرنل ویندوز ۱۰/۱۱ ۶۴ بیتی است؛ خودِ overlay همچنان **Release | Win32** می‌ماند و سازگاری از طریق ساختارهای `ULONGLONG` برقرار است). اگر ارور تولست/WDK دادی، Platform Toolset را روی WDK نصب‌شده retarget کن.
+- **لود کردن:** اول `bcdedit /set testsigning on` (نیاز به ری‌استارت)، بعد با OSRLOADER (یا هر لودر درایور) فایل `.sys` را Register و Start کن.
+- **اثر روی پروژه:** وقتی درایور لود باشد، خودِ exe خودش هندل `\\.\livaexternal` را باز می‌کند (لاگ: `[driver] livaexternal CONNECTED pid=...`) و همه‌ی خواندن‌ها — آدرس پایه، ماتریس دوربین، لیست Entityها و اسم مدل‌ها — از مسیر کرنل انجام می‌شود. آن‌موقع در منوی SETTINGS ردیف `Memory driver: livaexternal OK` و در هدر تست‌لاگ `driver=livaexternal(OK)` می‌بینید، و ارورهای قبلی (`OpenProcess failed`، `RPM PEB ... FAILED`، `baseAddr=0`، اسم‌های خالی مدل) دیگر نباید پیش بیایند. وضعیت هر اسنپ‌شات تست‌لاگ هم فیلد `driver=` دارد.
+- **بدون درایور:** برنامه مثل قبل با `ReadProcessMemory` کار می‌کند (fallback) و در منو `not loaded (RPM fallback)` نشان داده می‌شود؛ اگر درایور را وسط بازی لود کنی، خودش تا ۳ ثانیه بعد وصل می‌شود.
+- **نکته:** اگر بازی را ببندی و دوباره باز کنی، برنامه برای pid جدید خودش دوباره وصل می‌شود؛ نیازی به اجرای دستی نیست.
+
+---
+
 ## ۶) این اپ چطوری کار می‌کنه؟ (زیر کاپوت)
 
 این یه **External Cheat**ـه، یعنی DLL اینجکت نمی‌کنه؛ یه برنامه‌ی جدا کنار بازیه:
