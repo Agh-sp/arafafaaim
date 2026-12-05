@@ -282,6 +282,13 @@ int main()
 	SetUnhandledExceptionFilter(UnhandledExceptionLogger);
 	LogLine("=== zulaext started (new build with crash logging) ===");
 
+	// پیش‌فرض‌های تست اول: ESP از اول روشن باشد و تیم دشمن «All» باشد تا بدون تنظیم منو هم معلوم شود قابلیت‌ها کار می‌کنند یا نه
+	// (قبلاً همه‌چیز خاموش بود و تیم دشمن روی Zula قفل بود؛ اگر کاربر تیم مقابل بود هیچ باکسی نمی‌دید)
+	lithellx.esp.box = true;
+	lithellx.esp.distance = true;
+	lithellx.esp.line = true;
+	enemyTeamSelected = 2; // All
+
 	uintptr_t initialPid = getProcessIdByName(processName);
 	if (initialPid != 0)
 	{
