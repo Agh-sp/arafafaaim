@@ -1,4 +1,4 @@
-﻿#pragma warning( disable : 4995 )
+#pragma warning( disable : 4995 )
 #pragma warning( disable : 4616 )
 #pragma warning( disable : 3491 )
 #pragma warning( disable : 1097 )
@@ -95,20 +95,20 @@ void LoopESP()
 
 	if (baseAddr == 0)
 	{
-		// ÙÙ‚Ø· Ø«Ø§Ù†ÛŒÙ‡â€ŒØ§ÛŒ ÛŒÚ© Ø¨Ø§Ø± ØªÙ„Ø§Ø´ Ú©Ù†Ø› Ù‚Ø¨Ù„Ø§Ù‹ Ù‡Ø± ÙØ±ÛŒÙ… (Û±Û´Û´ Ø¨Ø§Ø± Ø¯Ø± Ø«Ø§Ù†ÛŒÙ‡) Ø§Ø³Ù†Ù¾â€ŒØ´Ø§Øª Ù…Ø§Ú˜ÙˆÙ„ Ú¯Ø±ÙØªÙ‡ Ù…ÛŒâ€ŒØ´Ø¯ Ú©Ù‡ Ù‡Ù… Ø³Ù†Ú¯ÛŒÙ† Ø§Ø³Øª Ù‡Ù… Ø¢Ù†ØªÛŒâ€ŒÚ†ÛŒØª Ø±Ø§ ØªØ­Ø±ÛŒÚ© Ù…ÛŒâ€ŒÚ©Ù†Ø¯
+		// فقط ثانیه‌ای یک بار تلاش کن؛ قبلاً هر فریم (۱۴۴ بار در ثانیه) اسنپ‌شات ماژول گرفته می‌شد که هم سنگین است هم آنتی‌چیت را تحریک می‌کند
 		static ULONGLONG s_lastBaseTryTick = 0;
 		ULONGLONG nowTick = GetTickCount64();
 		if (nowTick - s_lastBaseTryTick >= 1000)
 		{
 			s_lastBaseTryTick = nowTick;
-			// Ø§ÙˆÙ„ Ø±ÙˆØ´ PEB (ÙÙ‚Ø· Ø®ÙˆØ§Ù†Ø¯Ù† Ø­Ø§ÙØ¸Ù‡ØŒ Ø¨Ø¯ÙˆÙ† Ø§Ø³Ù†Ù¾â€ŒØ´Ø§Øª)Ø› Ø§Ú¯Ø± Ù†Ø´Ø¯ØŒ Toolhelp Ø¨Ù‡â€ŒØ¹Ù†ÙˆØ§Ù† Ù¾Ø´ØªÛŒØ¨Ø§Ù†
+			// اول روش PEB (فقط خواندن حافظه، بدون اسنپ‌شات)؛ اگر نشد، Toolhelp به‌عنوان پشتیبان
 			baseAddr = getModuleBaseViaPEB(XorString("acknex.dll"));
 			if (baseAddr == 0)
 				baseAddr = getModuleBaseViaPEB(XorString("zula.exe"));
 			if (baseAddr == 0)
 				baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
 			if (baseAddr == 0)
-				baseAddr = getModuleBaseAddr(XorString("zula.exe")); // Ù¾Ø´ØªÛŒØ¨Ø§Ù†: Ø§Ú¯Ø± acknex.dll Ø¨Ø§ exe Ø§ØµÙ„ÛŒ Ø§Ø¯ØºØ§Ù…/ØªØºÛŒÛŒØ±Ù†Ø§Ù… Ø¯Ø§Ø¯Ù‡ Ø´Ø¯Ù‡ Ø¨Ø§Ø´Ø¯
+				baseAddr = getModuleBaseAddr(XorString("zula.exe")); // پشتیبان: اگر acknex.dll با exe اصلی ادغام/تغییرنام داده شده باشد
 		}
 	}
 
@@ -127,7 +127,7 @@ void LoopESP()
 	bestEntity = 0;
 	bool lockedEntitySeen = false;
 
-	// Ø´Ù…Ø§Ø±Ù†Ø¯Ù‡â€ŒÙ‡Ø§ÛŒ ØªØ³Øªâ€ŒÙ„Ø§Ú¯: Ù‡Ø± ÙØ±ÛŒÙ… Ø§Ø² ØµÙØ± Ø´Ø±ÙˆØ¹ Ù…ÛŒâ€ŒØ´ÙˆÙ†Ø¯ ØªØ§ Ø§Ø³Ù†Ù¾â€ŒØ´Ø§Øª ÙˆØ¶Ø¹ÛŒØª ÙˆØ§Ù‚Ø¹ÛŒ Ù‡Ù…ÛŒÙ† ÙØ±ÛŒÙ… Ø±Ø§ Ù†Ø´Ø§Ù† Ø¯Ù‡Ø¯
+	// شمارنده‌های تست‌لاگ: هر فریم از صفر شروع می‌شوند تا اسنپ‌شات وضعیت واقعی همین فریم را نشان دهد
 	g_dbgEntitiesScanned = 0;
 	g_dbgPlayersZula = 0;
 	g_dbgPlayersGladio = 0;
@@ -165,7 +165,7 @@ void LoopESP()
 
 			if (lithellx.misc.printModelNames && entity_handle[0] != '\0')
 			{
-				// Ù‡Ø± Ø§Ø³Ù… Ù…Ø¯Ù„ ÙÙ‚Ø· ÛŒÚ© Ø¨Ø§Ø± Ú†Ø§Ù¾ Ø´ÙˆØ¯ (Ú©Ù†Ø³ÙˆÙ„ Ù…Ø®ÙÛŒ Ø§Ø³Øª Ùˆ ÙØ§ÛŒÙ„ Ù„Ø§Ú¯ Ù‡Ù… Ù†Ø¨Ø§ÛŒØ¯ Ø¨Ø§ ØªÚ©Ø±Ø§Ø± Ù‡Ø± ÙØ±ÛŒÙ… Ø¨Ø§Ø¯ Ú©Ù†Ø¯)
+				// هر اسم مدل فقط یک بار چاپ شود (کنسول مخفی است و فایل لاگ هم نباید با تکرار هر فریم باد کند)
 				static char s_seenNames[128][128] = { 0 };
 				static int s_seenCount = 0;
 				bool seen = false;
@@ -288,7 +288,7 @@ bool checkGame()
 }
 
 bool isActive = true, isGameChecked = true;
-static DWORD s_openedForPid = 0; // Ù¾Ø±ÙˆØ³Ù‡â€ŒØ§ÛŒ Ú©Ù‡ hProcess ÙØ¹Ù„Ø§Ù‹ Ø¨Ø±Ø§ÛŒØ´ Ø¨Ø§Ø² Ø§Ø³Øª
+static DWORD s_openedForPid = 0; // پروسه‌ای که hProcess فعلاً برایش باز است
 void GameProcessHandler()
 {
 	SetConsoleTitleA(XorString("zulaext by lithellx"));
@@ -299,7 +299,7 @@ void GameProcessHandler()
 			if (!checkGame())
 				continue;
 
-			// Ø§Ú¯Ø± Ù‡Ù†Ø¯Ù„ ÙØ¹Ù„ÛŒ Ø¨Ø±Ø§ÛŒ Ù¾Ø±ÙˆØ³Ù‡â€ŒÛŒ Ø¯ÛŒÚ¯Ø±ÛŒ Ø§Ø³Øª (Ù…Ø«Ù„Ø§Ù‹ Ù„Ø§Ù†Ú†Ø± Ø¯Ø± main)ØŒ Ø¨Ø¨Ù†Ø¯ Ùˆ Ø¨Ø±Ø§ÛŒ Ù¾Ø±ÙˆØ³Ù‡â€ŒÛŒ Ù¾Ù†Ø¬Ø±Ù‡â€ŒÛŒ Ø¨Ø§Ø²ÛŒ Ø§Ø² Ù†Ùˆ Ø¨Ø§Ø² Ú©Ù†
+			// اگر هندل فعلی برای پروسه‌ی دیگری است (مثلاً لانچر در main)، ببند و برای پروسه‌ی پنجره‌ی بازی از نو باز کن
 			if (hProcess && s_openedForPid != pid)
 			{
 				CloseHandle(hProcess);
@@ -319,7 +319,7 @@ void GameProcessHandler()
 				{
 					DWORD gle = GetLastError();
 					char dbg[256];
-                    snprintf(dbg, sizeof(dbg), "OpenProcess failed pid=%lu gle=%lu", (unsigned long)pid, (unsigned long)gle);
+					snprintf(dbg, sizeof(dbg), "OpenProcess failed pid=%lu gle=%lu", (unsigned long)pid, (unsigned long)gle);
 					LogLine(dbg);
 					TestLogWrite(dbg);
 				}
@@ -328,7 +328,7 @@ void GameProcessHandler()
 			if (!hProcess)
 			{
 				// قبلاً اینجا break بود و کنسول ساکت بسته می‌شد؛ حالا تلاش را تکرار کن تا پیام روی صفحه بماند
-                    printf(XorString("Failed to open game process. Try running as Administrator.\n"));
+				printf(XorString("Failed to open game process. Try running as Administrator.\n"));
 				Sleep(2000);
 				continue;
 			}
@@ -345,13 +345,18 @@ void GameProcessHandler()
 
 int main()
 {
-	// Ø§ÙˆÙ„ÛŒÙ† Ø®Ø· Ù„Ø§Ú¯: Ø§Ú¯Ù‡ Ø§ÛŒÙ† Ø®Ø· ØªÙˆÛŒ zulaext.log Ú©Ù†Ø§Ø± exe Ù†ÛŒØ³ØªØŒ ÛŒØ¹Ù†ÛŒ exe Ø¬Ø¯ÛŒØ¯ Ø§Ø¬Ø±Ø§ Ù†Ø´Ø¯Ù‡ (Ø¨ÛŒÙ„Ø¯ Ù‚Ø¯ÛŒÙ…ÛŒÙ‡)
+	// اولین خط لاگ: اگه این خط توی zulaext.log کنار exe نیست، یعنی exe جدید اجرا نشده (بیلد قدیمیه)
 	SetUnhandledExceptionFilter(UnhandledExceptionLogger);
 	LogLine("=== zulaext started (new build with crash logging) ===");
-	LogLine(EnableDebugPrivilege() ? "SeDebugPrivilege enabled" : "SeDebugPrivilege NOT enabled (run as Administrator)"); // Ø¨Ø±Ø§ÛŒ Ø¨Ø§Ø²Ú©Ø±Ø¯Ù† Ù¾Ø±ÙˆØ³Ù‡â€ŒÙ‡Ø§ÛŒ elevated Ù„Ø§Ø²Ù… Ø§Ø³Øª
+	{
+		char dbgBuf[160];
+		DWORD gleDbg = 0;
+		snprintf(dbgBuf, sizeof(dbgBuf), "SeDebugPrivilege %s gle=%lu", EnableDebugPrivilegeEx(&gleDbg) ? "enabled" : "NOT enabled", (unsigned long)gleDbg);
+		LogLine(dbgBuf);
+	} // برای بازکردن پروسه‌های elevated لازم است
 
-	// Ù¾ÛŒØ´â€ŒÙØ±Ø¶â€ŒÙ‡Ø§ÛŒ ØªØ³Øª Ø§ÙˆÙ„: ESP Ø§Ø² Ø§ÙˆÙ„ Ø±ÙˆØ´Ù† Ø¨Ø§Ø´Ø¯ Ùˆ ØªÛŒÙ… Ø¯Ø´Ù…Ù† Â«AllÂ» Ø¨Ø§Ø´Ø¯ ØªØ§ Ø¨Ø¯ÙˆÙ† ØªÙ†Ø¸ÛŒÙ… Ù…Ù†Ùˆ Ù‡Ù… Ù…Ø¹Ù„ÙˆÙ… Ø´ÙˆØ¯ Ù‚Ø§Ø¨Ù„ÛŒØªâ€ŒÙ‡Ø§ Ú©Ø§Ø± Ù…ÛŒâ€ŒÚ©Ù†Ù†Ø¯ ÛŒØ§ Ù†Ù‡
-	// (Ù‚Ø¨Ù„Ø§Ù‹ Ù‡Ù…Ù‡â€ŒÚ†ÛŒØ² Ø®Ø§Ù…ÙˆØ´ Ø¨ÙˆØ¯ Ùˆ ØªÛŒÙ… Ø¯Ø´Ù…Ù† Ø±ÙˆÛŒ Zula Ù‚ÙÙ„ Ø¨ÙˆØ¯Ø› Ø§Ú¯Ø± Ú©Ø§Ø±Ø¨Ø± ØªÛŒÙ… Ù…Ù‚Ø§Ø¨Ù„ Ø¨ÙˆØ¯ Ù‡ÛŒÚ† Ø¨Ø§Ú©Ø³ÛŒ Ù†Ù…ÛŒâ€ŒØ¯ÛŒØ¯)
+	// پیش‌فرض‌های تست اول: ESP از اول روشن باشد و تیم دشمن «All» باشد تا بدون تنظیم منو هم معلوم شود قابلیت‌ها کار می‌کنند یا نه
+	// (قبلاً همه‌چیز خاموش بود و تیم دشمن روی Zula قفل بود؛ اگر کاربر تیم مقابل بود هیچ باکسی نمی‌دید)
 	lithellx.esp.box = true;
 	lithellx.esp.distance = true;
 	lithellx.esp.line = true;
@@ -371,8 +376,3 @@ int main()
 }
 
 // github.com/lithellx
-
-
-
-
-
