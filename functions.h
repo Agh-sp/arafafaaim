@@ -532,6 +532,28 @@ void Box3D(Vector RootPos, RGBA* Color, int Thickness)
 	}
 }
 
+// وقتی منو باز است کلیک‌ها باید به خود Overlay برسد (WS_EX_TRANSPARENT حذف)،
+// وقتی منو بسته است کلیک‌ها باید از Overlay رد شوند و به بازی برسند (WS_EX_TRANSPARENT اضافه).
+// TOPMOST و LAYERED همیشه حفظ می‌شوند تا Overlay روی بازی بماند و دیده شود.
+static void ApplyMenuClickThrough(bool menuOpen)
+{
+	if (!MyWnd || !IsWindow(MyWnd))
+		return;
+	LONG exStyle = GetWindowLong(MyWnd, GWL_EXSTYLE);
+	LONG want = exStyle;
+	if (menuOpen)
+		want &= ~WS_EX_TRANSPARENT;
+	else
+		want |= WS_EX_TRANSPARENT;
+	want |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+	if (want != exStyle)
+	{
+		SetWindowLong(MyWnd, GWL_EXSTYLE, want);
+		SetWindowPos(MyWnd, HWND_TOPMOST, 0, 0, 0, 0,
+			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+	}
+}
+
 namespace Render
 {
 	void ApplyDarkTheme()
@@ -753,7 +775,7 @@ static void LogLine(const char* msg)
 // Crash/exit را ساکت رد نکن: دلیل را توی کنسول، فایل zulaext.log (کنار exe) و MessageBox نشان بده
 // تا کاربر بفهمد چرا صفحه‌ی سیاه بسته می‌شود (exit code ها: 2=پنجره بازی پیدا نشد،
 // 3=Direct3DCreate9Ex ناموفق، 4=CreateDeviceEx ناموفق یا پنجره نابود شد، 5=ساخته نشدن پنجره Overlay)
-static void LogFatalExit(const char* stage, int code, long hr = 0)
+[[maybe_unused]] static void LogFatalExit(const char* stage, int code, long hr = 0)
 {
 	char buf[512];
 	if (hr != 0)
@@ -785,9 +807,10 @@ static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM l
 	switch (Message)
 	{
 	case WM_DESTROY:
+		// خروج ساکت از اینجا باعث می‌شد صفحه‌ی سیاه بسته شود و منو هرگز نیاید؛
+		// فقط کویت بده، حلقه‌ی GameProcessHandler خودش Overlay را از نو می‌سازد
 		CleanuoD3D();
 		PostQuitMessage(0);
-		LogFatalExit("Overlay window destroyed (WM_DESTROY)", 4);
 		break;
 	case WM_SIZE:
 		if (p_Device != NULL && wParam != SIZE_MINIMIZED && LOWORD(lParam) > 0 && HIWORD(lParam) > 0)
@@ -832,13 +855,34 @@ static HRESULT DirectXInit(HWND hWnd)
 		ScreenCenterX = Width / 2;
 		ScreenCenterY = Height / 2;
 	}
-	else LogFatalExit("Game window (acknex_mainwin) not found in DirectXInit", 2);
+	else
+	{
+		// قبلاً اینجا exit(2) بود و کنسول ساکت بسته می‌شد؛ حالا برگرد تا GameProcessHandler دوباره تلاش کند
+		LogLine("DirectXInit: Game window (acknex_mainwin) not found, will retry");
+		return E_FAIL;
+	}
 
-	CreateThread(0, 0, (LPTHREAD_START_ROUTINE)SetWindowToTarget, 0, 0, 0);
+	if (!hWnd || !MyWnd)
+	{
+		LogLine("DirectXInit: overlay window handle is NULL, will retry");
+		return E_INVALIDARG;
+	}
+
+	// پنجره‌ی Overlay را قبل از ساخت Device دقیقاً روی اندازه/جای پنجره‌ی بازی ببر
+	MoveWindow(MyWnd, GameRect.left, GameRect.top, Width, Height, TRUE);
+
+	static bool targetThreadStarted = false;
+	if (!targetThreadStarted)
+	{
+		CreateThread(0, 0, (LPTHREAD_START_ROUTINE)SetWindowToTarget, 0, 0, 0);
+		targetThreadStarted = true;
+	}
 
 	DwmExtendFrameIntoClientArea(MyWnd, &Margin);
 
-	SetWindowLong(MyWnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
+	// TOPMOST باید بماند، وگرنه Overlay زیر پنجره‌ی بازی قایم می‌شود و منو دیده نمی‌شود
+	SetWindowLong(MyWnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+	SetWindowPos(MyWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
 	HRESULT hrObject = Direct3DCreate9Ex(D3D_SDK_VERSION, &p_Object);
 	{
@@ -847,7 +891,10 @@ static HRESULT DirectXInit(HWND hWnd)
 		LogLine(dbg);
 	}
 	if (FAILED(hrObject) || !p_Object)
-		LogFatalExit("Direct3DCreate9Ex failed", 3, (long)hrObject);
+	{
+		LogLine("DirectXInit: Direct3DCreate9Ex failed, will retry");
+		return hrObject;
+	}
 
 	ZeroMemory(&p_Params, sizeof(p_Params));
 	p_Params.Windowed = TRUE;
@@ -865,6 +912,7 @@ static HRESULT DirectXInit(HWND hWnd)
 	p_Params.BackBufferWidth = Width;
 	p_Params.BackBufferHeight = Height;
 
+	p_Device = NULL;
 	HRESULT hrDevice = p_Object->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &p_Params, 0, &p_Device);
 	{
 		char dbg[256];
@@ -881,9 +929,10 @@ static HRESULT DirectXInit(HWND hWnd)
 	}
 	if (FAILED(hrDevice) || !p_Device)
 	{
-		long hrCopy = (long)hrDevice;
+		LogLine("DirectXInit: CreateDeviceEx failed (Hardware and Software), will retry");
+		p_Device = NULL;
 		if (p_Object) { p_Object->Release(); p_Object = NULL; }
-		LogFatalExit("CreateDeviceEx failed (Hardware and Software vertex processing)", 4, hrCopy);
+		return hrDevice;
 	}
 
 	ImGui::CreateContext();
@@ -903,14 +952,12 @@ void RenderFrame() {
 	p_Device->Clear(0, 0, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
 	if (SUCCEEDED(p_Device->BeginScene()))
 	{
-		tWnd = FindWindow(XorString("acknex_mainwin"), 0);
-		if (tWnd && tWnd == GetForegroundWindow())
-		{
-			ImGui_ImplDX9_NewFrame();
-			ImGui_ImplWin32_NewFrame();
-			ImGui::NewFrame();
-			Render::DrawMenu(p_Device);
-		}
+		// قبلاً منو فقط وقتی رسم می‌شد که بازی Foreground باشد؛ موقع استارت کنسول/Overlay جلو بود
+		// و منو هرگز رسم نمی‌شد. حالا همیشه رسم می‌شود تا منو از همان لحظه‌ی اول بالا بیاید.
+		ImGui_ImplDX9_NewFrame();
+		ImGui_ImplWin32_NewFrame();
+		ImGui::NewFrame();
+		Render::DrawMenu(p_Device);
 
 		p_Device->EndScene();
 	}
@@ -929,6 +976,19 @@ WPARAM MainLoop()
 	static RECT old_rc = { 0 };
 	ZeroMemory(&Message, sizeof(MSG));
 
+	// WM_QUIT قدیمی از تلاش ناموفق قبلی (DestroyWindow موقع retry) را پاک کن تا حلقه‌ی جدید فوری نخوابد
+	{
+		MSG drained;
+		while (PeekMessage(&drained, NULL, 0, 0, PM_REMOVE))
+		{
+			if (drained.message == WM_QUIT)
+				continue;
+			TranslateMessage(&drained);
+			DispatchMessage(&drained);
+		}
+		ZeroMemory(&Message, sizeof(MSG));
+	}
+
 	while (Message.message != WM_QUIT)
 	{
 		if (PeekMessage(&Message, MyWnd, 0, 0, PM_REMOVE))
@@ -940,13 +1000,10 @@ WPARAM MainLoop()
 		if (!IsWindow(GameWnd))
 			GameWnd = FindWindow(XorString("acknex_mainwin"), 0);
 
-		HWND hwnd_active = GetForegroundWindow();
-
-		if (GameWnd && hwnd_active == GameWnd) {
-			HWND hwndtest = GetWindow(hwnd_active, GW_HWNDPREV);
-			if (hwndtest != MyWnd)
-				SetWindowPos(MyWnd, hwndtest ? hwndtest : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-		}
+		// Overlay باید بالای بازی بماند تا منو/ESP دیده شود.
+		// کد قبلی Overlay را هر فریم زیر پنجره‌ی بازی می‌فرستاد و منو پشت بازی قایم می‌شد.
+		if (GameWnd && MyWnd && IsWindow(MyWnd))
+			SetWindowPos(MyWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
 		if (GameWnd)
 		{
@@ -988,14 +1045,27 @@ WPARAM MainLoop()
 				ScreenCenterX = Width / 2;
 				ScreenCenterY = Height / 2;
 
-				p_Params.BackBufferWidth = Width;
-				p_Params.BackBufferHeight = Height;
-				SetWindowPos(MyWnd, (HWND)0, xy.x, xy.y, Width, Height, SWP_NOREDRAW | SWP_NOACTIVATE);
-				ImGui_ImplDX9_InvalidateDeviceObjects();
-				if (SUCCEEDED(p_Device->Reset(&p_Params)))
-					ImGui_ImplDX9_CreateDeviceObjects();
+				// فقط وقتی اندازه‌ی بافر واقعاً عوض شده Reset کن؛
+				// Reset اضافه در فریم اول می‌توانست آبجکت‌های ImGui را خراب و برنامه را ساکت کرش کند
+				if ((int)p_Params.BackBufferWidth != Width || (int)p_Params.BackBufferHeight != Height)
+				{
+					p_Params.BackBufferWidth = Width;
+					p_Params.BackBufferHeight = Height;
+					SetWindowPos(MyWnd, (HWND)0, xy.x, xy.y, Width, Height, SWP_NOREDRAW | SWP_NOACTIVATE);
+					ImGui_ImplDX9_InvalidateDeviceObjects();
+					if (SUCCEEDED(p_Device->Reset(&p_Params)))
+						ImGui_ImplDX9_CreateDeviceObjects();
+					else
+						LogLine("MainLoop: Device Reset failed on resize, retrying next size change");
+				}
+				else
+				{
+					SetWindowPos(MyWnd, (HWND)0, xy.x, xy.y, Width, Height, SWP_NOREDRAW | SWP_NOACTIVATE);
+				}
 			}
 		}
+		// تغییر کلیک‌پذیری (منو باز/بسته) باید بیرون از Scene دایرکت‌ایکس انجام شود، نه وسط DrawMenu
+		ApplyMenuClickThrough(menu);
 		RenderFrame();
 	}
 	ImGui_ImplDX9_Shutdown();
@@ -1025,7 +1095,8 @@ DWORD InitializeOverlayWindow()
 	wc.hCursor = LoadCursor(NULL, IDC_ARROW);
 	wc.hbrBackground = (HBRUSH)(RGB(0, 0, 0));
 	wc.lpszMenuName = NULL;
-	wc.lpszClassName = XorString("litzext");
+	// رشته‌ی ساده‌ی ثابت: XorString یک آبجکت موقت برمی‌گرداند و اشاره‌گرش بعد از انتهای عبارت آویزان می‌شد
+	wc.lpszClassName = "litzext";
 	wc.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
 	ATOM classAtom = RegisterClassExA(&wc);
 	{
@@ -1036,14 +1107,20 @@ DWORD InitializeOverlayWindow()
 
 	MyWnd = CreateWindowExA(
 		WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST,
-		XorString("litzext"),
-		XorString("litzext"),
+		"litzext",
+		"litzext",
 		WS_POPUP | WS_VISIBLE,
 		GameRect.left, GameRect.top, Width, Height,
 		NULL, NULL, hInstance, 0);
 
 	if (!MyWnd)
-		LogFatalExit("CreateWindowExA failed for overlay window", 5, (long)GetLastError());
+	{
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "InitializeOverlayWindow: CreateWindowExA failed gle=%lu, will retry", (unsigned long)GetLastError());
+		LogLine(dbg);
+		Sleep(1000);
+		return 1;
+	}
 	{
 		char dbg[256];
 		snprintf(dbg, sizeof(dbg), "InitializeOverlayWindow: Overlay window created MyWnd=%p", (void*)MyWnd);
@@ -1059,8 +1136,28 @@ DWORD InitializeOverlayWindow()
 	EnumWindows(EnumWindowsCallback, (LPARAM)&proc);
 	system("cls");
 	std::cout << XorString("Toggle menu with [Insert] key.") << std::endl;
-	DirectXInit(MyWnd);
-	LogLine("InitializeOverlayWindow: DirectXInit OK, entering MainLoop (click the game window so it is foreground, then press Insert)");
+	HRESULT hrInit = DirectXInit(MyWnd);
+	if (FAILED(hrInit))
+	{
+		// به‌جای بستن برنامه: پنجره را پاک کن، پیام‌های صف را خالی کن و برگرد؛ GameProcessHandler دوباره تلاش می‌کند
+		LogLine("InitializeOverlayWindow: DirectXInit failed, destroying overlay and retrying");
+		if (MyWnd)
+		{
+			DestroyWindow(MyWnd);
+			MyWnd = NULL;
+		}
+		MSG drained;
+		while (PeekMessage(&drained, NULL, 0, 0, PM_REMOVE))
+		{
+			if (drained.message == WM_QUIT)
+				continue;
+			TranslateMessage(&drained);
+			DispatchMessage(&drained);
+		}
+		Sleep(1000);
+		return 1;
+	}
+	LogLine("InitializeOverlayWindow: DirectXInit OK, entering MainLoop (menu is drawn every frame; Insert toggles it)");
 	MainLoop();
 	LogLine("InitializeOverlayWindow: MainLoop returned");
 	return 0;
