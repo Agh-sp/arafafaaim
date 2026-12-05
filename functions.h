@@ -252,13 +252,21 @@ static HANDLE OpenGameProcess(DWORD targetPid)
 }
 
 // فعال‌کردن SeDebugPrivilege: برای بازکردن پروسه‌های elevated/محافظت‌شده لازم است (اگر توکن‌مان اصلاً نداشته باشد بی‌اثر است)
-static bool EnableDebugPrivilege()
+static bool EnableDebugPrivilegeEx(DWORD* gleOut)
 {
+	if (gleOut)
+		*gleOut = 0;
 	HANDLE tok = NULL;
 	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok))
+	{
+		if (gleOut)
+			*gleOut = GetLastError();
 		return false;
+	}
 	LUID luid = { 0 };
 	bool ok = LookupPrivilegeValueA(NULL, SE_DEBUG_NAME, &luid) != FALSE;
+	if (!ok && gleOut)
+		*gleOut = GetLastError();
 	if (ok)
 	{
 		TOKEN_PRIVILEGES tp = { 0 };
@@ -266,10 +274,20 @@ static bool EnableDebugPrivilege()
 		tp.Privileges[0].Luid = luid;
 		tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
 		SetLastError(0);
-		ok = AdjustTokenPrivileges(tok, FALSE, &tp, 0, NULL, NULL) != FALSE && GetLastError() != ERROR_NOT_ALL_ASSIGNED;
+		ok = AdjustTokenPrivileges(tok, FALSE, &tp, 0, NULL, NULL) != FALSE;
+		DWORD gle = GetLastError();
+		if (gleOut)
+			*gleOut = gle;
+		if (ok && gle == ERROR_NOT_ALL_ASSIGNED)
+			ok = false;
 	}
 	CloseHandle(tok);
 	return ok;
+}
+
+static bool EnableDebugPrivilege()
+{
+	return EnableDebugPrivilegeEx(NULL);
 }
 
 // ReadProcessMemory با گزارش نتیجه؛ برای دیاگنوستیک لازم است gle و bytes خوانده‌شده را بدانیم
@@ -1329,19 +1347,67 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// وضعیت واقعی SeDebugPrivilege در توکن خودمان از روی TokenPrivileges؛ اگر حاضر باشد attributes برگردانده می‌شود (SE_PRIVILEGE_ENABLED یعنی فعال)
+static bool GetSeDebugAttributes(DWORD* attrsOut)
+{
+	if (attrsOut)
+		*attrsOut = 0;
+	HANDLE tok = NULL;
+	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
+		return false;
+	LUID luid = { 0 };
+	if (!LookupPrivilegeValueA(NULL, SE_DEBUG_NAME, &luid))
+	{
+		CloseHandle(tok);
+		return false;
+	}
+	DWORD needed = 0;
+	GetTokenInformation(tok, TokenPrivileges, NULL, 0, &needed);
+	if (needed == 0)
+	{
+		CloseHandle(tok);
+		return false;
+	}
+	unsigned char* buf = new unsigned char[needed];
+	bool found = false;
+	if (GetTokenInformation(tok, TokenPrivileges, buf, needed, &needed))
+	{
+		TOKEN_PRIVILEGES* tp = (TOKEN_PRIVILEGES*)buf;
+		for (DWORD i = 0; i < tp->PrivilegeCount; i++)
+		{
+			if (tp->Privileges[i].Luid.LowPart == luid.LowPart && tp->Privileges[i].Luid.HighPart == luid.HighPart)
+			{
+				if (attrsOut)
+					*attrsOut = tp->Privileges[i].Attributes;
+				found = true;
+				break;
+			}
+		}
+	}
+	delete[] buf;
+	CloseHandle(tok);
+	return found;
+}
+
 // برای یک هندل مشخص: ماسک دسترسی واقعی + تست خواندن PEB+0x0C را لاگ کن
 static void LogHandleAccess(const char* tag, HANDLE h, DWORD pebAddr)
 {
 	char buf[512];
-	unsigned char obi[64] = { 0 };
+	unsigned char obi[1024] = { 0 };
 	ULONG retLen = 0;
 	NTSTATUS st = NtQueryObject(h, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
+	if (st == (NTSTATUS)0xC0000004 && retLen > 0 && retLen <= sizeof(obi))
+	{
+		memset(obi, 0, sizeof(obi));
+		st = NtQueryObject(h, 0 /*ObjectBasicInformation*/, obi, retLen, &retLen);
+	}
 	ULONG granted = *(ULONG*)(obi + 4);
+	ULONG granted64 = *(ULONG*)(obi + 8);
 	DWORD ldrVal = 0;
 	SIZE_T br = 0;
 	SetLastError(0);
 	BOOL ok = ReadProcessMemory(h, (LPCVOID)(uintptr_t)(pebAddr + 0x0C), &ldrVal, sizeof(ldrVal), &br);
-	snprintf(buf, sizeof(buf), "BASEADDR DEBUG: handle[%s] grantedAccess=0x%08lX VM_READ=%d NtQueryObject=0x%08lX RPM(PEB+0x0C)=%s gle=%lu bytes=%lu value=0x%08lX", tag, (unsigned long)granted, (granted & PROCESS_VM_READ) ? 1 : 0, (unsigned long)st, ok ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)br, (unsigned long)ldrVal);
+	snprintf(buf, sizeof(buf), "BASEADDR DEBUG: handle[%s] grantedAccess=0x%08lX granted@8=0x%08lX VM_READ=%d NtQueryObject=0x%08lX RPM(PEB+0x0C)=%s gle=%lu bytes=%lu value=0x%08lX", tag, (unsigned long)granted, (unsigned long)granted64, (granted & PROCESS_VM_READ) ? 1 : 0, (unsigned long)st, ok ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)br, (unsigned long)ldrVal);
 	LogLine(buf);
 	TestLogWrite(buf);
 }
@@ -1366,11 +1432,17 @@ static void LogHandleDiagnostics()
 
 	// ماسک دسترسی واقعی هندل ما: اگر بیت VM_READ (0x10) نباشد یعنی آنتی‌چیت دسترسی را از هندل حذف کرده
 	{
-		unsigned char obi[64] = { 0 };
+		unsigned char obi[1024] = { 0 };
 		ULONG retLen = 0;
 		NTSTATUS st = NtQueryObject(hProcess, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
+		if (st == (NTSTATUS)0xC0000004 && retLen > 0 && retLen <= sizeof(obi))
+		{
+			memset(obi, 0, sizeof(obi));
+			st = NtQueryObject(hProcess, 0 /*ObjectBasicInformation*/, obi, retLen, &retLen);
+		}
 		ULONG granted = *(ULONG*)(obi + 4); // GrantedAccess در آفست ۴ ساختار
-		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: hProcess grantedAccess=0x%08lX VM_READ=%d QUERY_INFO=%d NtQueryObject=0x%08lX", (unsigned long)granted, (granted & PROCESS_VM_READ) ? 1 : 0, (granted & PROCESS_QUERY_INFORMATION) ? 1 : 0, (unsigned long)st);
+		ULONG granted64 = *(ULONG*)(obi + 8);
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: hProcess grantedAccess=0x%08lX granted@8=0x%08lX VM_READ=%d QUERY_INFO=%d NtQueryObject=0x%08lX", (unsigned long)granted, (unsigned long)granted64, (granted & PROCESS_VM_READ) ? 1 : 0, (granted & PROCESS_QUERY_INFORMATION) ? 1 : 0, (unsigned long)st);
 		LogLine(buf);
 		TestLogWrite(buf);
 	}
@@ -1506,33 +1578,40 @@ static void LogHandleDiagnostics()
 		LogLine(buf);
 		TestLogWrite(buf);
 	}
-	// وضعیت SeDebugPrivilege در توکن خودمان (حاضر است؟ فعال است؟)
+	// وضعیت واقعی SeDebugPrivilege (از TokenPrivileges) + فعال‌سازی دوباره + تست تعیین‌کننده‌ی خواندن بعد از فعال‌سازی
 	{
-		HANDLE tok = NULL;
-		if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
-		{
-			LUID luid = { 0 };
-			if (LookupPrivilegeValueA(NULL, SE_DEBUG_NAME, &luid))
-			{
-				PRIVILEGE_SET ps = { 0 };
-				ps.PrivilegeCount = 1;
-				ps.Control = PRIVILEGE_SET_ALL_NECESSARY;
-				ps.Privilege[0].Luid = luid;
-				ps.Privilege[0].Attributes = 0;
-				BOOL hasPriv = FALSE;
-				if (PrivilegeCheck(tok, &ps, &hasPriv))
-					snprintf(buf, sizeof(buf), "BASEADDR DEBUG: SeDebugPrivilege present=%d enabled=%d", hasPriv ? 1 : 0, (ps.Privilege[0].Attributes & SE_PRIVILEGE_ENABLED) ? 1 : 0);
-				else
-					snprintf(buf, sizeof(buf), "BASEADDR DEBUG: PrivilegeCheck(SeDebug) failed gle=%lu", (unsigned long)GetLastError());
-			}
-			else
-				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: LookupPrivilegeValue(SeDebug) failed gle=%lu", (unsigned long)GetLastError());
-			CloseHandle(tok);
-		}
-		else
-			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcessToken(self, SeDebug check) failed gle=%lu", (unsigned long)GetLastError());
+		DWORD attrs = 0;
+		bool present = GetSeDebugAttributes(&attrs);
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: SeDebugPrivilege(before) present=%d attrs=0x%08lX enabled=%d", present ? 1 : 0, (unsigned long)attrs, (attrs & SE_PRIVILEGE_ENABLED) ? 1 : 0);
 		LogLine(buf);
 		TestLogWrite(buf);
+
+		DWORD gleEn = 0;
+		bool enOk = EnableDebugPrivilegeEx(&gleEn);
+		attrs = 0;
+		bool present2 = GetSeDebugAttributes(&attrs);
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: SeDebugPrivilege enable ok=%d gle=%lu | (after) present=%d attrs=0x%08lX enabled=%d", enOk ? 1 : 0, (unsigned long)gleEn, present2 ? 1 : 0, (unsigned long)attrs, (attrs & SE_PRIVILEGE_ENABLED) ? 1 : 0);
+		LogLine(buf);
+		TestLogWrite(buf);
+
+		// تست تعیین‌کننده: با SeDebug فعال، هندل تازه‌ی ALL_ACCESS می‌تواند PEB را بخواند؟ (اگر محدودیت DACL باشد درست می‌شود؛ اگر آنتی‌چیت کرنلی حذف کرده باشد نه)
+		ZP_PROCESS_BASIC_INFORMATION_32 pbi = { 0 };
+		ULONG rl = 0;
+		if (NtQueryInformationProcess(hProcess, 0, &pbi, sizeof(pbi), &rl) == 0 && pbi.PebBaseAddress)
+		{
+			HANDLE hTest = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+			if (hTest)
+			{
+				LogHandleAccess("fresh-all-after-sedebug", hTest, pbi.PebBaseAddress);
+				CloseHandle(hTest);
+			}
+			else
+			{
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: fresh-all-after-sedebug OpenProcess failed gle=%lu", (unsigned long)GetLastError());
+				LogLine(buf);
+				TestLogWrite(buf);
+			}
+		}
 	}
 	// مقایسه‌ی سه هندل: فعلی، تازه با VM_READ|QUERY، تازه با ALL_ACCESS — ماسک واقعی + تست خواندن برای هرکدام
 	{
