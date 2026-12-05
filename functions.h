@@ -881,13 +881,25 @@ static void StartTestLog()
 		{
 			if (hProcess)
 			{
-				unsigned char obi[64] = { 0 };
+				// 128 بایت به‌جای 64: اگر ساختار/سیستم‌عامل بزرگ‌تر از حدس باشد
+				// STATUS_INFO_LENGTH_MISMATCH نگیریم؛ در بدترین حالت هم retLen می‌گوید چقدر لازم بوده
+				unsigned char obi[128] = { 0 };
 				ULONG retLen = 0;
 				NTSTATUS st = NtQueryObject(hProcess, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
-				ULONG granted = *(ULONG*)(obi + 4);
-				snprintf(line, sizeof(line), "ENV hProcess=%p grantedAccess=0x%08lX VM_READ=%d QUERY_INFO=%d NtQueryObject=0x%08lX",
-					(void*)hProcess, (unsigned long)granted,
-					(granted & PROCESS_VM_READ) ? 1 : 0, (granted & PROCESS_QUERY_INFORMATION) ? 1 : 0, (unsigned long)st);
+				if (st >= 0)
+				{
+					ULONG granted = *(ULONG*)(obi + 4);
+					snprintf(line, sizeof(line), "ENV hProcess=%p grantedAccess=0x%08lX VM_READ=%d QUERY_INFO=%d NtQueryObject=0x%08lX",
+						(void*)hProcess, (unsigned long)granted,
+						(granted & PROCESS_VM_READ) ? 1 : 0, (granted & PROCESS_QUERY_INFORMATION) ? 1 : 0, (unsigned long)st);
+				}
+				else
+				{
+					// آنتی‌چیت در لاگ‌های واقعی ماسک را پنهان کرد (0xC0000004) — صادقانه «معلوم نیست» بنویس،
+					// نه صفرِ گمراه‌کننده که فکر کنی هندل هیچ دسترسی ندارد
+					snprintf(line, sizeof(line), "ENV hProcess=%p grantedAccess=? (NtQueryObject=0x%08lX retLen=%lu — mask unavailable, see RPM/READ FAIL lines for real read state)",
+						(void*)hProcess, (unsigned long)st, (unsigned long)retLen);
+				}
 			}
 			else
 				snprintf(line, sizeof(line), "ENV hProcess=NULL (memory reads go through kernel driver only)");
@@ -1648,7 +1660,7 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 static void LogHandleAccess(const char* tag, HANDLE h, DWORD pebAddr)
 {
 	char buf[512];
-	unsigned char obi[64] = { 0 };
+	unsigned char obi[128] = { 0 };
 	ULONG retLen = 0;
 	NTSTATUS st = NtQueryObject(h, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
 	ULONG granted = *(ULONG*)(obi + 4);
@@ -1679,7 +1691,7 @@ static void LogHandleDiagnostics()
 
 	// ماسک دسترسی واقعی هندل ما: اگر بیت VM_READ (0x10) نباشد یعنی آنتی‌چیت دسترسی را از هندل حذف کرده
 	{
-		unsigned char obi[64] = { 0 };
+		unsigned char obi[128] = { 0 };
 		ULONG retLen = 0;
 		NTSTATUS st = NtQueryObject(hProcess, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
 		ULONG granted = *(ULONG*)(obi + 4); // GrantedAccess در آفست ۴ ساختار
