@@ -715,6 +715,31 @@ BOOL CALLBACK EnumWindowsCallback(HWND hwnd, LPARAM lParam)
 	return TRUE;
 }
 
+// Crash/exit را ساکت رد نکن: دلیل را توی کنسول، فایل zulaext.log و MessageBox نشان بده
+// تا کاربر بفهمد چرا صفحه‌ی سیاه بسته می‌شود (exit code ها: 2=پنجره بازی پیدا نشد،
+// 3=Direct3DCreate9Ex ناموفق، 4=CreateDeviceEx ناموفق یا پنجره نابود شد، 5=ساخته نشدن پنجره Overlay)
+static void LogFatalExit(const char* stage, int code, long hr = 0)
+{
+	char buf[512];
+	if (hr != 0)
+		snprintf(buf, sizeof(buf), "%s (exit %d, HRESULT=0x%08lX)", stage, code, (unsigned long)hr);
+	else
+		snprintf(buf, sizeof(buf), "%s (exit %d)", stage, code);
+
+	printf("%s\n", buf);
+	fflush(stdout);
+
+	FILE* f = nullptr;
+	if (fopen_s(&f, "zulaext.log", "a") == 0 && f)
+	{
+		fprintf(f, "%s\n", buf);
+		fclose(f);
+	}
+
+	MessageBoxA(NULL, buf, "zulaext error", MB_OK | MB_ICONERROR);
+	exit(code);
+}
+
 static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam)
 {
 	if (ImGui_ImplWin32_WndProcHandler(hWnd, Message, wParam, lParam))
@@ -725,7 +750,7 @@ static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM l
 	case WM_DESTROY:
 		CleanuoD3D();
 		PostQuitMessage(0);
-		exit(4);
+		LogFatalExit("Overlay window destroyed (WM_DESTROY)", 4);
 		break;
 	case WM_SIZE:
 		if (p_Device != NULL && wParam != SIZE_MINIMIZED && LOWORD(lParam) > 0 && HIWORD(lParam) > 0)
@@ -764,7 +789,7 @@ static HRESULT DirectXInit(HWND hWnd)
 		ScreenCenterX = Width / 2;
 		ScreenCenterY = Height / 2;
 	}
-	else exit(2);
+	else LogFatalExit("Game window (acknex_mainwin) not found in DirectXInit", 2);
 
 	CreateThread(0, 0, (LPTHREAD_START_ROUTINE)SetWindowToTarget, 0, 0, 0);
 
@@ -772,8 +797,9 @@ static HRESULT DirectXInit(HWND hWnd)
 
 	SetWindowLong(MyWnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
 
-	if (FAILED(Direct3DCreate9Ex(D3D_SDK_VERSION, &p_Object)))
-		exit(3);
+	HRESULT hrObject = Direct3DCreate9Ex(D3D_SDK_VERSION, &p_Object);
+	if (FAILED(hrObject) || !p_Object)
+		LogFatalExit("Direct3DCreate9Ex failed", 3, (long)hrObject);
 
 	ZeroMemory(&p_Params, sizeof(p_Params));
 	p_Params.Windowed = TRUE;
@@ -786,11 +812,22 @@ static HRESULT DirectXInit(HWND hWnd)
 	p_Params.EnableAutoDepthStencil = TRUE;
 	p_Params.AutoDepthStencilFormat = D3DFMT_D16;
 
-	if (FAILED(p_Object->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &p_Params, 0, &p_Device)))
+	if (Width <= 0) Width = GetSystemMetrics(SM_CXSCREEN);
+	if (Height <= 0) Height = GetSystemMetrics(SM_CYSCREEN);
+	p_Params.BackBufferWidth = Width;
+	p_Params.BackBufferHeight = Height;
+
+	HRESULT hrDevice = p_Object->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &p_Params, 0, &p_Device);
+	if (FAILED(hrDevice) || !p_Device)
 	{
-		p_Object->Release();
-		p_Object = NULL;
-		exit(4);
+		// Fallback: روی بعضی سیستم‌ها (VM، درایور خاص) HARDWARE_VERTEXPROCESSING رد می‌شه
+		hrDevice = p_Object->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &p_Params, 0, &p_Device);
+	}
+	if (FAILED(hrDevice) || !p_Device)
+	{
+		long hrCopy = (long)hrDevice;
+		if (p_Object) { p_Object->Release(); p_Object = NULL; }
+		LogFatalExit("CreateDeviceEx failed (Hardware and Software vertex processing)", 4, hrCopy);
 	}
 
 	ImGui::CreateContext();
@@ -940,6 +977,9 @@ DWORD InitializeOverlayWindow()
 		WS_POPUP | WS_VISIBLE,
 		GameRect.left, GameRect.top, Width, Height,
 		NULL, NULL, hInstance, 0);
+
+	if (!MyWnd)
+		LogFatalExit("CreateWindowExA failed for overlay window", 5, (long)GetLastError());
 
 	SetLayeredWindowAttributes(MyWnd, RGB(0, 0, 0), 255, LWA_ALPHA);
 	MARGINS Margin = { -1 };
