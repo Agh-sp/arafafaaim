@@ -242,6 +242,35 @@ void readmemB(DWORD addressToRead, data* handle, SIZE_T size)
 		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, handle, size, 0);
 }
 
+// اول با دسترسی کامل باز کن؛ اگر پروسه‌ی محافظت‌شده ردش کرد با حداقل دسترسی لازم برگرد
+static HANDLE OpenGameProcess(DWORD targetPid)
+{
+	HANDLE h = OpenProcess(PROCESS_ALL_ACCESS, FALSE, targetPid);
+	if (h)
+		return h;
+	return OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, targetPid);
+}
+
+// ReadProcessMemory با گزارش نتیجه؛ برای دیاگنوستیک لازم است gle و bytes خوانده‌شده را بدانیم
+static bool RpmTry(DWORD address, void* out, SIZE_T size, DWORD* gleOut, SIZE_T* bytesOut)
+{
+	if (gleOut)
+		*gleOut = 0;
+	if (bytesOut)
+		*bytesOut = 0;
+	if (!hProcess || !out || size == 0)
+	{
+		if (gleOut)
+			*gleOut = ERROR_INVALID_HANDLE;
+		return false;
+	}
+	SetLastError(0);
+	BOOL ok = ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)address, out, size, bytesOut);
+	if (gleOut)
+		*gleOut = ok ? 0 : GetLastError();
+	return ok != FALSE;
+}
+
 uintptr_t getProcessIdByName(const char* processName)
 {
 	uintptr_t processId = 0;
@@ -757,12 +786,39 @@ static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logMo
 		return 0;
 	}
 
-	DWORD ldr = readmem<DWORD>(pbi.PebBaseAddress + 0x0C); // PEB32->Ldr
+	if (logModules)
+	{
+		char buf[256];
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryInformationProcess ok status=0x%08lX peb=0x%08lX", (unsigned long)status, (unsigned long)pbi.PebBaseAddress);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+
+	DWORD ldr = 0;
+	SIZE_T bytesRead = 0;
+	DWORD rpmGle = 0;
+	bool ldrOk = RpmTry(pbi.PebBaseAddress + 0x0C, &ldr, sizeof(ldr), &rpmGle, &bytesRead); // PEB32->Ldr
+	if (logModules)
+	{
+		char buf[256];
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM PEB+0x0C -> Ldr %s gle=%lu bytes=%lu value=0x%08lX", ldrOk ? "OK" : "FAILED", (unsigned long)rpmGle, (unsigned long)bytesRead, (unsigned long)ldr);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
 	if (!ldr)
 		return 0;
 
 	DWORD listHead = ldr + 0x0C; // InLoadOrderModuleList
-	DWORD current = readmem<DWORD>(listHead); // Flink
+	DWORD current = 0;
+	bytesRead = 0;
+	bool flinkOk = RpmTry(listHead, &current, sizeof(current), &rpmGle, &bytesRead); // Flink
+	if (logModules)
+	{
+		char buf[256];
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: RPM listHead=0x%08lX -> Flink %s gle=%lu bytes=%lu value=0x%08lX", (unsigned long)listHead, flinkOk ? "OK" : "FAILED", (unsigned long)rpmGle, (unsigned long)bytesRead, (unsigned long)current);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
 	int count = 0;
 	while (current && current != listHead && count < 256)
 	{
@@ -1236,10 +1292,125 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// دیاگنوستیک عمیق هندل: دقیقاً مشخص می‌کند چرا خواندن حافظه رد می‌شود
+// (ماسک دسترسی واقعی هندل، نتیجه‌ی NtReadVirtualMemory، مسیر exe پروسه‌ی هدف، elevated بودن ما، integrity بازی)
+static void LogHandleDiagnostics()
+{
+	char buf[512];
+
+	// مسیر کامل exe پروسه‌ی هدف؛ ثابت می‌کند pid درستِ خود بازی است یا لانچر
+	{
+		char imgPath[MAX_PATH] = { 0 };
+		DWORD imgSize = sizeof(imgPath);
+		if (QueryFullProcessImageNameA(hProcess, 0, imgPath, &imgSize))
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: target image=%s pid=%lu", imgPath, (unsigned long)pid);
+		else
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: QueryFullProcessImageNameA failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+
+	// ماسک دسترسی واقعی هندل ما: اگر بیت VM_READ (0x10) نباشد یعنی آنتی‌چیت دسترسی را از هندل حذف کرده
+	{
+		unsigned char obi[64] = { 0 };
+		ULONG retLen = 0;
+		NTSTATUS st = NtQueryObject(hProcess, 0 /*ObjectBasicInformation*/, obi, sizeof(obi), &retLen);
+		ULONG granted = *(ULONG*)(obi + 4); // GrantedAccess در آفست ۴ ساختار
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: hProcess grantedAccess=0x%08lX VM_READ=%d QUERY_INFO=%d NtQueryObject=0x%08lX", (unsigned long)granted, (granted & PROCESS_VM_READ) ? 1 : 0, (granted & PROCESS_QUERY_INFORMATION) ? 1 : 0, (unsigned long)st);
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+
+	// دوباره PEB را بگیر و با NtReadVirtualMemory مستقیم بخوان؛ NTSTATUS دقیق علت رد شدن را می‌گوید
+	{
+		ZP_PROCESS_BASIC_INFORMATION_32 pbi = { 0 };
+		ULONG retLen = 0;
+		NTSTATUS qst = NtQueryInformationProcess(hProcess, 0, &pbi, sizeof(pbi), &retLen);
+		DWORD ldrNt = 0;
+		SIZE_T brNt = 0;
+		NTSTATUS rst = (NTSTATUS)0xDEADBEEF;
+		if (qst == 0 && pbi.PebBaseAddress)
+			rst = NtReadVirtualMemory(hProcess, (PVOID)(uintptr_t)(pbi.PebBaseAddress + 0x0C), &ldrNt, sizeof(ldrNt), &brNt);
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtReadVirtualMemory PEB+0x0C status=0x%08lX bytes=%lu value=0x%08lX (NtQuery=0x%08lX peb=0x%08lX)", (unsigned long)rst, (unsigned long)brNt, (unsigned long)ldrNt, (unsigned long)qst, (unsigned long)pbi.PebBaseAddress);
+		LogLine(buf);
+		TestLogWrite(buf);
+
+		// تست هندل دوم با PROCESS_ALL_ACCESS: اگر این خواند، مشکل از سطح دسترسی هندل فعلی است
+		HANDLE hAll = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+		if (hAll)
+		{
+			DWORD ldrAll = 0;
+			SIZE_T brAll = 0;
+			SetLastError(0);
+			BOOL okAll = ReadProcessMemory(hAll, (LPCVOID)(uintptr_t)(pbi.PebBaseAddress + 0x0C), &ldrAll, sizeof(ldrAll), &brAll);
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: ALL_ACCESS handle RPM PEB+0x0C %s gle=%lu bytes=%lu value=0x%08lX", okAll ? "OK" : "FAILED", (unsigned long)GetLastError(), (unsigned long)brAll, (unsigned long)ldrAll);
+			LogLine(buf);
+			TestLogWrite(buf);
+			CloseHandle(hAll);
+		}
+		else
+		{
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcess(PROCESS_ALL_ACCESS) failed gle=%lu pid=%lu", (unsigned long)GetLastError(), (unsigned long)pid);
+			LogLine(buf);
+			TestLogWrite(buf);
+		}
+	}
+
+	// آیا خودمان elevated هستیم؟ (برای خواندن پروسه‌ی elevated بازی باید ادمین باشیم)
+	{
+		HANDLE tok = NULL;
+		if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
+		{
+			TOKEN_ELEVATION te = { 0 };
+			DWORD teSize = 0;
+			if (GetTokenInformation(tok, TokenElevation, &te, sizeof(te), &teSize))
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: overlay elevated=%lu (1=Administrator)", (unsigned long)te.TokenIsElevated);
+			else
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: GetTokenInformation(TokenElevation) failed gle=%lu", (unsigned long)GetLastError());
+			CloseHandle(tok);
+		}
+		else
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcessToken(self) failed gle=%lu", (unsigned long)GetLastError());
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+
+	// integrity level پروسه‌ی بازی؛ اگر توکنش باز نشود gle خودش یک سرنخ است
+	{
+		HANDLE ttok = NULL;
+		if (OpenProcessToken(hProcess, TOKEN_QUERY, &ttok))
+		{
+			unsigned char tilBuf[256] = { 0 };
+			DWORD tilSize = 0;
+			if (GetTokenInformation(ttok, TokenIntegrityLevel, tilBuf, sizeof(tilBuf), &tilSize) && tilSize >= sizeof(void*))
+			{
+				PSID sid = *(PSID*)tilBuf;
+				DWORD rid = 0;
+				if (sid && IsValidSid(sid))
+				{
+					PUCHAR count = GetSidSubAuthorityCount(sid);
+					if (count && *count > 0)
+						rid = *GetSidSubAuthority(sid, (DWORD)(*count - 1));
+				}
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: target integrity RID=%lu (4096=low 8192=medium 12288=high)", (unsigned long)rid);
+			}
+			else
+				snprintf(buf, sizeof(buf), "BASEADDR DEBUG: GetTokenInformation(TokenIntegrityLevel) failed gle=%lu", (unsigned long)GetLastError());
+			CloseHandle(ttok);
+		}
+		else
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: OpenProcessToken(target) failed gle=%lu", (unsigned long)GetLastError());
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+}
+
 // وقتی baseAddr پیدا نمی‌شود، لیست ماژول‌های بازی را یک بار در لاگ بنویس تا معلوم شود acknex.dll چه نامی دارد
 static void LogModuleListForDebug()
 {
 	char buf[512];
+
+	LogHandleDiagnostics();
 
 	// اول لیست PEB (فقط خواندن حافظه)؛ اگر acknex.dll آنجا بود baseAddr را هم همانجا ست کن
 	{

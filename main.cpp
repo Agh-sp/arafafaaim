@@ -350,7 +350,7 @@ int main()
 	if (initialPid != 0)
 	{
 		pid = (DWORD)initialPid;
-		hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+		hProcess = OpenGameProcess(pid);
 		if (hProcess)
 			s_openedForPid = pid;
 	}
