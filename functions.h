@@ -708,14 +708,49 @@ BOOL CALLBACK EnumWindowsCallback(HWND hwnd, LPARAM lParam)
 	{
 		ProcessInfo* proc = (ProcessInfo*)lParam;
 		proc->overlayHWND = hwnd;
-		memset((void*)&ptr[0], 0x00, yw.size() * 2);
-		yw.clear();
+		// نکته: قبلاً اینجا روی بافر داخلی wstring با memset دست‌کاری می‌شد (UB و مظنون کرش) — حذف شد
 		return TRUE;
 	}
 	return TRUE;
 }
 
-// Crash/exit را ساکت رد نکن: دلیل را توی کنسول، فایل zulaext.log و MessageBox نشان بده
+// مسیر لاگ همیشه کنار خودِ exe باشد (نه Current Working Directory که بسته به نحوه‌ی اجرا فرق می‌کند)
+static void GetExeLogPath(char* out, size_t outSize)
+{
+	out[0] = '\0';
+	char exePath[MAX_PATH] = { 0 };
+	DWORD len = GetModuleFileNameA(NULL, exePath, MAX_PATH);
+	if (len == 0 || len >= MAX_PATH)
+	{
+		snprintf(out, outSize, "zulaext.log");
+		return;
+	}
+	snprintf(out, outSize, "%s", exePath);
+	char* slash = strrchr(out, '\\');
+	if (slash)
+	{
+		slash[1] = '\0';
+		snprintf(out + strlen(out), outSize - strlen(out), "zulaext.log");
+	}
+	else
+		snprintf(out, outSize, "zulaext.log");
+}
+
+static void LogLine(const char* msg)
+{
+	char path[MAX_PATH];
+	GetExeLogPath(path, sizeof(path));
+	FILE* f = nullptr;
+	if (fopen_s(&f, path, "a") == 0 && f)
+	{
+		fprintf(f, "%s\n", msg);
+		fclose(f);
+	}
+	printf("%s\n", msg);
+	fflush(stdout);
+}
+
+// Crash/exit را ساکت رد نکن: دلیل را توی کنسول، فایل zulaext.log (کنار exe) و MessageBox نشان بده
 // تا کاربر بفهمد چرا صفحه‌ی سیاه بسته می‌شود (exit code ها: 2=پنجره بازی پیدا نشد،
 // 3=Direct3DCreate9Ex ناموفق، 4=CreateDeviceEx ناموفق یا پنجره نابود شد، 5=ساخته نشدن پنجره Overlay)
 static void LogFatalExit(const char* stage, int code, long hr = 0)
@@ -726,18 +761,20 @@ static void LogFatalExit(const char* stage, int code, long hr = 0)
 	else
 		snprintf(buf, sizeof(buf), "%s (exit %d)", stage, code);
 
-	printf("%s\n", buf);
-	fflush(stdout);
-
-	FILE* f = nullptr;
-	if (fopen_s(&f, "zulaext.log", "a") == 0 && f)
-	{
-		fprintf(f, "%s\n", buf);
-		fclose(f);
-	}
-
+	LogLine(buf);
 	MessageBoxA(NULL, buf, "zulaext error", MB_OK | MB_ICONERROR);
 	exit(code);
+}
+
+// Access Violation و کرش‌های unhandled را هم توی همان لاگ بنویس (قبلاً برنامه ساکت می‌خوابید و هیچ لاگی نبود)
+static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
+{
+	DWORD code = (info && info->ExceptionRecord) ? info->ExceptionRecord->ExceptionCode : 0;
+	void* addr = (info && info->ExceptionRecord) ? info->ExceptionRecord->ExceptionAddress : nullptr;
+	char buf[512];
+	snprintf(buf, sizeof(buf), "UNHANDLED EXCEPTION code=0x%08lX address=%p", (unsigned long)code, addr);
+	LogLine(buf);
+	return EXCEPTION_EXECUTE_HANDLER;
 }
 
 static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam)
@@ -772,7 +809,13 @@ static LRESULT CALLBACK WinProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM l
 
 static HRESULT DirectXInit(HWND hWnd)
 {
+	LogLine("DirectXInit: entering");
 	GameWnd = FindWindow(XorString("acknex_mainwin"), 0);
+	{
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "DirectXInit: GameWnd=%p hWnd=%p Width=%d Height=%d", (void*)GameWnd, (void*)hWnd, Width, Height);
+		LogLine(dbg);
+	}
 	if (GameWnd)
 	{
 		GetClientRect(GameWnd, &GameRect);
@@ -798,6 +841,11 @@ static HRESULT DirectXInit(HWND hWnd)
 	SetWindowLong(MyWnd, GWL_EXSTYLE, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
 
 	HRESULT hrObject = Direct3DCreate9Ex(D3D_SDK_VERSION, &p_Object);
+	{
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "DirectXInit: Direct3DCreate9Ex hr=0x%08lX p_Object=%p", (unsigned long)hrObject, (void*)p_Object);
+		LogLine(dbg);
+	}
 	if (FAILED(hrObject) || !p_Object)
 		LogFatalExit("Direct3DCreate9Ex failed", 3, (long)hrObject);
 
@@ -818,10 +866,18 @@ static HRESULT DirectXInit(HWND hWnd)
 	p_Params.BackBufferHeight = Height;
 
 	HRESULT hrDevice = p_Object->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &p_Params, 0, &p_Device);
+	{
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "DirectXInit: CreateDeviceEx(HARDWARE) hr=0x%08lX p_Device=%p BackBuffer=%dx%d", (unsigned long)hrDevice, (void*)p_Device, (int)p_Params.BackBufferWidth, (int)p_Params.BackBufferHeight);
+		LogLine(dbg);
+	}
 	if (FAILED(hrDevice) || !p_Device)
 	{
 		// Fallback: روی بعضی سیستم‌ها (VM، درایور خاص) HARDWARE_VERTEXPROCESSING رد می‌شه
 		hrDevice = p_Object->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hWnd, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &p_Params, 0, &p_Device);
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "DirectXInit: CreateDeviceEx(SOFTWARE fallback) hr=0x%08lX p_Device=%p", (unsigned long)hrDevice, (void*)p_Device);
+		LogLine(dbg);
 	}
 	if (FAILED(hrDevice) || !p_Device)
 	{
@@ -954,8 +1010,11 @@ WPARAM MainLoop()
 
 DWORD InitializeOverlayWindow()
 {
+	LogLine("InitializeOverlayWindow: entering");
 	WNDCLASSEXA wc;
-	HINSTANCE hInstance = 0;
+	ZeroMemory(&wc, sizeof(wc));
+	// قبلاً hInstance = 0 بود؛ برای exe باید هندل ماژول خود برنامه باشد
+	HINSTANCE hInstance = GetModuleHandleA(NULL);
 	wc.cbSize = sizeof(WNDCLASSEX);
 	wc.style = CS_HREDRAW | CS_VREDRAW;
 	wc.lpfnWndProc = WinProc;
@@ -968,7 +1027,12 @@ DWORD InitializeOverlayWindow()
 	wc.lpszMenuName = NULL;
 	wc.lpszClassName = XorString("litzext");
 	wc.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
-	RegisterClassExA(&wc);
+	ATOM classAtom = RegisterClassExA(&wc);
+	{
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "InitializeOverlayWindow: RegisterClassExA atom=%u gle=%lu", (unsigned)classAtom, (unsigned long)GetLastError());
+		LogLine(dbg);
+	}
 
 	MyWnd = CreateWindowExA(
 		WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST,
@@ -980,6 +1044,11 @@ DWORD InitializeOverlayWindow()
 
 	if (!MyWnd)
 		LogFatalExit("CreateWindowExA failed for overlay window", 5, (long)GetLastError());
+	{
+		char dbg[256];
+		snprintf(dbg, sizeof(dbg), "InitializeOverlayWindow: Overlay window created MyWnd=%p", (void*)MyWnd);
+		LogLine(dbg);
+	}
 
 	SetLayeredWindowAttributes(MyWnd, RGB(0, 0, 0), 255, LWA_ALPHA);
 	MARGINS Margin = { -1 };
@@ -991,7 +1060,9 @@ DWORD InitializeOverlayWindow()
 	system("cls");
 	std::cout << XorString("Toggle menu with [Insert] key.") << std::endl;
 	DirectXInit(MyWnd);
+	LogLine("InitializeOverlayWindow: DirectXInit OK, entering MainLoop (click the game window so it is foreground, then press Insert)");
 	MainLoop();
+	LogLine("InitializeOverlayWindow: MainLoop returned");
 	return 0;
 }
 

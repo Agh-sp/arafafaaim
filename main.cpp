@@ -260,6 +260,10 @@ void GameProcessHandler()
 
 int main()
 {
+	// اولین خط لاگ: اگه این خط توی zulaext.log کنار exe نیست، یعنی exe جدید اجرا نشده (بیلد قدیمیه)
+	SetUnhandledExceptionFilter(UnhandledExceptionLogger);
+	LogLine("=== zulaext started (new build with crash logging) ===");
+
 	uintptr_t initialPid = getProcessIdByName(processName);
 	if (initialPid != 0)
 	{
