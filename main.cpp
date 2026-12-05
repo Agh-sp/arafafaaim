@@ -243,9 +243,10 @@ void GameProcessHandler()
 
 			if (!hProcess)
 			{
+				// قبلاً اینجا break بود و کنسول ساکت بسته می‌شد؛ حالا تلاش را تکرار کن تا پیام روی صفحه بماند
 				printf(XorString("Failed to open game process. Try running as Administrator.\n"));
 				Sleep(2000);
-				break;
+				continue;
 			}
 
 			printf(XorString("Please wait.\n"));
