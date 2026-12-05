@@ -539,6 +539,8 @@ void Box3D(Vector RootPos, RGBA* Color, int Thickness)
 // تا اگر بازی کرش کرد هم لاگ تا لحظه‌ی کرش سالم بماند)، و با Stop Log بسته می‌شود.
 // ============================================================
 static void GetExeLogPath(char* out, size_t outSize); // تعریف کامل پایین‌تر (کنار exe)
+static void LogModuleListForDebug(); // تعریف کامل پایین‌تر (بعد از UnhandledExceptionLogger)
+static void LogLine(const char* msg); // تعریف کامل پایین‌تر (کنار exe)
 
 static FILE* g_testLogFile = nullptr;
 static bool g_testLogging = false;
@@ -650,10 +652,17 @@ static void StartTestLog()
 	snprintf(g_testLogStatus, sizeof(g_testLogStatus), "Recording to: %s", g_testLogPath);
 
 	char header[512];
+#ifdef _WIN64
+	const char* archStr = "x64(WRONG-build-must-be-Win32)";
+#else
+	const char* archStr = "x86";
+#endif
 	snprintf(header, sizeof(header),
-		"=== TEST LOG START pid=%lu baseAddr=%p width=%d height=%d ===",
-		(unsigned long)pid, (void*)baseAddr, Width, Height);
+		"=== TEST LOG START pid=%lu baseAddr=%p hProcess=%p arch=%s width=%d height=%d ===",
+		(unsigned long)pid, (void*)baseAddr, (void*)hProcess, archStr, Width, Height);
 	TestLogWrite(header);
+	if (baseAddr == 0)
+		LogModuleListForDebug(); // لیست ماژول‌ها همینجا توی فایل تست بیاید، نه فقط لاگ استارتاپ
 	TestLogSnapshot("start");
 }
 
@@ -708,6 +717,97 @@ static void TestLogOnFrame()
 	ULONGLONG now = GetTickCount64();
 	if (g_lastSnapshotTick == 0 || now - g_lastSnapshotTick >= 1000)
 		TestLogSnapshot("periodic");
+}
+
+// ============================================================
+// پیدا کردن آدرس ماژول از روی PEB خودِ پروسه‌ی بازی (فقط ReadProcessMemory)
+// به‌جای CreateToolhelp32Snapshot مکرر که هم سنگین است هم آنتی‌چیت را تحریک می‌کند.
+// نتیجه در baseAddr کش می‌شود و بعد از پیدا شدن دیگر هیچ اسنپ‌شاتی گرفته نمی‌شود.
+// ============================================================
+typedef struct _ZP_PROCESS_BASIC_INFORMATION_32
+{
+	DWORD Reserved1;
+	DWORD PebBaseAddress;
+	DWORD Reserved2[2];
+	DWORD UniqueProcessId;
+	DWORD Reserved3;
+} ZP_PROCESS_BASIC_INFORMATION_32;
+
+extern "C" NTSTATUS NTAPI NtQueryInformationProcess(HANDLE ProcessHandle, ULONG ProcessInformationClass, PVOID ProcessInformation, ULONG ProcessInformationLength, PULONG ReturnLength);
+
+static int WalkPEBModules(const char* findName, uintptr_t* foundBase, bool logModules)
+{
+	if (foundBase)
+		*foundBase = 0;
+	if (!hProcess || !pid)
+		return 0;
+
+	ZP_PROCESS_BASIC_INFORMATION_32 pbi = { 0 };
+	ULONG retLen = 0;
+	NTSTATUS status = NtQueryInformationProcess(hProcess, 0, &pbi, sizeof(pbi), &retLen);
+	if (status != 0 || pbi.PebBaseAddress == 0)
+	{
+		if (logModules)
+		{
+			char buf[256];
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: NtQueryInformationProcess failed status=0x%08lX peb=0x%08lX", (unsigned long)status, (unsigned long)pbi.PebBaseAddress);
+			LogLine(buf);
+			TestLogWrite(buf);
+		}
+		return 0;
+	}
+
+	DWORD ldr = readmem<DWORD>(pbi.PebBaseAddress + 0x0C); // PEB32->Ldr
+	if (!ldr)
+		return 0;
+
+	DWORD listHead = ldr + 0x0C; // InLoadOrderModuleList
+	DWORD current = readmem<DWORD>(listHead); // Flink
+	int count = 0;
+	while (current && current != listHead && count < 256)
+	{
+		DWORD entry = current; // InLoadOrderLinks در آفست ۰ قرار دارد
+		DWORD dllBase = readmem<DWORD>(entry + 0x18);
+		DWORD imageSize = readmem<DWORD>(entry + 0x20);
+		USHORT nameLen = readmem<USHORT>(entry + 0x2C); // BaseDllName.Length (بایت)
+		DWORD nameBuf = readmem<DWORD>(entry + 0x30);
+
+		char asciiName[256] = { 0 };
+		if (dllBase && nameLen > 0 && nameLen < 512 && nameBuf)
+		{
+			wchar_t wideName[256] = { 0 };
+			readmemB(nameBuf, wideName, nameLen);
+			for (USHORT i = 0; i < nameLen / 2 && i < 255; i++)
+			{
+				wchar_t c = wideName[i];
+				if (c >= L'A' && c <= L'Z')
+					c += (L'a' - L'A');
+				asciiName[i] = (c < 128) ? (char)c : '?';
+			}
+		}
+
+		if (logModules)
+		{
+			char buf[512];
+			snprintf(buf, sizeof(buf), "BASEADDR DEBUG: PEB module[%d] %s base=%p size=%lu", count, asciiName, (void*)(uintptr_t)dllBase, (unsigned long)imageSize);
+			LogLine(buf);
+			TestLogWrite(buf);
+		}
+
+		if (findName && foundBase && dllBase && _stricmp(asciiName, findName) == 0)
+			*foundBase = (uintptr_t)dllBase;
+
+		current = readmem<DWORD>(entry + 0x00); // Flink بعدی
+		count++;
+	}
+	return count;
+}
+
+static uintptr_t getModuleBaseViaPEB(const char* moduleName)
+{
+	uintptr_t found = 0;
+	WalkPEBModules(moduleName, &found, false);
+	return found;
 }
 
 // وقتی منو باز است کلیک‌ها باید به خود Overlay برسد (WS_EX_TRANSPARENT حذف)،
@@ -1007,6 +1107,18 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 static void LogModuleListForDebug()
 {
 	char buf[512];
+
+	// اول لیست PEB (فقط خواندن حافظه)؛ اگر acknex.dll آنجا بود baseAddr را هم همانجا ست کن
+	{
+		uintptr_t pebBase = 0;
+		int pebCount = WalkPEBModules("acknex.dll", &pebBase, true);
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: PEB enumerated %d modules, acknex.dll base=%p", pebCount, (void*)pebBase);
+		LogLine(buf);
+		TestLogWrite(buf);
+		if (pebBase)
+			baseAddr = pebBase;
+	}
+
 	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
 	if (snap == INVALID_HANDLE_VALUE)
 	{
