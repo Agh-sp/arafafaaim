@@ -1,6 +1,12 @@
 #pragma once
 #define _CRT_SECURE_NO_WARNINGS
 
+// بازی و همه‌ی آفست‌ها/کد PEB سی‌ودوبیتی‌اند؛ بیلد x64 ساکت خراب می‌شود (baseAddr همیشه ۰ می‌ماند).
+// اگر اشتباهی x64 بیلد گرفته شود، همین‌جا با پیام واضح متوقفش کن.
+#ifdef _WIN64
+#error "WRONG PLATFORM: build Release|Win32 (32-bit) only. x64 build cannot read the 32-bit game (offsets, PEB32 and module enumeration all fail)."
+#endif
+
 #include <Windows.h>
 #include <Process.h>
 #include <iostream>
