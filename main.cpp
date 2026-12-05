@@ -101,7 +101,12 @@ void LoopESP()
 		if (nowTick - s_lastBaseTryTick >= 1000)
 		{
 			s_lastBaseTryTick = nowTick;
-			baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
+			// اول روش PEB (فقط خواندن حافظه، بدون اسنپ‌شات)؛ اگر نشد، Toolhelp به‌عنوان پشتیبان
+			baseAddr = getModuleBaseViaPEB(XorString("acknex.dll"));
+			if (baseAddr == 0)
+				baseAddr = getModuleBaseViaPEB(XorString("zula.exe"));
+			if (baseAddr == 0)
+				baseAddr = getModuleBaseAddr(XorString("acknex.dll"));
 			if (baseAddr == 0)
 				baseAddr = getModuleBaseAddr(XorString("zula.exe")); // پشتیبان: اگر acknex.dll با exe اصلی ادغام/تغییرنام داده شده باشد
 		}
@@ -283,6 +288,7 @@ bool checkGame()
 }
 
 bool isActive = true, isGameChecked = true;
+static DWORD s_openedForPid = 0; // پروسه‌ای که hProcess فعلاً برایش باز است
 void GameProcessHandler()
 {
 	SetConsoleTitleA(XorString("zulaext by lithellx"));
@@ -293,9 +299,21 @@ void GameProcessHandler()
 			if (!checkGame())
 				continue;
 
+			// اگر هندل فعلی برای پروسه‌ی دیگری است (مثلاً لانچر در main)، ببند و برای پروسه‌ی پنجره‌ی بازی از نو باز کن
+			if (hProcess && s_openedForPid != pid)
+			{
+				CloseHandle(hProcess);
+				hProcess = NULL;
+				baseAddr = 0;
+			}
+
 			if (!hProcess)
+			{
 				// PROCESS_QUERY_INFORMATION برای Module32First/Next لازم است؛ بدون آن baseAddr همیشه ۰ می‌ماند
 				hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+				if (hProcess)
+					s_openedForPid = pid;
+			}
 
 			if (!hProcess)
 			{
@@ -333,6 +351,8 @@ int main()
 	{
 		pid = (DWORD)initialPid;
 		hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+		if (hProcess)
+			s_openedForPid = pid;
 	}
 	GameProcessHandler();
 	if (hProcess)
