@@ -103,6 +103,14 @@ void LoopESP()
 	bestEntity = 0;
 	bool lockedEntitySeen = false;
 
+	// شمارنده‌های تست‌لاگ: هر فریم از صفر شروع می‌شوند تا اسنپ‌شات وضعیت واقعی همین فریم را نشان دهد
+	g_dbgEntitiesScanned = 0;
+	g_dbgPlayersZula = 0;
+	g_dbgPlayersGladio = 0;
+	g_dbgLocalFound = false;
+	g_dbgC4Seen = false;
+	g_dbgGrenadeSeen = false;
+
 	uint32_t matViewProj = readmem<uint32_t>(baseAddr + 0x243F8C);
 	if (matViewProj != 0)
 	{
@@ -110,11 +118,13 @@ void LoopESP()
 		if (Draw._44 != 0.0f)
 			TempMatrix = Draw;
 	}
+	g_dbgMatrixValid = (TempMatrix._44 != 0.0f);
 
 	pEntity = readmem<uint32_t>(baseAddr + 0x265E6C);
 	int maxIterations = 4096;
 	while (pEntity && maxIterations-- > 0)
 	{
+		g_dbgEntitiesScanned++;
 		if (pEntity == pEntityX)
 			lockedEntitySeen = true;
 
@@ -133,10 +143,15 @@ void LoopESP()
 				printf("entity=%08X model=%08X name=%s\n", (unsigned)pEntity, (unsigned)model, entity_handle);
 
 			if (isLocalPlayer)
+			{
 				LocalPlayer = pEntity;
+				g_dbgLocalFound = true;
+			}
 
 			if (isPlayer)
 			{
+				if (ZulaTeam) g_dbgPlayersZula++;
+				else if (GladioTeam) g_dbgPlayersGladio++;
 				Vector RootPos = readmem<Vector>(pEntity + 0x3DC);
 				float distance = 0.f;
 				if (LocalPlayer != 0)
@@ -157,6 +172,7 @@ void LoopESP()
 			{
 				if (strstr(entity_handle, XorString("SABOTAJ_C4_MEKAN.MDL")))
 				{
+					g_dbgC4Seen = true;
 					if (true /*isPlanted(pEntity)*/)
 					{
 						Vector Screen, RootPos = readmem<Vector>(pEntity + 0x3DC);
@@ -180,6 +196,7 @@ void LoopESP()
 					strstr(entity_handle, XorString("SIL_BG_MK3_MESH.MDL")) ||
 					strstr(entity_handle, XorString("SIL_BG_MK2_MESH.MDL")))
 				{
+					g_dbgGrenadeSeen = true;
 					Vector Screen, RootPos = readmem<Vector>(pEntity + 0x3DC);
 
 					if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))

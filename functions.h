@@ -532,6 +532,184 @@ void Box3D(Vector RootPos, RGBA* Color, int Thickness)
 	}
 }
 
+// ============================================================
+// سیستم لاگ تست: با دکمه‌ی Start Log در منو شروع می‌شود، حین بازی
+// همه‌ی تغییرات تنظیمات/قفل ایم‌بات و اسنپ‌شات هر ثانیه را در فایل
+// testlog_YYYY-MM-DD_HH-MM-SS.log کنار exe می‌نویسد (هر خط flush می‌شود
+// تا اگر بازی کرش کرد هم لاگ تا لحظه‌ی کرش سالم بماند)، و با Stop Log بسته می‌شود.
+// ============================================================
+static void GetExeLogPath(char* out, size_t outSize); // تعریف کامل پایین‌تر (کنار exe)
+
+static FILE* g_testLogFile = nullptr;
+static bool g_testLogging = false;
+static ULONGLONG g_testLogStartTick = 0;
+static ULONGLONG g_lastSnapshotTick = 0;
+static unsigned long long g_testLogLines = 0;
+static unsigned long long g_dbgFrameCount = 0;
+static unsigned long long g_framesAtLastSnapshot = 0;
+static char g_testLogPath[MAX_PATH] = { 0 };
+static char g_testLogStatus[512] = "Log is OFF. Press Start Log, test in game, then Stop Log and send the testlog file.";
+
+// شمارنده‌های دیباگ که LoopESP هر فریم پرشان می‌کند
+static int g_dbgEntitiesScanned = 0;
+static int g_dbgPlayersZula = 0;
+static int g_dbgPlayersGladio = 0;
+static bool g_dbgLocalFound = false;
+static bool g_dbgMatrixValid = false;
+static bool g_dbgC4Seen = false;
+static bool g_dbgGrenadeSeen = false;
+
+static void TestLogWrite(const char* msg)
+{
+	if (!g_testLogging || !g_testLogFile)
+		return;
+	SYSTEMTIME st;
+	GetLocalTime(&st);
+	fprintf(g_testLogFile, "[%02d:%02d:%02d.%03d] %s\n",
+		(int)st.wHour, (int)st.wMinute, (int)st.wSecond, (int)st.wMilliseconds, msg);
+	fflush(g_testLogFile);
+	g_testLogLines++;
+}
+
+static void TestLogSnapshot(const char* reason)
+{
+	if (!g_testLogging || !g_testLogFile)
+		return;
+
+	ULONGLONG now = GetTickCount64();
+	double fps = 0.0;
+	if (g_lastSnapshotTick != 0 && now > g_lastSnapshotTick)
+	{
+		double elapsedMs = (double)(now - g_lastSnapshotTick);
+		fps = (double)(g_dbgFrameCount - g_framesAtLastSnapshot) * 1000.0 / elapsedMs;
+	}
+	g_framesAtLastSnapshot = g_dbgFrameCount;
+	g_lastSnapshotTick = now;
+
+	char buf[1536];
+	snprintf(buf, sizeof(buf),
+		"SNAPSHOT reason=%s menu=%d espBox=%d boxType=%d distance=%d line=%d linePos=%d grenade=%d c4=%d crosshair=%d "
+		"aimbot=%d aimPos=%d aimKey=%d aimKeyDown=%d aimFov=%.1f aimSmooth=%.2f enemyTeam=%d "
+		"entities=%d playersZula=%d playersGladio=%d localFound=%d matrixValid=%d c4Seen=%d grenadeSeen=%d "
+		"bestEntity=%08X lockedEntity=%08X baseAddr=%p pid=%lu width=%d height=%d fps=%.1f",
+		reason,
+		menu ? 1 : 0,
+		lithellx.esp.box ? 1 : 0, boxSelected,
+		lithellx.esp.distance ? 1 : 0,
+		lithellx.esp.line ? 1 : 0, lineSelected,
+		lithellx.esp.grenade ? 1 : 0,
+		lithellx.esp.c4 ? 1 : 0,
+		lithellx.esp.crosshair ? 1 : 0,
+		lithellx.aim.aimbot ? 1 : 0, aimPosSelected, aimKeySelected,
+		AimKey() ? 1 : 0, (double)aimFov, (double)aimSmooth, enemyTeamSelected,
+		g_dbgEntitiesScanned, g_dbgPlayersZula, g_dbgPlayersGladio,
+		g_dbgLocalFound ? 1 : 0, g_dbgMatrixValid ? 1 : 0,
+		g_dbgC4Seen ? 1 : 0, g_dbgGrenadeSeen ? 1 : 0,
+		(unsigned)bestEntity, (unsigned)pEntityX, (void*)baseAddr,
+		(unsigned long)pid, Width, Height, fps);
+	TestLogWrite(buf);
+}
+
+static void StartTestLog()
+{
+	if (g_testLogging)
+		return;
+
+	char path[MAX_PATH];
+	GetExeLogPath(path, sizeof(path)); // ...\zulaext.log
+	const char* suffix = "zulaext.log";
+	size_t pathLen = strlen(path);
+	size_t suffixLen = strlen(suffix);
+	if (pathLen >= suffixLen)
+		path[pathLen - suffixLen] = '\0'; // فقط پوشه‌ی exe بماند
+
+	SYSTEMTIME st;
+	GetLocalTime(&st);
+	snprintf(path + strlen(path), sizeof(path) - strlen(path),
+		"testlog_%04d-%02d-%02d_%02d-%02d-%02d.log",
+		(int)st.wYear, (int)st.wMonth, (int)st.wDay,
+		(int)st.wHour, (int)st.wMinute, (int)st.wSecond);
+	snprintf(g_testLogPath, sizeof(g_testLogPath), "%s", path);
+
+	FILE* f = nullptr;
+	if (fopen_s(&f, path, "w") != 0 || !f)
+	{
+		snprintf(g_testLogStatus, sizeof(g_testLogStatus),
+			"Log FAILED to create file (gle=%lu). Check folder permissions / antivirus.",
+			(unsigned long)GetLastError());
+		return;
+	}
+
+	g_testLogFile = f;
+	setvbuf(g_testLogFile, NULL, _IONBF, 0); // بدون بافر: هر خط فوراً روی دیسک
+	g_testLogging = true;
+	g_testLogLines = 0;
+	g_testLogStartTick = GetTickCount64();
+	g_lastSnapshotTick = 0;
+	g_framesAtLastSnapshot = g_dbgFrameCount;
+	snprintf(g_testLogStatus, sizeof(g_testLogStatus), "Recording to: %s", g_testLogPath);
+
+	char header[512];
+	snprintf(header, sizeof(header),
+		"=== TEST LOG START pid=%lu baseAddr=%p width=%d height=%d ===",
+		(unsigned long)pid, (void*)baseAddr, Width, Height);
+	TestLogWrite(header);
+	TestLogSnapshot("start");
+}
+
+static void StopTestLog()
+{
+	if (!g_testLogging || !g_testLogFile)
+		return;
+
+	double elapsedSec = (double)(GetTickCount64() - g_testLogStartTick) / 1000.0;
+	char footer[256];
+	snprintf(footer, sizeof(footer), "=== TEST LOG STOP elapsed=%.1fs lines=%llu file=%s ===",
+		elapsedSec, g_testLogLines, g_testLogPath);
+	TestLogWrite(footer);
+
+	fclose(g_testLogFile);
+	g_testLogFile = nullptr;
+	g_testLogging = false;
+	snprintf(g_testLogStatus, sizeof(g_testLogStatus),
+		"Log STOPPED (%.1fs, %llu lines). Send this file: %s", elapsedSec, g_testLogLines, g_testLogPath);
+}
+
+// هر فریم از DrawMenu صدا زده می‌شود: تغییرات تنظیمات و قفل ایم‌بات را رویداد می‌کند
+// و وقتی لاگ روشن است هر ۱ ثانیه یک اسنپ‌شات می‌نویسد (حتی وقتی منو بسته است و داری بازی می‌کنی)
+static void TestLogOnFrame()
+{
+	g_dbgFrameCount++;
+
+	static bool s_prevBox = false, s_prevDistance = false, s_prevLine = false;
+	static bool s_prevGrenade = false, s_prevC4 = false, s_prevCrosshair = false, s_prevAimbot = false;
+	static int s_prevBoxSel = 0, s_prevLineSel = 0, s_prevAimPos = 0, s_prevAimKey = 0, s_prevEnemyTeam = 0;
+	static uint32_t s_prevBest = 0, s_prevLocked = 0;
+
+	char buf[256];
+	if (lithellx.esp.box != s_prevBox) { snprintf(buf, sizeof(buf), "event setting esp.box %d->%d", s_prevBox ? 1 : 0, lithellx.esp.box ? 1 : 0); TestLogWrite(buf); s_prevBox = lithellx.esp.box; }
+	if (lithellx.esp.distance != s_prevDistance) { snprintf(buf, sizeof(buf), "event setting esp.distance %d->%d", s_prevDistance ? 1 : 0, lithellx.esp.distance ? 1 : 0); TestLogWrite(buf); s_prevDistance = lithellx.esp.distance; }
+	if (lithellx.esp.line != s_prevLine) { snprintf(buf, sizeof(buf), "event setting esp.line %d->%d", s_prevLine ? 1 : 0, lithellx.esp.line ? 1 : 0); TestLogWrite(buf); s_prevLine = lithellx.esp.line; }
+	if (lithellx.esp.grenade != s_prevGrenade) { snprintf(buf, sizeof(buf), "event setting esp.grenade %d->%d", s_prevGrenade ? 1 : 0, lithellx.esp.grenade ? 1 : 0); TestLogWrite(buf); s_prevGrenade = lithellx.esp.grenade; }
+	if (lithellx.esp.c4 != s_prevC4) { snprintf(buf, sizeof(buf), "event setting esp.c4 %d->%d", s_prevC4 ? 1 : 0, lithellx.esp.c4 ? 1 : 0); TestLogWrite(buf); s_prevC4 = lithellx.esp.c4; }
+	if (lithellx.esp.crosshair != s_prevCrosshair) { snprintf(buf, sizeof(buf), "event setting esp.crosshair %d->%d", s_prevCrosshair ? 1 : 0, lithellx.esp.crosshair ? 1 : 0); TestLogWrite(buf); s_prevCrosshair = lithellx.esp.crosshair; }
+	if (lithellx.aim.aimbot != s_prevAimbot) { snprintf(buf, sizeof(buf), "event setting aim.aimbot %d->%d", s_prevAimbot ? 1 : 0, lithellx.aim.aimbot ? 1 : 0); TestLogWrite(buf); s_prevAimbot = lithellx.aim.aimbot; }
+	if (boxSelected != s_prevBoxSel) { snprintf(buf, sizeof(buf), "event setting esp.boxType %d->%d", s_prevBoxSel, boxSelected); TestLogWrite(buf); s_prevBoxSel = boxSelected; }
+	if (lineSelected != s_prevLineSel) { snprintf(buf, sizeof(buf), "event setting esp.linePos %d->%d", s_prevLineSel, lineSelected); TestLogWrite(buf); s_prevLineSel = lineSelected; }
+	if (aimPosSelected != s_prevAimPos) { snprintf(buf, sizeof(buf), "event setting aim.position %d->%d", s_prevAimPos, aimPosSelected); TestLogWrite(buf); s_prevAimPos = aimPosSelected; }
+	if (aimKeySelected != s_prevAimKey) { snprintf(buf, sizeof(buf), "event setting aim.key %d->%d", s_prevAimKey, aimKeySelected); TestLogWrite(buf); s_prevAimKey = aimKeySelected; }
+	if (enemyTeamSelected != s_prevEnemyTeam) { snprintf(buf, sizeof(buf), "event setting enemyTeam %d->%d", s_prevEnemyTeam, enemyTeamSelected); TestLogWrite(buf); s_prevEnemyTeam = enemyTeamSelected; }
+	if (bestEntity != s_prevBest) { snprintf(buf, sizeof(buf), "event aim bestEntity %08X->%08X locked=%08X aimKeyDown=%d", (unsigned)s_prevBest, (unsigned)bestEntity, (unsigned)pEntityX, AimKey() ? 1 : 0); TestLogWrite(buf); s_prevBest = bestEntity; }
+	if (pEntityX != s_prevLocked) { snprintf(buf, sizeof(buf), "event aim lockedEntity %08X->%08X aimKeyDown=%d", (unsigned)s_prevLocked, (unsigned)pEntityX, AimKey() ? 1 : 0); TestLogWrite(buf); s_prevLocked = pEntityX; }
+
+	if (!g_testLogging)
+		return;
+
+	ULONGLONG now = GetTickCount64();
+	if (g_lastSnapshotTick == 0 || now - g_lastSnapshotTick >= 1000)
+		TestLogSnapshot("periodic");
+}
+
 // وقتی منو باز است کلیک‌ها باید به خود Overlay برسد (WS_EX_TRANSPARENT حذف)،
 // وقتی منو بسته است کلیک‌ها باید از Overlay رد شوند و به بازی برسند (WS_EX_TRANSPARENT اضافه).
 // TOPMOST و LAYERED همیشه حفظ می‌شوند تا Overlay روی بازی بماند و دیده شود.
@@ -588,7 +766,10 @@ namespace Render
 	void DrawMenu(IDirect3DDevice9* pDevice)
 	{
 		if (GetAsyncKeyState(VK_INSERT) & 1)
+		{
 			menu = !menu;
+			TestLogWrite(menu ? "event menu opened (Insert)" : "event menu closed (Insert)");
+		}
 
 		LoopESP();
 
@@ -652,8 +833,27 @@ namespace Render
 
 			ImGui::Checkbox(XorString("Print Model Names (debug)"), &lithellx.misc.printModelNames);
 
+			// Test Log: موقع تست بازی Start بزن، هرچی تست می‌کنی لاگ می‌شود، بعد Stop بزن و فایل را بفرست
+			ImGui::NewLine();
+			ImGui::Text(XorString("TEST LOG"));
+			ImGui::Separator();
+			if (g_testLogging)
+			{
+				if (ImGui::Button(XorString("Stop Log")))
+					StopTestLog();
+				ImGui::SameLine();
+				ImGui::Text(XorString("[REC] Recording..."));
+			}
+			else
+			{
+				if (ImGui::Button(XorString("Start Log")))
+					StartTestLog();
+			}
+			ImGui::TextWrapped("%s", g_testLogStatus);
+
 			ImGui::End();
 		}
+		TestLogOnFrame();
 		ImGui::Render();
 		ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
 	}
@@ -796,6 +996,7 @@ static LONG WINAPI UnhandledExceptionLogger(EXCEPTION_POINTERS* info)
 	char buf[512];
 	snprintf(buf, sizeof(buf), "UNHANDLED EXCEPTION code=0x%08lX address=%p", (unsigned long)code, addr);
 	LogLine(buf);
+	TestLogWrite(buf); // اگر وسط تست لاگ کرش کرد، توی فایل تست هم ثبت شود
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
