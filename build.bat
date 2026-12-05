@@ -19,7 +19,7 @@ echo Compiling...
 if errorlevel 1 goto error
 
 echo Linking...
-"%LINK_PATH%" /OUT:zulaext.exe /SUBSYSTEM:CONSOLE /LIBPATH:"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\lib\x86" /LIBPATH:"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\atlmfc\lib\x86" /LIBPATH:"C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\um\x86" /LIBPATH:"C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\ucrt\x86" /LIBPATH:"C:\Program Files (x86)\Microsoft DirectX SDK (June 2010)\Lib\x86" build\main.obj build\imgui.obj build\imgui_draw.obj build\imgui_impl_dx9.obj build\imgui_impl_win32.obj build\imgui_tables.obj build\imgui_widgets.obj %LIBS%
+"%LINK_PATH%" /OUT:zulaext.exe /SUBSYSTEM:CONSOLE /LIBPATH:"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\lib\x86" /LIBPATH:"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\atlmfc\lib\x86" /LIBPATH:"C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\um\x86" /LIBPATH:"C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\ucrt\x86" /LIBPATH:"C:\Program Files (x86)\Microsoft DirectX SDK (June 2010)\Lib\x86" build\main.obj build\driver.obj build\imgui.obj build\imgui_draw.obj build\imgui_impl_dx9.obj build\imgui_impl_win32.obj build\imgui_tables.obj build\imgui_widgets.obj %LIBS%
 
 if errorlevel 1 goto error
 

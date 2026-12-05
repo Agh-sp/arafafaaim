@@ -231,8 +231,12 @@ template <class dataType>
 dataType readmem(DWORD addressToRead)
 {
 	dataType rpmbuffer{};
-	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
-		rpmbuffer = driver::read<dataType>((uintptr_t)addressToRead);
+	if (driver::is_connected())
+	{
+		// از طریق درایور هسته‌ای (بدون ReadProcessMemory — آنتی‌چیت بیت VM_READ را از هندل حذف می‌کند)
+		// read_buffer خودش تکه‌ها را داخل صفحه ۴KB نگه می‌دارد تا ماتریس/داده‌های بزرگ سالم برسند
+		driver::read_buffer((uintptr_t)addressToRead, &rpmbuffer, (DWORD)sizeof(rpmbuffer));
+	}
 	else if (hProcess)
 		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, &rpmbuffer, sizeof(rpmbuffer), 0);
 	return rpmbuffer;
@@ -241,13 +245,15 @@ dataType readmem(DWORD addressToRead)
 template <class data>
 void readmemB(DWORD addressToRead, data* handle, SIZE_T size)
 {
-	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
+	if (!handle || size == 0)
+		return;
+	if (driver::is_connected())
 	{
-		auto val = driver::read<uintptr_t>((uintptr_t)addressToRead);
-		if (size <= sizeof(val))
-			memcpy(handle, &val, size);
+		// باگ قبلی: بافرهای بزرگ‌تر از sizeof(uintptr_t) (مثلاً اسم مدل ۱۲۷ بایتی)
+		// اصلاً کپی نمی‌شدند → اسم‌ها خالی می‌ماندند و ESP با درایور کار نمی‌کرد
+		driver::read_buffer((uintptr_t)addressToRead, handle, (DWORD)size);
 	}
-	else if (hProcess && handle && size > 0)
+	else if (hProcess)
 		ReadProcessMemory(hProcess, (LPCVOID)(uintptr_t)addressToRead, handle, size, 0);
 }
 
@@ -295,34 +301,16 @@ static bool RpmTry(DWORD address, void* out, SIZE_T size, DWORD* gleOut, SIZE_T*
 		return false;
 	}
 
-	if (driver::driver_handle && driver::driver_handle != INVALID_HANDLE_VALUE)
+	if (driver::is_connected())
 	{
-		if (size <= sizeof(uintptr_t))
-		{
-			uintptr_t val = driver::read<uintptr_t>((uintptr_t)address);
-			memcpy(out, &val, size);
-			if (gleOut) *gleOut = 0;
-			if (bytesOut) *bytesOut = size;
-			return true;
-		}
-		else
-		{
-			// برای اندازه‌های بزرگ‌تر از یک پوینتر، تکه‌تکه بخوان
-			uint8_t* dst = (uint8_t*)out;
-			SIZE_T remaining = size;
-			DWORD offset = 0;
-			while (remaining > 0)
-			{
-				SIZE_T chunk = remaining > sizeof(uintptr_t) ? sizeof(uintptr_t) : remaining;
-				uintptr_t val = driver::read<uintptr_t>((uintptr_t)address + offset);
-				memcpy(dst + offset, &val, chunk);
-				offset += (DWORD)chunk;
-				remaining -= chunk;
-			}
-			if (gleOut) *gleOut = 0;
-			if (bytesOut) *bytesOut = size;
-			return true;
-		}
+		// یک‌جا و بدون عبور از مرز صفحه ۴KB (خواندن تکه‌تکه قبلی داده ناقص می‌داد)
+		SetLastError(0);
+		bool ok = driver::read_buffer((uintptr_t)address, out, (DWORD)size);
+		if (gleOut)
+			*gleOut = ok ? 0 : GetLastError();
+		if (bytesOut)
+			*bytesOut = ok ? size : 0;
+		return ok;
 	}
 	else if (hProcess)
 	{
@@ -690,7 +678,7 @@ static void TestLogSnapshot(const char* reason)
 		"SNAPSHOT reason=%s menu=%d espBox=%d boxType=%d distance=%d line=%d linePos=%d grenade=%d c4=%d crosshair=%d "
 		"aimbot=%d aimPos=%d aimKey=%d aimKeyDown=%d aimFov=%.1f aimSmooth=%.2f enemyTeam=%d "
 		"entities=%d playersZula=%d playersGladio=%d localFound=%d matrixValid=%d c4Seen=%d grenadeSeen=%d "
-		"bestEntity=%08X lockedEntity=%08X baseAddr=%p pid=%lu width=%d height=%d fps=%.1f",
+		"bestEntity=%08X lockedEntity=%08X baseAddr=%p pid=%lu width=%d height=%d fps=%.1f driver=%s",
 		reason,
 		menu ? 1 : 0,
 		lithellx.esp.box ? 1 : 0, boxSelected,
@@ -705,7 +693,8 @@ static void TestLogSnapshot(const char* reason)
 		g_dbgLocalFound ? 1 : 0, g_dbgMatrixValid ? 1 : 0,
 		g_dbgC4Seen ? 1 : 0, g_dbgGrenadeSeen ? 1 : 0,
 		(unsigned)bestEntity, (unsigned)pEntityX, (void*)baseAddr,
-		(unsigned long)pid, Width, Height, fps);
+		(unsigned long)pid, Width, Height, fps,
+		driver::is_connected() ? "livaexternal" : "none");
 	TestLogWrite(buf);
 }
 
@@ -755,8 +744,9 @@ static void StartTestLog()
 	const char* archStr = "x86";
 #endif
 	snprintf(header, sizeof(header),
-		"=== TEST LOG START pid=%lu baseAddr=%p hProcess=%p arch=%s width=%d height=%d ===",
-		(unsigned long)pid, (void*)baseAddr, (void*)hProcess, archStr, Width, Height);
+		"=== TEST LOG START pid=%lu baseAddr=%p hProcess=%p arch=%s driver=%s width=%d height=%d ===",
+		(unsigned long)pid, (void*)baseAddr, (void*)hProcess, archStr,
+		driver::is_connected() ? "livaexternal(OK)" : "none(RPM-fallback)", Width, Height);
 	TestLogWrite(header);
 	if (baseAddr == 0)
 		LogModuleListForDebug(); // لیست ماژول‌ها همینجا توی فایل تست بیاید، نه فقط لاگ استارتاپ
@@ -1175,6 +1165,12 @@ namespace Render
 					ImGui::TextColored(mutedCol, XorString("Window / FPS:"));
 					ImGui::SameLine(150.0f);
 					ImGui::Text("%dx%d  @  %.0f", Width, Height, (double)ImGui::GetIO().Framerate);
+					ImGui::TextColored(mutedCol, XorString("Memory driver:"));
+					ImGui::SameLine(150.0f);
+					if (driver::is_connected())
+						ImGui::TextColored(okCol, XorString("livaexternal OK"));
+					else
+						ImGui::TextColored(badCol, XorString("not loaded (RPM fallback)"));
 					ImGui::EndTabItem();
 				}
 
@@ -1735,7 +1731,16 @@ static void LogModuleListForDebug()
 {
 	char buf[512];
 
-	LogHandleDiagnostics();
+	if (driver::is_connected())
+	{
+		// درایور وصل است: همه‌ی خواندن‌ها از مسیر کرنل می‌روند؛ دیاگنوستیک هندل/RPM
+		// (منبع خطاهای gle=5 / grantedAccess VM_READ=0 در تست‌لاگ) بی‌معناست و نباید اسپم شود
+		snprintf(buf, sizeof(buf), "BASEADDR DEBUG: driver=livaexternal connected - RPM/grantedAccess diagnostics skipped (reads via kernel)");
+		LogLine(buf);
+		TestLogWrite(buf);
+	}
+	else
+		LogHandleDiagnostics();
 
 	// اول لیست PEB (فقط خواندن حافظه)؛ اگر acknex.dll آنجا بود baseAddr را هم همانجا ست کن
 	{
