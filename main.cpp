@@ -71,18 +71,22 @@ void processCheat(uint32_t pEntity, Vector RootPos, float distance, bool isTeamV
 				0;                                            // Top
 		
 			DrawLine(ScreenCenterX, startY, target.x, target.y, &Col.white, 1);
+			g_dbgLinesDrawn++;
 		}
 
 		if (lithellx.esp.box) {
 			if (boxSelected == 0) Box3D(RootPos, &Col.red, 1.7);
 			else if (boxSelected == 1) DrawESPBox(vHead, vFeet, &Col.red, 1.7);
+			g_dbgBoxesDrawn++;
 		}
 
 		char xdist[64];
 		snprintf(xdist, sizeof(xdist), "%.fm", distance);
 
-		if (lithellx.esp.distance)
+		if (lithellx.esp.distance) {
 			DrawStrokeText(vFeet.x - (int)(strlen(xdist) * 7 / 2), vFeet.y, &Col.yellow, xdist);
+			g_dbgTextsDrawn++;
+		}
 
 		if (lithellx.aim.aimbot)
 			SetEnemy(pEntity, RootPos);
@@ -114,7 +118,6 @@ static void SetupDriverForPid(DWORD targetPid)
 		char dbg[256];
 		snprintf(dbg, sizeof(dbg), "[driver] livaexternal CONNECTED pid=%lu - memory reads via kernel driver", (unsigned long)targetPid);
 		LogLine(dbg);
-		TestLogWrite(dbg);
 		s_failLogged = false;
 	}
 	else if (!s_failLogged)
@@ -125,7 +128,6 @@ static void SetupDriverForPid(DWORD targetPid)
 		snprintf(dbg, sizeof(dbg), "[driver] livaexternal NOT loaded gle=%lu - fallback ReadProcessMemory (load livaexternal.sys to bypass anti-cheat)",
 			(unsigned long)gle);
 		LogLine(dbg);
-		TestLogWrite(dbg);
 	}
 }
 
@@ -133,7 +135,19 @@ void LoopESP()
 {
 	// حتی اگر OpenProcess شکست خورده باشد، با درایور وصل می‌شود ادامه داد
 	if (!hProcess && !driver::is_connected())
+	{
+		// دلیل اینکه ESP کار نمی‌کند را در تست‌لاگ ثبت کن (حداکثر هر ۵ ثانیه یک‌بار)
+		static ULONGLONG s_lastSkipLog = 0;
+		ULONGLONG nowSkip = GetTickCount64();
+		if (g_testLogging && (s_lastSkipLog == 0 || nowSkip - s_lastSkipLog >= 5000))
+		{
+			s_lastSkipLog = nowSkip;
+			char b[192];
+			snprintf(b, sizeof(b), "ESP SKIP: no hProcess and no driver (pid=%lu) - overlay cannot read memory", (unsigned long)pid);
+			TestLogWrite(b);
+		}
 		return;
+	}
 
 	if (pid)
 		SetupDriverForPid(pid); // تلاش زیر ۳ ثانیه no-op است؛ برای اتصال دیرهنگام درایور
@@ -177,7 +191,6 @@ void LoopESP()
 			char dbg[256];
 			snprintf(dbg, sizeof(dbg), "baseAddr resolved -> %p (driver=%s)", (void*)baseAddr, driver::is_connected() ? "connected" : "none");
 			LogLine(dbg);
-			TestLogWrite(dbg);
 		}
 	}
 
@@ -250,7 +263,6 @@ void LoopESP()
 					snprintf(dbg, sizeof(dbg), "entity=%08X model=%08X name=%s", (unsigned)pEntity, (unsigned)model, entity_handle);
 					printf("%s\n", dbg);
 					LogLine(dbg);
-					TestLogWrite(dbg);
 				}
 			}
 
@@ -264,6 +276,15 @@ void LoopESP()
 			{
 				if (ZulaTeam) g_dbgPlayersZula++;
 				else if (GladioTeam) g_dbgPlayersGladio++;
+				// اولین بازیکن دیده‌شده + اسم مدلش برای تست‌لاگ (در هر اسنپ‌شات می‌آید)
+				if (g_dbgFirstPlayer == 0)
+				{
+					g_dbgFirstPlayer = pEntity;
+					strncpy_s(g_dbgFirstName, entity_handle, _TRUNCATE);
+					char b[192];
+					snprintf(b, sizeof(b), "event firstPlayer seen entity=%08X name=%s", (unsigned)pEntity, g_dbgFirstName);
+					LogLine(b);
+				}
 				Vector RootPos = readmem<Vector>(pEntity + 0x3DC);
 				float distance = 0.f;
 				if (LocalPlayer != 0)
@@ -292,6 +313,8 @@ void LoopESP()
 						{
 							DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("C4 PLANTED"));
 							DrawLine(ScreenCenterX, ScreenCenterY + ScreenCenterY, Screen.x, Screen.y + 10, &Col.red, 2);
+							g_dbgTextsDrawn++;
+							g_dbgLinesDrawn++;
 						}
 					}
 				}
@@ -314,6 +337,7 @@ void LoopESP()
 					if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), Screen, TempMatrix))
 					{
 						DrawStrokeText(Screen.x, Screen.y, &Col.red, XorString("DANGER"));
+						g_dbgTextsDrawn++;
 					}
 				}
 			}
@@ -374,6 +398,8 @@ void GameProcessHandler()
 				CloseHandle(hProcess);
 				hProcess = NULL;
 				baseAddr = 0;
+				// عوض شدن پروسه‌ی بازی (ری‌استارت/لاگین دوباره) — همه‌چیز از نو پیدا می‌شود
+				TestLogWrite("event game process changed -> hProcess closed, baseAddr reset to 0");
 			}
 
 			// اتصال درایور برای pid جاری (لاگ فقط موقع تغییر وضعیت)
@@ -398,7 +424,6 @@ void GameProcessHandler()
 					snprintf(dbg, sizeof(dbg), "OpenProcess failed pid=%lu gle=%lu driver=%s",
 						(unsigned long)pid, (unsigned long)gle, driver::is_connected() ? "connected" : "none");
 					LogLine(dbg);
-					TestLogWrite(dbg);
 
 					if (!driver::is_connected())
 					{
