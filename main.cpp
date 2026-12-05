@@ -309,10 +309,20 @@ void GameProcessHandler()
 
 			if (!hProcess)
 			{
-				// PROCESS_QUERY_INFORMATION برای Module32First/Next لازم است؛ بدون آن baseAddr همیشه ۰ می‌ماند
-				hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+				// قبل از بازکردن پروسه، SeDebugPrivilege را فعال کن تا دسترسی به پروسه‌های High Integrity (مثل بازی) ممکن شود
+				EnableDebugPrivilege();
+				// ابتدا با دسترسی کامل سعی می‌شود؛ اگر رد شد، به حداقل دسترسی لازم برمی‌گردد
+				hProcess = OpenGameProcess(pid);
 				if (hProcess)
 					s_openedForPid = pid;
+				else
+				{
+					DWORD gle = GetLastError();
+					char dbg[256];
+					snprintf(dbg, sizeof(dbg), "OpenProcess failed pid=%lu gle=%lu", (unsigned long)pid, (unsigned long)gle);
+					LogLine(dbg);
+					TestLogWrite(dbg);
+				}
 			}
 
 			if (!hProcess)
