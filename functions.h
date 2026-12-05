@@ -876,6 +876,94 @@ static void StartTestLog()
 			TestLogWrite(line);
 		}
 
+		// ---- وضعیت DSE/CI و پیش‌نیازهای KDMapper (لاگ خودتشکی: علت شکست مپ درایو حدس زده نشود) ----
+		{
+			// 1) وضعیت Code Integrity همین لحظه (SystemCodeIntegrityInformation=103)
+			typedef struct _ZP_CODEINTEGRITY_INFORMATION {
+				ULONG Length;
+				ULONG CodeIntegrityOptions;
+			} ZP_CODEINTEGRITY_INFORMATION;
+			extern "C" LONG NTAPI NtQuerySystemInformation(ULONG, PVOID, ULONG, PULONG);
+			ZP_CODEINTEGRITY_INFORMATION cii = { 0 };
+			cii.Length = (ULONG)sizeof(cii);
+			ULONG ciret = 0;
+			LONG cist = NtQuerySystemInformation(103, &cii, sizeof(cii), &ciret);
+			if (cist >= 0)
+				snprintf(line, sizeof(line), "ENV ciOptions=0x%08lX CI-enabled=%d testsign=%d (KDMapper bypasses CI by mapping, never patches it)",
+					(unsigned long)cii.CodeIntegrityOptions,
+					(cii.CodeIntegrityOptions & 0x1) ? 1 : 0,
+					(cii.CodeIntegrityOptions & 0x2) ? 1 : 0);
+			else
+				snprintf(line, sizeof(line), "ENV ciOptions=? status=0x%lX", (unsigned long)cist);
+			TestLogWrite(line);
+
+			// 2) بلاک‌لیست درایوهای آسیب‌پذیر: فعال باشد iqvw64e با 0xC0000603 رد می‌شود
+			{
+				HKEY hk = NULL;
+				DWORD bl = 0xFFFFFFFF, blsz = sizeof(bl);
+				LONG br = RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\CI\\Config", 0, KEY_READ, &hk);
+				LONG qr = (br == ERROR_SUCCESS) ? RegQueryValueExA(hk, "VulnerableDriverBlocklistEnable", NULL, NULL, (LPBYTE)&bl, &blsz) : br;
+				if (hk) RegCloseKey(hk);
+				if (qr == ERROR_SUCCESS)
+					snprintf(line, sizeof(line), "ENV blocklist=%lu (VulnerableDriverBlocklistEnable 0=KDMapper-OK 1=fail-0xC0000603)", (unsigned long)bl);
+				else
+					snprintf(line, sizeof(line), "ENV blocklist=missing(default-ON Win11) regStatus=%ld", (long)qr);
+				TestLogWrite(line);
+			}
+
+			// 3) Memory Integrity (HVCI): روشن باشد مپ دستی در هسته اجرا نمی‌شود
+			{
+				HKEY hk = NULL;
+				DWORD hv = 0xFFFFFFFF, hvsz = sizeof(hv);
+				LONG hr = RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", 0, KEY_READ, &hk);
+				LONG qr = (hr == ERROR_SUCCESS) ? RegQueryValueExA(hk, "Enabled", NULL, NULL, (LPBYTE)&hv, &hvsz) : hr;
+				if (hk) RegCloseKey(hk);
+				if (qr == ERROR_SUCCESS)
+					snprintf(line, sizeof(line), "ENV hvci=%lu (MemoryIntegrity 1=blocks-KDMapper, turn Off in Core isolation)", (unsigned long)hv);
+				else
+					snprintf(line, sizeof(line), "ENV hvci=missing(=OFF) regStatus=%ld", (long)qr);
+				TestLogWrite(line);
+			}
+
+			// 4) BattlEye: فعال باشد لود iqvw64e معمولاً 0xC0000022/0xC000009A می‌دهد → قبل از بازی مپ کن
+			{
+				const char* beDrv = "?";
+				const char* beSvc = "?";
+				SC_HANDLE scm = OpenSCManagerA(NULL, NULL, SC_MANAGER_CONNECT);
+				if (scm)
+				{
+					struct { const char* name; const char** out; } q[2] = {
+						{ "BEDaisy", &beDrv },
+						{ "BEService", &beSvc },
+					};
+					for (int i = 0; i < 2; i++)
+					{
+						SC_HANDLE s = OpenServiceA(scm, q[i].name, SERVICE_QUERY_STATUS);
+						if (!s)
+							*q[i].out = (GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST) ? "absent" : "err";
+						else
+						{
+							SERVICE_STATUS_PROCESS ssp = { 0 };
+							DWORD need = 0;
+							if (QueryServiceStatusEx(s, SC_STATUS_PROCESS_INFO, (LPBYTE)&ssp, sizeof(ssp), &need))
+								*q[i].out = (ssp.dwCurrentState == SERVICE_RUNNING) ? "RUNNING" : "stopped";
+							else
+								*q[i].out = "qerr";
+							CloseServiceHandle(s);
+						}
+					}
+					CloseServiceHandle(scm);
+				}
+				else
+				{
+					beDrv = "scm-err";
+					beSvc = "scm-err";
+				}
+				snprintf(line, sizeof(line), "ENV bedaisy=%s beservice=%s (RUNNING=BE-active: map driver BEFORE launching game)", beDrv, beSvc);
+				TestLogWrite(line);
+			}
+		}
+
 		// ماسک دسترسی واقعی هندل بازی — فقط NtQueryObject؛ عمداً تست RPM زده نمی‌شود
 		// (تا اگر درایور وصل است خطای کاذب «RPM FAILED» وارد لاگ نشود)
 		{
