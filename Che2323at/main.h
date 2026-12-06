@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "imgui\imgui.h"
 #include "imgui\imgui_internal.h"
 #include "imgui\imgui_impl_dx9.h"
@@ -17,11 +17,8 @@
 #include <functional>
 #include <string>
 #include <ShlObj.h>
-#if defined _M_X64
-#pragma comment(lib, "detours.X64/detours.lib")
-#elif defined _M_IX86
-#pragma comment(lib, "detours.X86/detours.lib")
-#endif
+// Detours از حالا به‌صورت سورس (detours-src\) با پروژه بیلد می‌شود؛
+// دیگر نیازی به detours.lib نیست.
 #pragma warning (disable: 4244) 
 #include "include.h"
 #include "xor.h"
