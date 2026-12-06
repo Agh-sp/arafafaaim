@@ -683,6 +683,33 @@ static bool ResolveViaHosts(uint32_t pid, const char* fn, uint16_t ordinal, bool
     return false;
 }
 
+// tier3 — روش دقیق خودِ charliewolfe (420★): resolve در همین injector با
+// LoadLibraryA محلی (با DONT_RESOLVE تا DllMain اجرا نشه)، بعد آدرس نهایی =
+// ماژولِ هم‌اسمِ در بازی + offset (فایل یکیه → offset ها یکسانن).
+// GetProcAddress خودش forwarder و api-set رو هم شفاف حل می‌کنه.
+static bool ResolveLocalThenRemote(uint32_t pid, const char* modA, const char* fn,
+                                   uint16_t ord, bool byOrd, uintptr_t* out)
+{
+    HMODULE local = LoadLibraryExA(modA, NULL, DONT_RESOLVE_DLL_REFERENCES);
+    if (!local) return false;
+    FARPROC p = byOrd ? GetProcAddress(local, MAKEINTRESOURCEA(ord))
+                      : (fn ? GetProcAddress(local, fn) : nullptr);
+    if (!p) { FreeLibrary(local); return false; }
+    uintptr_t offset = (uintptr_t)p - (uintptr_t)local;
+    char pathA[MAX_PATH] = { 0 };
+    GetModuleFileNameA(local, pathA, MAX_PATH);
+    FreeLibrary(local);
+    const char* slash = strrchr(pathA, '\\');
+    const char* baseA = slash ? slash + 1 : pathA;
+    if (!baseA[0]) return false;
+    wchar_t wbase[MAX_PATH] = { 0 };
+    MultiByteToWideChar(CP_ACP, 0, baseA, -1, wbase, MAX_PATH);
+    uintptr_t remoteMod = driver::module_base(pid, wbase);
+    if (!remoteMod) return false;
+    *out = remoteMod + offset;
+    return true;
+}
+
 // پارس export از حافظه خودِ بازی (اسم یا ordinal، شامل forwarder مثل KERNEL32.Sleep)
 static bool ResolveRemoteExport(uint32_t pid, uintptr_t mod, const char* fn,
                                 uint16_t ordinal, bool byOrd, uintptr_t* out, int depth)
@@ -877,7 +904,7 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
 
     // ---- رفع ایمپورت: ماژول‌ها و export ها از حافظه خودِ بازی ----
     const auto& id = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    int modCount = 0, fnCount = 0;
+    int modCount = 0, fnCount = 0, tier1 = 0, tier2 = 0, tier3 = 0;
     if (id.VirtualAddress) {
         DWORD ioff = 0;
         for (;;) {
@@ -917,30 +944,41 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
                 if (!thunk) break;
 
                 uintptr_t fnAddr = 0;
+                const char* fname = nullptr;
+                uint16_t ord = 0;
+                bool byOrd = false;
                 if (thunk & IMAGE_ORDINAL_FLAG32) {
-                    uint16_t ord = (uint16_t)(thunk & 0xFFFF);
-                    bool ok = modBase
-                        ? ResolveRemoteExport(pid, modBase, nullptr, ord, true, &fnAddr, 0)
-                        : ResolveViaHosts(pid, nullptr, ord, true, &fnAddr, 0);
-                    if (!ok) {
-                        JLogf("[map] cannot resolve %s#%u", modNameA, ord);
-                        return false;
-                    }
+                    byOrd = true;
+                    ord = (uint16_t)(thunk & 0xFFFF);
                 } else {
                     DWORD nameRva = thunk & 0x7FFFFFFFu;
                     if ((size_t)nameRva + 3 >= sz) break;
-                    char fname[128] = { 0 };
+                    static char fnameBuf[128];
+                    memset(fnameBuf, 0, sizeof(fnameBuf));
                     for (int k = 0; k < 127 && (size_t)nameRva + 2 + k < sz; k++) {
-                        fname[k] = (char)img[nameRva + 2 + k];
+                        fnameBuf[k] = (char)img[nameRva + 2 + k];
                         if (!img[nameRva + 2 + k]) break;
                     }
-                    bool ok = modBase
-                        ? ResolveRemoteExport(pid, modBase, fname, 0, false, &fnAddr, 0)
-                        : ResolveViaHosts(pid, fname, 0, false, &fnAddr, 0);
-                    if (!ok) {
-                        JLogf("[map] cannot resolve %s!%s", modNameA, fname);
-                        return false;
-                    }
+                    fname = fnameBuf;
+                }
+
+                // سه لایه: remote export parse → host های api-set → روش charliewolfe (محلی)
+                bool ok = false;
+                if (modBase)
+                    ok = ResolveRemoteExport(pid, modBase, fname, ord, byOrd, &fnAddr, 0);
+                if (ok) tier1++;
+                if (!ok) {
+                    ok = ResolveViaHosts(pid, fname, ord, byOrd, &fnAddr, 0);
+                    if (ok) tier2++;
+                }
+                if (!ok) {
+                    ok = ResolveLocalThenRemote(pid, modNameA, fname, ord, byOrd, &fnAddr);
+                    if (ok) tier3++;
+                }
+                if (!ok) {
+                    if (byOrd) JLogf("[map] cannot resolve %s#%u (all3 tiers)", modNameA, ord);
+                    else      JLogf("[map] cannot resolve %s!%s (all3 tiers)", modNameA, fname);
+                    return false;
                 }
                 DWORD iatRva = iat + t * 4;
                 if ((size_t)iatRva + 4 > sz) break;
@@ -950,7 +988,8 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
             ioff += sizeof(IMAGE_IMPORT_DESCRIPTOR);
         }
     }
-    JLogf("[map] imports resolved: %d modules / %d functions", modCount, fnCount);
+    JLogf("[map] imports resolved: %d modules / %d functions (remote=%d api-set=%d local-charliewolfe=%d)",
+        modCount, fnCount, tier1, tier2, tier3);
 
     // ---- نوشتن کل تصویر (write_buffer خودش صفحه‌به‌صفحه می‌کنه) ----
     if (!driver::write_buffer(remote, img.data(), sz)) {
