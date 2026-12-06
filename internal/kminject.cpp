@@ -80,6 +80,7 @@ static void MergeGameLogs()
         MergeIntoLog(b.c_str());
     }
     MergeIntoLog("C:\\Users\\Public\\che2323at.log");
+    MergeIntoLog("F:\\Zula\\Game\\che2323at.log"); // پوشهٔ خود بازی (مقصد اول DLL)
 }
 
 static void JLog(const char* msg)
@@ -525,6 +526,31 @@ static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     return driver::module_base(pid, L"d3dref9.dll") != 0;
 }
 
+// نمایش مسیر کامل ماژول(ها) با اسم داده‌شده داخل پروسهٔ هدف —
+// برای فهمیدن اینکه d3dref9 پیداشده مال ماست یا پوشهٔ بازی/System32
+// (Toolhelp بدون OpenProcess — BE دسترسی handle رو بلوک می‌کنه)
+static void LogModulePaths(uint32_t pid, const wchar_t* modName)
+{
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+    if (snap == INVALID_HANDLE_VALUE) {
+        JLogf("[mod] snapshot failed GLE=%lu (only name-check available)", GetLastError());
+        return;
+    }
+    MODULEENTRY32W me;
+    me.dwSize = sizeof(me);
+    bool any = false;
+    if (Module32FirstW(snap, &me)) {
+        do {
+            if (_wcsicmp(me.szModule, modName) == 0) {
+                any = true;
+                JLogf("[mod] %ls @ 0x%p   path=%ls", me.szModule, me.modBaseAddr, me.szExePath);
+            }
+        } while (Module32NextW(snap, &me));
+    }
+    if (!any) JLogf("[mod] %ls: not found in snapshot", modName);
+    CloseHandle(snap);
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     InitLogPath();
@@ -580,8 +606,10 @@ int wmain(int argc, wchar_t** argv)
     // جلوگیری از تزریق تکراری به همون پروسه: LoadLibrary دومی هیچ کاری
     // نمی‌کنه (DllMain دوباره اجرا نمی‌شه) → فقط باعث سردرگمی میشه
     if (driver::module_base(pid, L"d3dref9.dll")) {
-        JLog("[FAIL] d3dref9.dll ALREADY loaded in this game process.");
-        JLog("[FAIL] DllMain only runs once per process - close zula.exe, start it fresh, then run kminject.");
+        JLog("[FAIL] d3dref9.dll ALREADY loaded in this game process:");
+        LogModulePaths(pid, L"d3dref9.dll");
+        JLog("[FAIL] If path=F:\\Zula\\Game\\... -> old sideload copy: DELETE that file.");
+        JLog("[FAIL] If path=...\\internal\\... -> truly injected: close zula.exe, start fresh.");
         return 1;
     }
 
@@ -669,6 +697,7 @@ int wmain(int argc, wchar_t** argv)
         return 1;
     }
     JLogf("[6/7] VERIFY OK: d3dref9.dll @ 0x%llX", (unsigned long long)verify);
+    LogModulePaths(pid, L"d3dref9.dll"); // مسیر کامل: مال ماست یا جای دیگه؟
     // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
     JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s acknex=%s",
         driver::module_base(pid, L"d3d9.dll") ? "Y" : "N",
