@@ -20,6 +20,7 @@
 #include <wchar.h>
 #include <string.h> // _stricmp/strncpy در هاک IAT
 #include <string>   // MergeGameLogs (std::string)
+#include <vector>   // ManualMapImage (بافر تصویر PE)
 #include "driver.h"
 
 #define LOG_FILE "C:\\Users\\Public\\che2323at.log"
@@ -634,6 +635,345 @@ static void LogModulePaths(uint32_t pid, const wchar_t* modName)
     CloseHandle(snap);
 }
 
+// =====================================================================
+// manual map (روش charliewolfe / Stealthy-Kernelmode-Injector420★)
+// LoadLibrary اینجا اصلاً استفاده نمی‌شه → نه برخورد اسمی SysWOW64،
+// نه چک لودر BE. اجرا: همون هوک WH + صدا زن مستقیم entry.
+// =====================================================================
+static bool ReadRemoteStr(uintptr_t addr, char* buf, int cap)
+{
+    int done = 0;
+    while (done < cap) {
+        char tmp[64];
+        DWORD want = (DWORD)((cap - done > 64) ? 64 : (cap - done));
+        if (!driver::read_buffer(addr + done, tmp, want))
+            return false;
+        for (DWORD i = 0; i < want; i++) {
+            buf[done + i] = tmp[i];
+            if (!tmp[i]) return true;
+        }
+        done += (int)want;
+    }
+    buf[cap - 1] = 0;
+    return true;
+}
+
+// پارس export از حافظه خودِ بازی (اسم یا ordinal، شامل forwarder مثل KERNEL32.Sleep)
+static bool ResolveRemoteExport(uint32_t pid, uintptr_t mod, const char* fn,
+                                uint16_t ordinal, bool byOrd, uintptr_t* out, int depth)
+{
+    if (depth > 4 || !mod) return false;
+    IMAGE_DOS_HEADER dos;
+    if (!driver::read_buffer(mod, &dos, sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE)
+        return false;
+    IMAGE_NT_HEADERS32 nt;
+    if (!driver::read_buffer(mod + dos.e_lfanew, &nt, sizeof(nt)) || nt.Signature != IMAGE_NT_SIGNATURE)
+        return false;
+    const auto& expd = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (!expd.VirtualAddress || !expd.Size) return false;
+    IMAGE_EXPORT_DIRECTORY exp;
+    if (!driver::read_buffer(mod + expd.VirtualAddress, &exp, sizeof(exp)))
+        return false;
+
+    DWORD funcIdx = 0;
+    if (byOrd) {
+        if (ordinal < exp.Base) return false;
+        funcIdx = (DWORD)(ordinal - exp.Base);
+        if (funcIdx >= exp.NumberOfFunctions) return false;
+    } else {
+        if (!exp.NumberOfNames || !fn) return false;
+        std::vector<DWORD> names(exp.NumberOfNames);
+        if (!driver::read_buffer(mod + exp.AddressOfNames, names.data(),
+                                 exp.NumberOfNames * sizeof(DWORD)))
+            return false;
+        int found = -1;
+        for (DWORD i = 0; i < exp.NumberOfNames; i++) {
+            char nb[128];
+            if (!ReadRemoteStr(mod + names[i], nb, sizeof(nb))) return false;
+            if (strcmp(nb, fn) == 0) { found = (int)i; break; }
+        }
+        if (found < 0) return false;
+        WORD ordIdx = 0;
+        if (!driver::read_buffer(mod + exp.AddressOfNameOrdinals + (uintptr_t)found * 2,
+                                 &ordIdx, sizeof(ordIdx)))
+            return false;
+        funcIdx = ordIdx;
+        if (funcIdx >= exp.NumberOfFunctions) return false;
+    }
+
+    DWORD rva = 0;
+    if (!driver::read_buffer(mod + exp.AddressOfFunctions + (uintptr_t)funcIdx * 4,
+                             &rva, sizeof(rva)) || !rva)
+        return false;
+
+    // forwarder: رشته "MODULE.func" داخل export dir
+    if (rva >= expd.VirtualAddress && rva < expd.VirtualAddress + expd.Size) {
+        char fwd[128];
+        if (!ReadRemoteStr(mod + rva, fwd, sizeof(fwd))) return false;
+        char* dot = strrchr(fwd, '.');
+        if (!dot) return false;
+        *dot = 0;
+        const char* sub = dot + 1;
+        wchar_t wmod[MAX_PATH] = { 0 };
+        MultiByteToWideChar(CP_ACP, 0, fwd, -1, wmod, MAX_PATH);
+        size_t wl = wcslen(wmod);
+        if (wl < 4 || _wcsicmp(wmod + wl - 4, L".dll") != 0)
+            wcscat_s(wmod, L".dll");
+        uintptr_t om = driver::module_base(pid, wmod);
+        if (!om) { JLogf("[map] forwarder module not in target: %s.dll", fwd); return false; }
+        bool subByOrd = (sub[0] == '#');
+        uint16_t subOrd = 0;
+        if (subByOrd) {
+            for (const char* p = sub + 1; *p >= '0' && *p <= '9'; p++)
+                subOrd = (uint16_t)(subOrd * 10 + (uint16_t)(*p - '0'));
+        }
+        return ResolveRemoteExport(pid, om, subByOrd ? nullptr : sub, subOrd,
+                                   subByOrd, out, depth + 1);
+    }
+    *out = mod + rva;
+    return true;
+}
+
+static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
+                           uintptr_t* outBase, uintptr_t* outEntry)
+{
+    if (file.size() < sizeof(IMAGE_DOS_HEADER)) return false;
+    const auto* dos = (const IMAGE_DOS_HEADER*)file.data();
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) { JLog("[map] bad DOS signature"); return false; }
+    if ((size_t)dos->e_lfanew + sizeof(IMAGE_NT_HEADERS32) > file.size()) {
+        JLog("[map] truncated PE"); return false;
+    }
+    const auto* nt = (const IMAGE_NT_HEADERS32*)(file.data() + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) { JLog("[map] bad NT signature"); return false; }
+    if (nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC) {
+        JLog("[map] not a32-bit PE"); return false;
+    }
+
+    DWORD sz = nt->OptionalHeader.SizeOfImage;
+    DWORD hdrSz = nt->OptionalHeader.SizeOfHeaders;
+    uintptr_t preferred = nt->OptionalHeader.ImageBase;
+    DWORD entryRva = nt->OptionalHeader.AddressOfEntryPoint;
+    const auto& tlsd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
+    JLogf("[map] SizeOfImage=%lu entryRVA=0x%lX preferred=0x%llX TLS=%s",
+        sz, entryRva, (unsigned long long)preferred,
+        tlsd.VirtualAddress ? "PRESENT" : "none");
+
+    uintptr_t remote = 0;
+    if (!driver::alloc_memory(pid, sz, &remote) || !remote) {
+        JLogf("[map] alloc failed GLE=%lu", GetLastError());
+        return false;
+    }
+    if (remote > 0x7FFFFFFFull) {
+        JLog("[map] alloc above2GB - x86 target expects low address");
+        return false;
+    }
+    JLogf("[map] remote image @0x%llX", (unsigned long long)remote);
+
+    std::vector<uint8_t> img(sz, 0);
+    size_t hdrCopy = (hdrSz < file.size()) ? hdrSz : file.size();
+    if (hdrCopy > sz) hdrCopy = sz;
+    memcpy(img.data(), file.data(), hdrCopy);
+
+    const auto* sec = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        if (!sec->SizeOfRawData) continue;
+        if ((size_t)sec->PointerToRawData + sec->SizeOfRawData > file.size() ||
+            (size_t)sec->VirtualAddress + sec->SizeOfRawData > sz) {
+            JLogf("[map] section %.8s out of bounds", (const char*)sec->Name);
+            return false;
+        }
+        memcpy(img.data() + sec->VirtualAddress,
+               file.data() + sec->PointerToRawData, sec->SizeOfRawData);
+    }
+
+    // ---- ریلوکیشن (alloc آدرس دلخواه می‌ده → باید delta اعمال بشه) ----
+    int64_t delta = (int64_t)remote - (int64_t)preferred;
+    if (delta) {
+        const auto& rd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
+        if (!rd.VirtualAddress || !rd.Size) {
+            JLog("[map] delta!=0 but no relocation directory");
+            return false;
+        }
+        DWORD off = 0;
+        int fixCount = 0;
+        while ((size_t)rd.VirtualAddress + off + 8 <= sz && off + 8 <= rd.Size) {
+            DWORD pageRva = *(const DWORD*)(img.data() + rd.VirtualAddress + off);
+            DWORD blockSize = *(const DWORD*)(img.data() + rd.VirtualAddress + off + 4);
+            if (blockSize < 8) break;
+            DWORD cnt = (blockSize - 8) / 2;
+            for (DWORD k = 0; k < cnt; k++) {
+                WORD e = *(const WORD*)(img.data() + rd.VirtualAddress + off + 8 + k * 2);
+                WORD type = e >> 12, ofs = e & 0xFFF;
+                if (type == IMAGE_REL_BASED_ABSOLUTE) continue;
+                if (type == IMAGE_REL_BASED_HIGHLOW) { // x86
+                    if ((size_t)pageRva + ofs + 4 > sz) continue;
+                    DWORD* p = (DWORD*)(img.data() + pageRva + ofs);
+                    *p = (DWORD)((int64_t)*p + delta);
+                    fixCount++;
+                } else {
+                    JLogf("[map] unsupported reloc type %u", type);
+                    return false;
+                }
+            }
+            off += blockSize;
+        }
+        JLogf("[map] relocs applied: %d fixes, delta=%lld", fixCount, (long long)delta);
+    }
+
+    // ---- رفع ایمپورت: ماژول‌ها و export ها از حافظه خودِ بازی ----
+    const auto& id = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    int modCount = 0, fnCount = 0;
+    if (id.VirtualAddress) {
+        DWORD ioff = 0;
+        for (;;) {
+            if ((size_t)id.VirtualAddress + ioff + sizeof(IMAGE_IMPORT_DESCRIPTOR) > sz)
+                break;
+            IMAGE_IMPORT_DESCRIPTOR desc;
+            memcpy(&desc, img.data() + id.VirtualAddress + ioff, sizeof(desc));
+            if (!desc.Name || (size_t)desc.Name >= sz) break;
+
+            char modNameA[128] = { 0 };
+            for (int k = 0; k < 127 && (size_t)desc.Name + k < sz; k++) {
+                modNameA[k] = (char)img[desc.Name + k];
+                if (!img[desc.Name + k]) break;
+            }
+            wchar_t modNameW[MAX_PATH] = { 0 };
+            MultiByteToWideChar(CP_ACP, 0, modNameA, -1, modNameW, MAX_PATH);
+            uintptr_t modBase = driver::module_base(pid, modNameW);
+            if (!modBase) {
+                JLogf("[map] import module NOT loaded in target: %s", modNameA);
+                return false;
+            }
+            modCount++;
+
+            DWORD ilt = desc.OriginalFirstThunk ? desc.OriginalFirstThunk : desc.FirstThunk;
+            DWORD iat = desc.FirstThunk;
+            for (DWORD t = 0; ; t++) {
+                DWORD thunkRva = ilt + t * 4;
+                if ((size_t)thunkRva + 4 > sz) break;
+                DWORD thunk = *(const DWORD*)(img.data() + thunkRva);
+                if (!thunk) break;
+
+                uintptr_t fnAddr = 0;
+                if (thunk & IMAGE_ORDINAL_FLAG32) {
+                    uint16_t ord = (uint16_t)(thunk & 0xFFFF);
+                    if (!ResolveRemoteExport(pid, modBase, nullptr, ord, true, &fnAddr, 0)) {
+                        JLogf("[map] cannot resolve %s#%u", modNameA, ord);
+                        return false;
+                    }
+                } else {
+                    DWORD nameRva = thunk & 0x7FFFFFFFu;
+                    if ((size_t)nameRva + 3 >= sz) break;
+                    char fname[128] = { 0 };
+                    for (int k = 0; k < 127 && (size_t)nameRva + 2 + k < sz; k++) {
+                        fname[k] = (char)img[nameRva + 2 + k];
+                        if (!img[nameRva + 2 + k]) break;
+                    }
+                    if (!ResolveRemoteExport(pid, modBase, fname, 0, false, &fnAddr, 0)) {
+                        JLogf("[map] cannot resolve %s!%s", modNameA, fname);
+                        return false;
+                    }
+                }
+                DWORD iatRva = iat + t * 4;
+                if ((size_t)iatRva + 4 > sz) break;
+                *(DWORD*)(img.data() + iatRva) = (DWORD)fnAddr;
+                fnCount++;
+            }
+            ioff += sizeof(IMAGE_IMPORT_DESCRIPTOR);
+        }
+    }
+    JLogf("[map] imports resolved: %d modules / %d functions", modCount, fnCount);
+
+    // ---- نوشتن کل تصویر (write_buffer خودش صفحه‌به‌صفحه می‌کنه) ----
+    if (!driver::write_buffer(remote, img.data(), sz)) {
+        JLogf("[map] write image failed GLE=%lu", GetLastError());
+        return false;
+    }
+    uint16_t magic = 0;
+    if (!driver::read_buffer(remote, &magic, sizeof(magic)) || magic != IMAGE_DOS_SIGNATURE) {
+        JLog("[map] read-back verification failed");
+        return false;
+    }
+    JLogf("[map] wrote %lu bytes - read-back OK", sz);
+
+    *outBase = remote;
+    *outEntry = remote + entryRva;
+    return true;
+}
+
+// اجرا: SetWindowsHookEx روی ترد بازی + شل‌کدی که مستقیم entry را صدا می‌زند
+// (دقیقاً روش Hijack::CallViaSetWindowsHookEx در charliewolfe — با status byte)
+static bool HookCallEntry(uint32_t pid, uintptr_t base, uintptr_t entry, uint32_t* outStatus)
+{
+    if (base > 0xFFFFFFFFull || entry > 0xFFFFFFFFull) {
+        JLog("[map] entry/base above4GB on x86?");
+        return false;
+    }
+    g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
+    EnumWindows(EnumWndForTid, 0);
+    if (!g_hook_tid) { g_hook_visible_only = false; EnumWindows(EnumWndForTid, 0); }
+    if (!g_hook_tid) { JLog("[map] game window/thread not found for hook"); return false; }
+    JLogf("[map] hook thread id=%u", g_hook_tid);
+
+    HMODULE u32 = GetModuleHandleW(L"user32.dll");
+    uintptr_t cnh = u32 ? (uintptr_t)GetProcAddress(u32, "CallNextHookEx") : 0;
+    if (!cnh || cnh > 0xFFFFFFFFull) { JLog("[map] CallNextHookEx resolve failed"); return false; }
+
+    uintptr_t scA = 0;
+    if (!driver::alloc_memory(pid, 128, &scA) || !scA || scA > 0xFFFFFFFFull) {
+        JLogf("[map] shellcode alloc GLE=%lu", GetLastError());
+        return false;
+    }
+    JLogf("[map] entry shellcode @0x%llX", (unsigned long long)scA);
+
+    // st@67:0=never ran /1=entered /2=DllMain returned
+    unsigned char sc[72] = { 0 };
+    uint32_t stAbs = (uint32_t)(scA + 67);
+    sc[0] = 0x83; sc[1] = 0x3D; *(uint32_t*)&sc[2] = stAbs; sc[6] = 0x00;   // cmp [st],0
+    sc[7] = 0x75; sc[8] = 36;                                               // jne →45
+    sc[9] = 0xC7; sc[10] = 0x05; *(uint32_t*)&sc[11] = stAbs;
+    *(uint32_t*)&sc[15] = 1;                                                // mov [st],1
+    sc[19] = 0x6A; sc[20] = 0x00;                                           // push0 (reserved)
+    sc[21] = 0x6A; sc[22] = 0x01;                                           // push1 (ATTACH)
+    sc[23] = 0x68; *(uint32_t*)&sc[24] = (uint32_t)base;                    // push hinstDLL
+    sc[28] = 0xB8; *(uint32_t*)&sc[29] = (uint32_t)entry;                   // mov eax,entry
+    sc[33] = 0xFF; sc[34] = 0xD0;                                           // call eax
+    sc[35] = 0xC7; sc[36] = 0x05; *(uint32_t*)&sc[37] = stAbs;
+    *(uint32_t*)&sc[41] = 2;                                                // mov [st],2
+    sc[45] = 0xFF; sc[46] = 0x74; sc[47] = 0x24; sc[48] = 0x0C;             // push [esp+0xC] ×3
+    sc[49] = 0xFF; sc[50] = 0x74; sc[51] = 0x24; sc[52] = 0x0C;
+    sc[53] = 0xFF; sc[54] = 0x74; sc[55] = 0x24; sc[56] = 0x0C;
+    sc[57] = 0x6A; sc[58] = 0x00;                                           // push0
+    sc[59] = 0xE8; *(int32_t*)&sc[60] =
+        (int32_t)((int64_t)cnh - (int64_t)(scA + 64));                      // call CNH
+    sc[64] = 0xC2; sc[65] = 0x0C; sc[66] = 0x00;                            // ret12
+
+    if (!driver::write_buffer(scA, sc, 71)) {
+        JLogf("[map] sc write GLE=%lu", GetLastError());
+        return false;
+    }
+
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    HHOOK hh = SetWindowsHookExW(WH_GETMESSAGE, (HOOKPROC)(uintptr_t)scA,
+                                 ntdll, g_hook_tid);
+    if (!hh) {
+        JLogf("[map] SetWindowsHookEx GLE=%lu", GetLastError());
+        return false;
+    }
+    JLog("[map] hook installed - pumping + polling status...");
+    uint32_t st = 0;
+    for (int i = 0; i < 200 && st != 2; i++) { // حداکثر ~10 ثانیه
+        PostThreadMessageW(g_hook_tid, WM_NULL, 0, 0);
+        Sleep(50);
+        driver::read_buffer(scA + 67, &st, sizeof(st));
+    }
+    UnhookWindowsHookEx(hh);
+    if (outStatus) *outStatus = st;
+    JLogf("[map] entry-call status=%u (2=DllMain returned) event=%s",
+        st, AttachEventExists() ? "YES" : "no");
+    return (st == 2) || AttachEventExists();
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     InitLogPath();
@@ -715,6 +1055,47 @@ int wmain(int argc, wchar_t** argv)
         JLog("[info] shellcode will FreeLibrary it first, then LoadLibrary ours");
     }
 
+    // ===== مسیر اول (روش charliewolfe420★): manual map + صدا زن مستقیم entry =====
+    // LoadLibrary اینجا اصلاً استفاده نمی‌شه → نه برخورد اسمی SysWOW64، نه چک لودر BE
+    bool injected = false;
+    {
+        std::vector<uint8_t> dllFile;
+        {
+            FILE* f = _wfopen(full, L"rb");
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                long n = ftell(f);
+                fseek(f, 0, SEEK_SET);
+                if (n > 0) {
+                    dllFile.resize((size_t)n);
+                    if (fread(dllFile.data(), 1, (size_t)n, f) != (size_t)n)
+                        dllFile.clear();
+                }
+                fclose(f);
+            }
+        }
+        if (dllFile.empty()) {
+            JLog("[map] cannot read d3dref9.dll file");
+        } else {
+            uintptr_t mmBase = 0, mmEntry = 0;
+            if (ManualMapImage(pid, dllFile, &mmBase, &mmEntry)) {
+                JLogf("[4/7] manual map OK: image=0x%llX entry=0x%llX",
+                    (unsigned long long)mmBase, (unsigned long long)mmEntry);
+                uint32_t mst = 0;
+                if (HookCallEntry(pid, mmBase, mmEntry, &mst)) {
+                    injected = true;
+                    JLogf("[5/7] entry executed: status=%u%s", mst,
+                        AttachEventExists() ? " + DllMain event OK" : "");
+                } else {
+                    JLog("[5/7] entry call failed (see [map] lines)");
+                }
+            } else {
+                JLog("[3/7] manual map failed (see [map] lines) - falling back to LoadLibrary chain");
+            }
+        }
+    }
+
+    if (!injected) {
     // ---- target kernel32 + LoadLibraryW -----------------------------------
     uintptr_t tK32 = driver::module_base(pid, L"kernel32.dll");
     if (!tK32) {
@@ -791,8 +1172,17 @@ int wmain(int argc, wchar_t** argv)
         JLog("[5/7] kernel thread started - LoadLibraryW running...");
     }
 
-    // ---- verify: واقعاً DLL خودِ ما لود شده؟ (stamp یا سیگنال DllMain) -----
+    } // end if(!injected) - زنجیرهٔ قدیمی LoadLibrary
+
+    // ---- verify: واقعاً DLL خودِ ما اجرا شده؟ ----------------------------
     bool ours = false;
+    if (injected) {
+        // manual map → مدول در لیست modules نیست (مخفی)؛ سیگنال DllMain کافیه
+        ours = AttachEventExists();
+        JLogf("[6/7] VERIFY %s: manual-mapped entry %s",
+            ours ? "OK" : "FAIL",
+            ours ? "(DllMain event present)" : "(no event - entry was never called)");
+    } else {
     for (int i = 0; i < 20 && !ours; i++) {
         ours = LoadedOurs(pid, ourStamp) || AttachEventExists();
         if (!ours) Sleep(500);
@@ -815,6 +1205,8 @@ int wmain(int argc, wchar_t** argv)
         }
         return 1;
     }
+    } // end else (fallback LoadLibrary chain)
+    if (!ours) return 1;
     LogModulePaths(pid, L"d3dref9.dll"); // مسیر کامل: مال ماست یا جای دیگه؟
     // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
     JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s acknex=%s",
