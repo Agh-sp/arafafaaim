@@ -76,6 +76,19 @@ extern uint32_t process_id;
 // آیا هندل درایور باز و وصل است؟
 bool is_connected();
 
+// آیا درایورِ وصل‌شده IOCTLهای جدید (alloc/mb) را دارد؟
+// نسخهٔ قدیمی device را باز می‌کند ولی دستور ناشناخته را SUCCESS+0 بایت
+// برمی‌گرداند؛ این probe با pid=0 آن را تشخیص می‌دهد.
+inline bool is_new_driver() {
+    if (!is_connected()) return false;
+    MB_REQUEST req = { 0 };
+    req.security = CODE_SECURITY; // pid=0 → درایور جدید رد می‌کند (FALSE)
+    DWORD bytes = 0;
+    BOOL ok = DeviceIoControl(driver_handle, CTL_CODE_MB, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr);
+    if (ok && bytes < sizeof(MB_REQUEST)) return false; // قدیمی: ناشناخته → TRUE +0
+    return true;
+}
+
 // باز کردن هندل به درایور (باید درایور livaexternal.sys لود شده باشد)
 bool find_driver();
 
