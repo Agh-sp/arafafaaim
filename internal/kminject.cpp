@@ -319,7 +319,15 @@ int wmain(int argc, wchar_t** argv)
         JLogf("[FAIL] write_buffer GLE=%lu", GetLastError());
         return 1;
     }
-    JLogf("[4/7] remote buffer=0x%llX (%zu bytes) - path written",
+    // راستی‌آزمایی: واقعاً نوشته شده؟ (قبلاً write بدون نتیجه SUCCESS می‌داد)
+    {
+        wchar_t rb[MAX_PATH] = { 0 };
+        if (!driver::read_buffer(remote, rb, (DWORD)bytesW) || wcscmp(rb, full) != 0) {
+            JLog("[FAIL] write read-back mismatch - path did NOT land in target memory");
+            return 1;
+        }
+    }
+    JLogf("[4/7] remote buffer=0x%llX (%zu bytes) - path written + read-back OK",
         (unsigned long long)remote, bytesW);
 
     // ---- create the thread IN-KERNEL (BE blocks usermode CreateRemoteThread)

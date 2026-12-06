@@ -224,6 +224,47 @@ NTSTATUS frw(prw x) {
 	if (!process)
 		return STATUS_UNSUCCESSFUL;
 
+	// نوشتن: MmMapIoSpaceEx روی RAM معمولی از Win10 1803 به بعد NULL
+	// برمی‌گرداند (write قبلی عملاً هیچ‌کاری نمی‌کرد و نتیجه‌اش نادیده
+	// گرفته می‌شد!) → مستقیم از آدرس مجازی خود پروسه با attach می‌نویسیم؛
+	// منبع اول به بافر کرنل می‌آید چون بعد از attach آدرس کلاینت نامعتبر است.
+	if (x->write) {
+		if (!x->size || x->size > PAGE_SIZE) {
+			ObDereferenceObject(process);
+			return STATUS_INVALID_PARAMETER;
+		}
+
+		PVOID tmp = ExAllocatePool2(POOL_FLAG_NON_PAGED, x->size, 'wirF');
+		if (!tmp) {
+			ObDereferenceObject(process);
+			return STATUS_INSUFFICIENT_RESOURCES;
+		}
+		__try {
+			RtlCopyMemory(tmp, (PVOID)(ULONG_PTR)x->buffer, (SIZE_T)x->size);
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) {
+			ExFreePool(tmp);
+			ObDereferenceObject(process);
+			return STATUS_ACCESS_VIOLATION;
+		}
+
+		KAPC_STATE wapc;
+		KeStackAttachProcess(process, &wapc);
+		NTSTATUS wst = STATUS_SUCCESS;
+		__try {
+			RtlCopyMemory((PVOID)(ULONG_PTR)x->address, tmp, (SIZE_T)x->size);
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) {
+			wst = STATUS_ACCESS_VIOLATION;
+		}
+		KeUnstackDetachProcess(&wapc);
+
+		ExFreePool(tmp);
+		ObDereferenceObject(process);
+		return wst;
+	}
+
+	// خواندن: روش تست‌شدهٔ اکسترنال — ترجمهٔ صفحه + MmCopyMemory فیزیکال
 	ULONGLONG process_base = get_process_cr3(process);
 	ObDereferenceObject(process);
 
@@ -237,12 +278,7 @@ NTSTATUS frw(prw x) {
 	ULONG64 final_size = find_min(PAGE_SIZE - (physical_address & 0xFFF), total_size);
 	SIZE_T bytes_trough = NULL;
 
-	if (x->write) {
-		write(PVOID(physical_address), (PVOID)((ULONG64)x->buffer + this_offset), final_size, &bytes_trough);
-	}
-	else {
-		read(PVOID(physical_address), (PVOID)((ULONG64)x->buffer + this_offset), final_size, &bytes_trough);
-	}
+	read(PVOID(physical_address), (PVOID)((ULONG64)x->buffer + this_offset), final_size, &bytes_trough);
 
 	return STATUS_SUCCESS;
 }
@@ -407,8 +443,16 @@ typedef NTSTATUS(NTAPI* fnCreateThreadEx)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUT
 	HANDLE, PVOID, PVOID, ULONG, SIZE_T, SIZE_T, SIZE_T, PVOID);
 static fnCreateThreadEx pCreateThreadEx = NULL;
 
+// API قدیمی ZwCreateThread (قبل از Ex) — بعضی سیستم‌ها هنوز export دارند
+// (تایپ start routine inline تعریف می‌شود چون PTHREAD_START_ROUTINE در
+// WDKهای جدید ممکنه نباشد)
+typedef ULONG_PTR(NTAPI* fnThreadStart)(PVOID);
+typedef NTSTATUS(NTAPI* fnCreateThread)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
+	HANDLE, fnThreadStart, PVOID);
+static fnCreateThread pCreateThreadOld = NULL;
+
 static NTSTATUS resolve_create_thread_ex(void) {
-	if (pCreateThreadEx)
+	if (pCreateThreadEx || pCreateThreadOld)
 		return STATUS_SUCCESS;
 
 	UNICODE_STRING u;
@@ -418,7 +462,16 @@ static NTSTATUS resolve_create_thread_ex(void) {
 		RtlInitUnicodeString(&u, L"NtCreateThreadEx");
 		pCreateThreadEx = (fnCreateThreadEx)MmGetSystemRoutineAddress(&u);
 	}
-	return pCreateThreadEx ? STATUS_SUCCESS : STATUS_PROCEDURE_NOT_FOUND;
+	if (!pCreateThreadEx) {
+		RtlInitUnicodeString(&u, L"ZwCreateThread");
+		pCreateThreadOld = (fnCreateThread)MmGetSystemRoutineAddress(&u);
+	}
+	if (!pCreateThreadEx && !pCreateThreadOld) {
+		RtlInitUnicodeString(&u, L"NtCreateThread");
+		pCreateThreadOld = (fnCreateThread)MmGetSystemRoutineAddress(&u);
+	}
+
+	return (pCreateThreadEx || pCreateThreadOld) ? STATUS_SUCCESS : STATUS_PROCEDURE_NOT_FOUND;
 }
 
 NTSTATUS fexec(pexec x) {
@@ -444,8 +497,15 @@ NTSTATUS fexec(pexec x) {
 	// ساخت ترد مستقیم در فضای آدرس بازی؛ handle کاربری در کار نیست (BE رد نمی‌کنه)
 	// start در بازیهای WOW64 آدرس32بیتیه و کرنل مثل CreateThread معمولی
 	// با آن شروع می‌کند (ترد اول هر برنامهٔ x86 هم همین مسیر را طی می‌کند)
-	NTSTATUS st = pCreateThreadEx(&thread, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
-		(PVOID)x->start, (PVOID)x->arg, FALSE, 0, 0, 0, NULL);
+	NTSTATUS st = STATUS_PROCEDURE_NOT_FOUND;
+	if (pCreateThreadEx) {
+		st = pCreateThreadEx(&thread, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
+			(PVOID)x->start, (PVOID)x->arg, FALSE, 0, 0, 0, NULL);
+	}
+	else if (pCreateThreadOld) {
+		st = pCreateThreadOld(&thread, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
+			(fnThreadStart)(ULONG_PTR)x->start, (PVOID)x->arg);
+	}
 
 	if (NT_SUCCESS(st) && thread)
 		ZwClose(thread); // بستن handle خراب نمی‌کنه؛ ترد تا اتمام کارش ادامه میده
