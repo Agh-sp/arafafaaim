@@ -229,7 +229,95 @@ static bool EnsureDriver()
     return true;
 }
 
-// ---- fallback execution: IAT hook — بازی خودش LoadLibraryW را صدا می‌زند ---
+// ---- fallback1: SetWindowsHookEx(WH_GETMESSAGE) — تکنیک face-injector-v2 ---
+// نه handle لازم دارد (فقط thread_id → BE از مسدودکنندهٔ handle عبور می‌کند)،
+// نه API حذف‌شدهٔ کرنل (مشکل GLE=127): سیستم خودش shellcode را داخل حلقهٔ
+// پیام بازی اجرا می‌کند؛ PostThreadMessage(WM_NULL) تضمین اجراست.
+static uint32_t g_hook_pid = 0;
+static DWORD g_hook_tid = 0;
+static bool g_hook_visible_only = true;
+
+static BOOL CALLBACK EnumWndForTid(HWND hw, LPARAM)
+{
+    DWORD p = 0;
+    DWORD t = GetWindowThreadProcessId(hw, &p);
+    if (p == g_hook_pid && (!g_hook_visible_only || IsWindowVisible(hw))) {
+        g_hook_tid = t;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
+{
+    //1) تردِ پنجرهٔ بازی (همون تردی که حلقهٔ پیام را pump می‌کند)
+    g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
+    EnumWindows(EnumWndForTid, 0);
+    if (!g_hook_tid) { // اگه پنجرهٔ visible پیدا نشد، هر پنجره‌ای
+        g_hook_visible_only = false;
+        EnumWindows(EnumWndForTid, 0);
+    }
+    if (!g_hook_tid) { JLog("[hook2] game window/thread not found"); return false; }
+    JLogf("[hook2] game thread id = %u", g_hook_tid);
+
+    //2) CallNextHookEx در بازی = همان آدرس محلی (user32 سیستمی، همه‌جا یکی)
+    HMODULE u32 = GetModuleHandleW(L"user32.dll");
+    uintptr_t cnh = u32 ? (uintptr_t)GetProcAddress(u32, "CallNextHookEx") : 0;
+    if (!cnh) { JLog("[hook2] CallNextHookEx not found locally"); return false; }
+    if (targetLLW > 0xFFFFFFFFull || remotePath > 0xFFFFFFFFull || cnh > 0xFFFFFFFFull) {
+        JLog("[hook2] address above4GB - x86 shellcode cannot use it"); return false;
+    }
+
+    //3) بافر RWX + shellcode
+    uintptr_t scA = 0;
+    if (!driver::alloc_memory(pid, (uint64_t)64, &scA) || !scA) {
+        JLogf("[hook2] shellcode alloc GLE=%lu", GetLastError()); return false;
+    }
+    if (scA > 0xFFFFFFFFull) { JLog("[hook2] shellcode above4GB"); return false; }
+    JLogf("[hook2] shellcode @ 0x%llX", (unsigned long long)scA);
+
+    // x86 hookproc(nCode,wParam,lParam) stdcall — یک‌بار LoadLibraryW بعد
+    // زنجیره به CallNextHookEx (وگرنه پیام‌رسانی بازی خراب می‌شود):
+    //   if(!flag){flag=1; LoadLibraryW(path);} return CallNextHookEx(0,...);
+    // layout: 0..6 cmp |7..8 jne→29 |9..18 mov |19..23 push path |
+    //         24..28 call LLW |29..403×push [esp+C] |41..42 push0 |
+    //         43..47 call CNH |48..50 ret12 |51..54 flag
+    unsigned char sc[60] = { 0 };
+    uint32_t flagAbs = (uint32_t)(scA + 51);
+    sc[0] = 0x83; sc[1] = 0x3D; *(uint32_t*)&sc[2] = flagAbs; sc[6] = 0x00;
+    sc[7] = 0x75; sc[8] = 0x14;
+    sc[9] = 0xC7; sc[10] = 0x05; *(uint32_t*)&sc[11] = flagAbs; *(uint32_t*)&sc[15] = 1;
+    sc[19] = 0x68; *(uint32_t*)&sc[20] = (uint32_t)remotePath;
+    sc[24] = 0xE8; *(int32_t*)&sc[25] = (int32_t)((int64_t)targetLLW - (int64_t)(scA + 29));
+    sc[29] = 0xFF; sc[30] = 0x74; sc[31] = 0x24; sc[32] = 0x0C; // push [esp+0C] lParam
+    sc[33] = 0xFF; sc[34] = 0x74; sc[35] = 0x24; sc[36] = 0x0C; // wParam
+    sc[37] = 0xFF; sc[38] = 0x74; sc[39] = 0x24; sc[40] = 0x0C; // nCode
+    sc[41] = 0x6A; sc[42] = 0x00;                               // push0
+    sc[43] = 0xE8; *(int32_t*)&sc[44] = (int32_t)((int64_t)cnh - (int64_t)(scA + 48));
+    sc[48] = 0xC2; sc[49] = 0x0C; sc[50] = 0x00;                // ret12
+
+    if (!driver::write_buffer(scA, sc, 55)) {
+        JLogf("[hook2] shellcode write GLE=%lu", GetLastError()); return false;
+    }
+    unsigned char rb[60] = { 0 };
+    if (!driver::read_buffer(scA, rb, 55)) { JLog("[hook2] shellcode read failed"); return false; }
+    for (int k = 0; k < 55; k++) if (rb[k] != sc[k]) { JLog("[hook2] shellcode read-back mismatch"); return false; }
+
+    //4) نصب هوک + پمپ WM_NULL تا سیستم shellcode را در ترد بازی اجرا کند
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    HHOOK hh = SetWindowsHookExW(WH_GETMESSAGE, (HOOKPROC)(uintptr_t)scA, ntdll, g_hook_tid);
+    if (!hh) { JLogf("[hook2] SetWindowsHookEx GLE=%lu", GetLastError()); return false; }
+    JLog("[hook2] hook installed - pumping WM_NULL...");
+
+    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dref9.dll"); i++) {
+        PostThreadMessageW(g_hook_tid, WM_NULL, 0, 0);
+        Sleep(500);
+    }
+    UnhookWindowsHookEx(hh);
+    return driver::module_base(pid, L"d3dref9.dll") != 0;
+}
+
+// ---- fallback2: IAT hook — بازی خودش LoadLibraryW را صدا می‌زند ------------
 // (APIهای ساخت ترد از ntoskrnl حذف شدن → ترد جدیدی نمی‌سازیم؛ یکی از
 // توابعی که بازی مدام صدا می‌زند (GetTickCount و ...) را هاک می‌کنیم)
 static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
@@ -480,17 +568,21 @@ int wmain(int argc, wchar_t** argv)
     JLogf("[4/7] remote buffer=0x%llX (%zu bytes) - path written + read-back OK",
         (unsigned long long)remote, bytesW);
 
-    // ---- create the thread IN-KERNEL first (BE blocks usermode CRT);
-    //      if the OS removed all thread APIs (GLE=127) or BE blocks it →
-    //      fall back to the IAT hook (game calls LoadLibraryW itself)
+    // ---- execution chain: kernel thread (GLE=127 on modern ntoskrnl) →
+    //      SetWindowsHookEx (face-injector-v2 technique) → IAT hook
     if (!driver::create_thread(pid, targetLLW, remote)) {
         DWORD gle = GetLastError();
-        JLogf("[info] kernel thread create GLE=%lu - falling back to IAT hook", gle);
-        if (!IatHookExec(pid, targetLLW, remote)) {
-            JLog("[FAIL] IAT hook fallback failed (see [hook] lines above)");
-            return 1;
+        JLogf("[info] kernel thread create GLE=%lu - trying SetWindowsHookEx...", gle);
+        if (!SetHookExec(pid, targetLLW, remote)) {
+            JLog("[info] SetWindowsHookEx path failed - trying IAT hook...");
+            if (!IatHookExec(pid, targetLLW, remote)) {
+                JLog("[FAIL] all execution paths failed (see [hook]/[hook2] lines)");
+                return 1;
+            }
+            JLog("[5/7] IAT hook executed LoadLibraryW (no thread needed)");
+        } else {
+            JLog("[5/7] SetWindowsHookEx executed LoadLibraryW (no thread needed)");
         }
-        JLog("[5/7] IAT hook executed LoadLibraryW (no thread needed)");
     } else {
         JLog("[5/7] kernel thread started - LoadLibraryW running...");
     }
