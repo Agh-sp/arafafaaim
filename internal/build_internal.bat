@@ -43,7 +43,7 @@ echo [3/4] Building injector.exe ...
 if errorlevel 1 goto error
 
 echo [4/4] Building kminject.exe ...
-"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /I..\.. /Fobuild\ /Fe:..\kminject.exe ..\kminject.cpp ..\..\driver.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
+"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /I..\.. /Fobuild\ /Fe:..\kminject.exe ..\kminject.cpp ..\..\driver.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib user32.lib
 if errorlevel 1 goto error
 
 echo.
