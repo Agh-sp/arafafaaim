@@ -577,6 +577,14 @@ int wmain(int argc, wchar_t** argv)
     if (!EnsureDriver()) return 1;
     driver::process_id = pid;
 
+    // جلوگیری از تزریق تکراری به همون پروسه: LoadLibrary دومی هیچ کاری
+    // نمی‌کنه (DllMain دوباره اجرا نمی‌شه) → فقط باعث سردرگمی میشه
+    if (driver::module_base(pid, L"d3dref9.dll")) {
+        JLog("[FAIL] d3dref9.dll ALREADY loaded in this game process.");
+        JLog("[FAIL] DllMain only runs once per process - close zula.exe, start it fresh, then run kminject.");
+        return 1;
+    }
+
     // ---- target kernel32 + LoadLibraryW -----------------------------------
     uintptr_t tK32 = driver::module_base(pid, L"kernel32.dll");
     if (!tK32) {
