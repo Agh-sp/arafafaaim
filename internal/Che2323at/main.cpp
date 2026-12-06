@@ -1602,7 +1602,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		}
 
 
-		if (ImGui::Begin("Zula Tracker", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
+		if (ImGui::Begin("Fast Step", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
 		{
 			HmenuRender();  // رندر داخلی منوی شما
 		}
@@ -1697,7 +1697,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (norecoilptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CNoRecoil, &ONAray, sizeof(ONAray));
 			norecoilptr = 2;
 		}
 
@@ -1705,7 +1705,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (norecoilptr == 1 || norecoilptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &NorecoilOFF, sizeof(NorecoilOFF), NULL); //SpeedHack
+			SafeSelfPatch(CNoRecoil, &NorecoilOFF, sizeof(NorecoilOFF)); //SpeedHack
 			norecoilptr = 0;
 		}
 	}
@@ -1732,7 +1732,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (nospreadptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CNoSpread, &ONAray, sizeof(ONAray));
 			nospreadptr = 2;
 		}
 
@@ -1740,40 +1740,75 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (nospreadptr == 1 || nospreadptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &NospreadOFF, sizeof(NospreadOFF), NULL);
+			SafeSelfPatch(CNoSpread, &NospreadOFF, sizeof(NospreadOFF));
 			nospreadptr = 0;
 		}
 	}
 
 	if (FastTrigger > 0)
 	{
-		if (FastTriggerptr == 0) {
+		// ---- نسخهٔ امن (فیکس کرش): اسکن یک‌بار در2s + تأیید12 بایت + پچ محافظت‌شده ----
+		static bool ftTriedOnce = false;
+		static bool ftMissingLogged = false;
+		static DWORD ftRetryTick = 0;
 
+		if (FastTriggerptr == 0) {
 			if (CFastTrigger)
 			{
 				FastTriggerptr = 1;
 			}
-			else {
+			else if (!ftTriedOnce || (GetTickCount() >= ftRetryTick))
+			{
+				ftTriedOnce = true;
+				ftRetryTick = GetTickCount() + 2000; // حداکثر هر2s (ScanProc هم rate-limit دارد)
 				CFastTrigger = ScanProc(Signature::FastTrigger, Signature::FastTriggerMask);
 				if (CFastTrigger)
 				{
-					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &FastTriggerOFF, sizeof(FastTriggerOFF), NULL);
-
-					FastTriggerptr = 1;
+					// تأیید12 بایت سیگنچر قبل از پچ (جلوگیری از پچ اشتباه بعد اپدیت بازی)
+					BYTE cur[12] = { 0 };
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), cur, sizeof(cur), NULL);
+					bool sigOk = true;
+					for (int bi = 0; bi < 12; bi++)
+						if (cur[bi] != (BYTE)Signature::FastTrigger[bi]) { sigOk = false; break; }
+					if (!sigOk)
+					{
+						LogMessage("FastTrigger: VERIFY failed at found address - NOT patching (game update?)");
+						CFastTrigger = nullptr;
+					}
+					else
+					{
+						ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &FastTriggerOFF, sizeof(FastTriggerOFF), NULL);
+						FastTriggerptr = 1;
+						char ftMsg[128];
+						snprintf(ftMsg, sizeof(ftMsg), "FastTrigger: signature OK @%p - patching6xNOP", (void*)CFastTrigger);
+						LogMessage(ftMsg);
+					}
+				}
+				else if (!ftMissingLogged)
+				{
+					LogMessage("FastTrigger: signature not found - retrying every2s (NO per-frame rescans)");
+					ftMissingLogged = true;
 				}
 			}
 		}
 		if (FastTriggerptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &ONAray, sizeof(ONAray), NULL);
-			FastTriggerptr = 2;
+			if (SafeSelfPatch(CFastTrigger, ONAray, sizeof(ONAray)))
+			{
+				FastTriggerptr = 2;
+				LogMessage("FastTrigger: patched OK");
+			}
+			else
+			{
+				LogMessage("FastTrigger: patch WRITE failed (VirtualProtectEx/WriteProcessMemory)");
+				FastTriggerptr = 2; // تلاش نکن هر فریم
+			}
 		}
-
 	}
 	else {
 		if (FastTriggerptr == 1 || FastTriggerptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &FastTriggerOFF, sizeof(FastTriggerOFF), NULL);
+			if (CFastTrigger) SafeSelfPatch(CFastTrigger, FastTriggerOFF, sizeof(FastTriggerOFF));
 			FastTriggerptr = 0;
 		}
 	}
@@ -1798,7 +1833,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (BurstPistolptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CBurstPistol, &ONAray, sizeof(ONAray));
 			BurstPistolptr = 2;
 		}
 
@@ -1806,7 +1841,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (BurstPistolptr == 1 || BurstPistolptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &BurstPistolOFF, sizeof(BurstPistolOFF), NULL);
+			SafeSelfPatch(CBurstPistol, &BurstPistolOFF, sizeof(BurstPistolOFF));
 			BurstPistolptr = 0;
 		}
 	}
@@ -1834,7 +1869,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (fastswptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CFastWeapon, &ONAray, sizeof(ONAray));
 			fastswptr = 2;
 		}
 
@@ -1842,7 +1877,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (fastswptr == 1 || fastswptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &FastWeaponOFF, sizeof(FastWeaponOFF), NULL);
+			SafeSelfPatch(CFastWeapon, &FastWeaponOFF, sizeof(FastWeaponOFF));
 			fastswptr = 0;
 		}
 	}
@@ -1869,8 +1904,8 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		if (spamptr == 1)
 		{
 			// تغییر مقادیر اسپم به مقادیر جدید
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam1), &NewSpamValue, sizeof(NewSpamValue), NULL);
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam2), &NewSpamValue, sizeof(NewSpamValue), NULL);
+			SafeSelfPatch(CSpam1, &NewSpamValue, sizeof(NewSpamValue));
+			SafeSelfPatch(CSpam2, &NewSpamValue, sizeof(NewSpamValue));
 			spamptr = 2;
 		}
 	}
@@ -1878,8 +1913,8 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		if (spamptr == 1 || spamptr == 2)
 		{
 			// بازگرداندن مقادیر اصلی اسپم
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam1), &Spam1, sizeof(Spam1), NULL);
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam2), &Spam2, sizeof(Spam2), NULL);
+			SafeSelfPatch(CSpam1, &Spam1, sizeof(Spam1));
+			SafeSelfPatch(CSpam2, &Spam2, sizeof(Spam2));
 			spamptr = 0;
 		}
 	}
@@ -1904,7 +1939,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (afkptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CAfk, &ONAray, sizeof(ONAray));
 			afkptr = 2;
 		}
 
@@ -1913,7 +1948,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	{
 		if (afkptr == 1 || afkptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &AfkOFF, sizeof(AfkOFF), NULL);
+			SafeSelfPatch(CAfk, &AfkOFF, sizeof(AfkOFF));
 			afkptr = 0;
 		}
 	}
@@ -1938,7 +1973,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (noreloadptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &RapidSnip, sizeof(RapidSnip), NULL);
+			SafeSelfPatch(CNoReload, &RapidSnip, sizeof(RapidSnip));
 			noreloadptr = 2;
 		}
 
@@ -1946,7 +1981,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (noreloadptr == 1 || noreloadptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &NoreloadOFF, sizeof(NoreloadOFF), NULL);
+			SafeSelfPatch(CNoReload, &NoreloadOFF, sizeof(NoreloadOFF));
 			noreloadptr = 0;
 		}
 	}
@@ -1970,7 +2005,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (fovptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovON, sizeof(FovON), NULL);
+			SafeSelfPatch(CFov, &FovON, sizeof(FovON));
 			fovptr = 2;
 		}
 
@@ -1978,7 +2013,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (fovptr == 1 || fovptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovOFF, sizeof(FovOFF), NULL);
+			SafeSelfPatch(CFov, &FovOFF, sizeof(FovOFF));
 			fovptr = 0;
 		}
 	}
