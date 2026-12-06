@@ -563,16 +563,18 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 	const wchar_t* dev_names[] = {
 		L"\\Device\\livaexternal",
 		L"\\Device\\livaexternal2",
-		L"\\Device\\livaexternal3"
+		L"\\Device\\livaexternal3",
+		L"\\Device\\livaexternal4"
 	};
 	const wchar_t* sym_names[] = {
 		L"\\DosDevices\\livaexternal",
 		L"\\DosDevices\\livaexternal2",
-		L"\\DosDevices\\livaexternal3"
+		L"\\DosDevices\\livaexternal3",
+		L"\\DosDevices\\livaexternal4"
 	};
 
 	status = STATUS_OBJECT_NAME_COLLISION;
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 4; i++) {
 		RtlInitUnicodeString(&name, dev_names[i]);
 		RtlInitUnicodeString(&link, sym_names[i]);
 		status = IoCreateDevice(drv_obj, 0, &name, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE, &device_obj);
