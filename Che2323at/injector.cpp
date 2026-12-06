@@ -26,6 +26,16 @@ static DWORD FindPid(const wchar_t* name)
     return pid;
 }
 
+// همهٔ اتفاق‌ها رو توی همون لاگ DLL می‌نویسیم تا تایم‌لاین کامل باشه
+static void InjectLog(const char* msg)
+{
+    FILE* f = fopen("C:\\Users\\Public\\che2323at.log", "a");
+    if (f) {
+        fprintf(f, "[injector] %s\n", msg);
+        fclose(f);
+    }
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     if (argc < 3) {
@@ -37,17 +47,29 @@ int wmain(int argc, wchar_t** argv)
     DWORD pid = FindPid(argv[1]);
     if (!pid) {
         wprintf(L"[-] process not found: %s\n", argv[1]);
+        char m[160];
+        sprintf_s(m, "process not found: %ls (start the game first)", argv[1]);
+        InjectLog(m);
         return 1;
     }
     wprintf(L"[+] pid=%lu\n", pid);
+    {
+        char m[96];
+        sprintf_s(m, "target found: %ls pid=%lu", argv[1], pid);
+        InjectLog(m);
+    }
 
     wchar_t full[MAX_PATH];
     if (!GetFullPathNameW(argv[2], MAX_PATH, full, NULL)) {
         wprintf(L"[-] bad dll path\n");
+        InjectLog("bad dll path");
         return 1;
     }
     if (GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES) {
         wprintf(L"[-] dll not found: %s\n", full);
+        char m[MAX_PATH + 32];
+        sprintf_s(m, "dll not found: %ls", full);
+        InjectLog(m);
         return 1;
     }
 
@@ -57,6 +79,9 @@ int wmain(int argc, wchar_t** argv)
         FALSE, pid);
     if (!proc) {
         wprintf(L"[-] OpenProcess failed, gle=%lu (run as Administrator)\n", GetLastError());
+        char m[128];
+        sprintf_s(m, "OpenProcess failed gle=%lu (run as Administrator)", GetLastError());
+        InjectLog(m);
         return 1;
     }
 
@@ -95,10 +120,16 @@ int wmain(int argc, wchar_t** argv)
     WaitForSingleObject(th, 20000);
     DWORD code = 0;
     GetExitCodeThread(th, &code);
-    if (code)
+    if (code) {
         wprintf(L"[+] injected OK, module base = 0x%lX\n", code);
-    else
+        char m[MAX_PATH + 96];
+        sprintf_s(m, "injected OK pid=%lu base=0x%lX dll=%ls", pid, code, full);
+        InjectLog(m);
+    }
+    else {
         wprintf(L"[-] LoadLibraryW returned NULL (dll failed to load — check C:\\Users\\Public\\che2323at.log)\n");
+        InjectLog("LoadLibraryW returned NULL (dll failed to load in game process)");
+    }
 
     CloseHandle(th);
     VirtualFreeEx(proc, remote, 0, MEM_RELEASE);
