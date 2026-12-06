@@ -662,12 +662,13 @@ int wmain(int argc, wchar_t** argv)
     }
     JLogf("[6/7] VERIFY OK: d3dref9.dll @ 0x%llX", (unsigned long long)verify);
     // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
-    JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s",
+    JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s acknex=%s",
         driver::module_base(pid, L"d3d9.dll") ? "Y" : "N",
         driver::module_base(pid, L"dxgi.dll") ? "Y" : "N",
         driver::module_base(pid, L"opengl32.dll") ? "Y" : "N",
         driver::module_base(pid, L"d3dx9_42.dll") ? "Y" : "N",
-        driver::module_base(pid, L"d3dx9_43.dll") ? "Y" : "N");
+        driver::module_base(pid, L"d3dx9_43.dll") ? "Y" : "N",
+        driver::module_base(pid, L"acknex.dll") ? "Y" : "N");
 
     JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
     printf("\n>>> SUCCESS - menu key: INSERT\n");
