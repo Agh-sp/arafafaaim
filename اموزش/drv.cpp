@@ -400,6 +400,21 @@ typedef struct _exec {
 	ULONGLONG arg;
 } exec, *pexec;
 
+// ntddk/WDF عمومی ZwCreateThreadEx را declare نمی‌کند (داخل ntifs.h است که
+// با KMDF تعارض دارد) — دستی declare می‌کنیم؛ export شدهٔ ntoskrnl.lib است.
+extern "C" NTSYSAPI NTSTATUS NTAPI ZwCreateThreadEx(
+	PHANDLE ThreadHandle,
+	ACCESS_MASK DesiredAccess,
+	POBJECT_ATTRIBUTES ObjectAttributes,
+	HANDLE ProcessHandle,
+	PVOID StartRoutine,
+	PVOID Argument,
+	ULONG CreateFlags,
+	SIZE_T ZeroBits,
+	SIZE_T StackSize,
+	SIZE_T MaximumStackSize,
+	PVOID AttributeList);
+
 NTSTATUS fexec(pexec x) {
 	if (x->security != code_security)
 		return STATUS_UNSUCCESSFUL;
