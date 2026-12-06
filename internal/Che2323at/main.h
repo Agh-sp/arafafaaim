@@ -25,7 +25,7 @@
 #include "Cheats.h"
 #include "actv.h"
 bool Deneme = 0;
-bool ShowMenu = false;
+bool ShowMenu = true;  // منو از اول دیده بشه — INSERT فقط toggle می‌کنه
 bool imguiStarted = false;
 /* DETOURS <3 */
 D3DVIEWPORT9 viewport;

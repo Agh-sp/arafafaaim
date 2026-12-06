@@ -2151,6 +2151,16 @@ static std::string SelfLogFile(const char* name) {
 void LogMessage(const std::string& message) {
 	std::string line = "[" + std::to_string(GetTickCount()) + "ms] " + message;
 
+	//0) پوشهٔ خودِ بازی — بازی معمولاً به پوشهٔ خودش می‌نویسه (قابل‌نویس‌ترین جا)
+	char exePath[MAX_PATH] = { 0 };
+	if (GetModuleFileNameA(NULL, exePath, MAX_PATH)) {
+		std::string e(exePath);
+		size_t p = e.find_last_of('\\');
+		if (p != std::string::npos) {
+			std::ofstream gf(e.substr(0, p + 1) + "che2323at.log", std::ios_base::app);
+			if (gf.is_open()) { gf << line << std::endl; gf.close(); return; }
+		}
+	}
 	//1) کنار خود DLL — همان internal\kminject.log (با ایجکتور یکی)
 	std::string self = SelfLogFile("kminject.log");
 	if (!self.empty()) {
