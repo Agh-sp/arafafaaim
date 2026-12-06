@@ -1422,7 +1422,7 @@ namespace Render
 			ImGui::SameLine(0.0f, 2.0f);
 			ImGui::Text(XorString("EXTERNAL OVERLAY"));
 			{
-				const char* ver = "v2.0";
+				const char* ver = "v2.1";
 				float verX = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(ver).x;
 				ImGui::SameLine(verX);
 				ImGui::TextColored(mutedCol, "%s", ver);
