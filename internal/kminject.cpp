@@ -19,6 +19,7 @@
 #include <stdarg.h>
 #include <wchar.h>
 #include <string.h> // _stricmp/strncpy در هاک IAT
+#include <string>   // MergeGameLogs (std::string)
 #include "driver.h"
 
 #define LOG_FILE "C:\\Users\\Public\\che2323at.log"
@@ -47,6 +48,38 @@ static void InitLogPath()
             }
         }
     }
+}
+
+// کشیدن لاگ سمت بازی (که ممکنه BE اجازهٔ نوشتن تو پوشهٔ پروژه رو نداده)
+// داخل همین فایل — کاربر فقط یک فایل ببیند
+static void JLog(const char* msg);      // forward (تعریف بعد از این بلاک است)
+static void JLogf(const char* fmt, ...);
+
+static void MergeIntoLog(const char* srcPath)
+{
+    FILE* in = fopen(srcPath, "r");
+    if (!in) return;
+    FILE* out = fopen(g_logPath, "a");
+    if (!out) { fclose(in); return; }
+    fprintf(out, "\n===== game-side log: %s =====\n", srcPath);
+    char buf[512];
+    while (fgets(buf, sizeof(buf), in)) fputs(buf, out);
+    fclose(in);
+    fclose(out);
+    JLogf("[merge] appended: %s", srcPath);
+}
+
+static void MergeGameLogs()
+{
+    char tp[MAX_PATH];
+    DWORD n = GetTempPathA(MAX_PATH, tp);
+    if (n && n < MAX_PATH) {
+        std::string a = std::string(tp) + "kminject.log";
+        MergeIntoLog(a.c_str());
+        std::string b = std::string(tp) + "che2323at.log";
+        MergeIntoLog(b.c_str());
+    }
+    MergeIntoLog("C:\\Users\\Public\\che2323at.log");
 }
 
 static void JLog(const char* msg)
@@ -638,5 +671,11 @@ int wmain(int argc, wchar_t** argv)
 
     JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
     printf("\n>>> SUCCESS - menu key: INSERT\n");
+    // 13 ثانیه صبر تا GU از Sleep اولیه بیرون بیاد و خطوطش رو بنویسه،
+    // بعد لاگ سمت بازی (TEMP/Public که بازی نوشته) رو همین‌جا اضافه کن
+    JLogf("[info] waiting 13s for in-game init, then merging game log...");
+    Sleep(13000);
+    MergeGameLogs();
+    JLogf("[info] DONE - full log (injector + game): %s", g_logPath);
     return 0;
 }
