@@ -35,6 +35,11 @@ extern "C" NTSTATUS NTAPI ZwQuerySystemInformation(SYSTEM_INFORMATION_CLASS syst
 #define code_ba CTL_CODE(FILE_DEVICE_UNKNOWN, 0x76, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_alloc CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_mb CTL_CODE(FILE_DEVICE_UNKNOWN, 0x78, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+
+// بعضی WDKهای حالت کرنل اینها رو بیرون نمیارن
+#ifndef MEM_IMAGE
+#define MEM_IMAGE 0x1000000
+#endif
 #define code_security 0x85b3e12
 #define win_1803 17134
 #define win_1809 17763
@@ -344,8 +349,10 @@ NTSTATUS fmb(pmb x) {
 			UCHAR fnbuf[sizeof(UNICODE_STRING) + 520];
 			RtlZeroMemory(fnbuf, sizeof(fnbuf));
 			SIZE_T flen = 0;
+			// (MEMORY_INFORMATION_CLASS)2 = MemoryMappedFilenameInformation
+			// (عضو اسمی توی بعضی WDKهای کرنل نیست؛ مقدار عددی پایداره)
 			if (NT_SUCCESS(ZwQueryVirtualMemory(NtCurrentProcess(), mbi.AllocationBase,
-				MemoryMappedFilenameInformation, fnbuf, sizeof(fnbuf) - sizeof(WCHAR), &flen))) {
+				(MEMORY_INFORMATION_CLASS)2, fnbuf, sizeof(fnbuf) - sizeof(WCHAR), &flen))) {
 				PUNICODE_STRING fname = (PUNICODE_STRING)fnbuf;
 				if (ends_with_i(fname, &want)) {
 					found = (ULONGLONG)mbi.AllocationBase;
