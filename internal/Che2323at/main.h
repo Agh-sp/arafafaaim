@@ -60,6 +60,7 @@ static bool Spammmm = false;
 static bool EspAntenna = false;
 static bool antiping = false;
 static bool FastTrigger = false;
+static bool Spinbot = false;   // UC: nop acknex.dll+0xAAC2 (E8 89 A8 16 00 -> NOP5)
 static bool BurstPistol = false;
 static bool EspBox3D = false;
 static bool EspLine = false;

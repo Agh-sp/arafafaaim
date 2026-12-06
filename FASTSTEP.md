@@ -129,3 +129,36 @@
 1. بازی رو در Cheat Engine باز کن، دنبال همون pattern بگرد (یا bytes قبل/بعد محل قبلی رو از disassembly پیدا کن).
 2. بایت‌های جدید رو بده تا در `Cheats.h`/`Theme.h` جایگزین بشه.
 3. بعد از هر آپدیت zula احتمالاً امضاهای **FastTrigger / NoRecoil / NoSpread** تغییر کن (بیشترین وابستگی به کد داخلی بازی).
+
+---
+
+# Addendum — Task-49: Circle box, Spinbot, stability fixes
+
+## ESP Box Type — new "Circle" option
+- `box[4] = {"2D","3D","Corner","Circle"}` (Theme.h). Combo "Box Type" now has 4 entries; `esptypee == 3` = Circle.
+- Drawing: `DrawCircleBox(vHead, vFoot, color)` (main.cpp, next to `DrawESPBox`) — ImGui `AddCircle` at the midpoint of head/foot, radius = box height / 2, thickness 1.5, 48 segments. Respects per-team colors (Zula / Gladyo) and the "Esp Box 2D" toggle.
+
+## Spinbot (Misc tab, next to Fov Changer)
+Source: unknowncheats thread "[Coding] Zula Spinbot" (fastcall1337 + KusursuzHacker).
+
+| item | value |
+|------|-------|
+| toggle | `static bool Spinbot` (main.h) — checkbox "Spinbot" in Misc tab |
+| target | 5 bytes at `acknex.dll + 0xAAC2` = `E8 89 A8 16 00` (a CALL) |
+| patch | NOP5 = `90 90 90 90 90` (keep originals, restore on disable) |
+| fallback | if the fixed offset does not match, scan the whole `acknex.dll` image (SizeOfImage from PE headers) for the same `E8 89 A8 16 00` (`xxxxx` mask) — covers address shifts on game updates |
+| verify | first byte must be `0xE8` (a CALL) before patching |
+| safety | `SafeSelfPatch`, scan rate-limited to 1 attempt / 2 s, `LogMessage` lines (see below) |
+| long pattern (update fallback, not in code) | KusursuzHacker: `DC 8B ???? DD 9D ???? E8 ?????????? 90 40 ? DD 85 ???? DC 08 DB 9D ???? 8B 85 ???? 89 85 ?? 8B 85 ???? 50 E8 ???? 81 C4 ???? 89 85 ???? 8B 85 ???? C1 F8 ? 89 85 ???? 8B 85 ???? 89 85 ?? 8B C3 05 ???? 89 85 ???? 8B 85 ???? 8B 8B ???? 03 C1 89 85 ???? 8B 85` — "just nop it; spectators see you looking at the ground" |
+
+Log lines (`C:\Users\Public\che2323at.log`):
+- `Spinbot: NOP5 patched @%p` — success
+- `Spinbot: signature not found in acknex.dll (game update?) - retry every 2s` — offset AND module scan both missed (update pending)
+- `Spinbot: site verify failed (not a CALL) - NOT patching` — bytes found but not a CALL (game update)
+- `Spinbot: write FAILED (VirtualProtectEx)` — memory protection issue
+- `Spinbot: original CALL restored` — toggled OFF
+
+## Stability fixes (crash / no-effect)
+1. **Shared `ReplaceAddress` split** — SpeedHack and FastKnife both scanned into ONE global pointer; whichever ran second overwrote it and **neither restored the patched bytes on disable** → NOP'd `mov eax,[ebp+97C]` left in game code → crash or broken movement. Now `ReplaceAddressSpeed` / `ReplaceAddressKnife`, each restored with the original bytes in the OFF branch (`0x8B 0x85 0x7C…` / `0x8B 0x85 0x14…`).
+2. **Removed raw triple-deref `ctrl`** in the entity loop (`*(BYTE*)(*(DWORD*)(*(DWORD*)(pent+4)+4)+0x10D)`) — read every frame, never used, AV when the pointer chain breaks (entity despawn/update). `die`/`DieCustom` kept: they use `readmem` (`ReadProcessMemory` → returns 0 on failure, no AV).
+3. Already in main: FastTrigger 12-byte verify + 2 s retry + `SafeSelfPatch`; ScanProc 2 s rate-limit; all WPM → `SafeSelfPatch`.
