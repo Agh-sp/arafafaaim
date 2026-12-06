@@ -658,6 +658,31 @@ static bool ReadRemoteStr(uintptr_t addr, char* buf, int cap)
     return true;
 }
 
+static bool ResolveRemoteExport(uint32_t pid, uintptr_t mod, const char* fn,
+                                uint16_t ordinal, bool byOrd, uintptr_t* out, int depth);
+
+// api-set contract ها (api-ms-*/ext-ms-*) در لیست مدول‌های ویندوز نیستند؛
+// پیاده‌سازی‌شان داخل میزبان‌هاست (kernelbase، ucrtbase، ...) → همون اسم رو اونجا پیدا می‌کنیم
+static bool ResolveViaHosts(uint32_t pid, const char* fn, uint16_t ordinal, bool byOrd,
+                            uintptr_t* out, int depth)
+{
+    static const wchar_t* kHosts[] = {
+        L"kernelbase.dll", L"kernel32.dll", L"ntdll.dll", L"ucrtbase.dll",
+        L"user32.dll", L"shcore.dll", L"ws2_32.dll", L"advapi32.dll", L"ole32.dll"
+    };
+    for (auto h : kHosts) {
+        uintptr_t hb = driver::module_base(pid, h);
+        if (!hb) continue;
+        uintptr_t r = 0;
+        if (ResolveRemoteExport(pid, hb, fn, ordinal, byOrd, &r, depth)) {
+            *out = r;
+            return true;
+        }
+    }
+    JLogf("[map] api-set resolve failed via hosts: %s", byOrd ? "(ordinal)" : fn);
+    return false;
+}
+
 // پارس export از حافظه خودِ بازی (اسم یا ordinal، شامل forwarder مثل KERNEL32.Sleep)
 static bool ResolveRemoteExport(uint32_t pid, uintptr_t mod, const char* fn,
                                 uint16_t ordinal, bool byOrd, uintptr_t* out, int depth)
@@ -720,22 +745,29 @@ static bool ResolveRemoteExport(uint32_t pid, uintptr_t mod, const char* fn,
         if (wl < 4 || _wcsicmp(wmod + wl - 4, L".dll") != 0)
             wcscat_s(wmod, L".dll");
         uintptr_t om = driver::module_base(pid, wmod);
-        if (!om) { JLogf("[map] forwarder module not in target: %s.dll", fwd); return false; }
         bool subByOrd = (sub[0] == '#');
         uint16_t subOrd = 0;
         if (subByOrd) {
             for (const char* p = sub + 1; *p >= '0' && *p <= '9'; p++)
                 subOrd = (uint16_t)(subOrd * 10 + (uint16_t)(*p - '0'));
         }
-        return ResolveRemoteExport(pid, om, subByOrd ? nullptr : sub, subOrd,
+        if (om)
+            return ResolveRemoteExport(pid, om, subByOrd ? nullptr : sub, subOrd,
+                                       subByOrd, out, depth + 1);
+        // forwarder به api-set → از میزبان‌ها resolve کن
+        if (_wcsnicmp(wmod, L"api-ms-", 8) == 0 || _wcsnicmp(wmod, L"ext-ms-", 7) == 0)
+            return ResolveViaHosts(pid, subByOrd ? nullptr : sub, subOrd,
                                    subByOrd, out, depth + 1);
+        JLogf("[map] forwarder module not in target: %s.dll", fwd);
+        return false;
     }
     *out = mod + rva;
     return true;
 }
 
 static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
-                           uintptr_t* outBase, uintptr_t* outEntry)
+                           uintptr_t* outBase, uintptr_t* outEntry,
+                           std::vector<uintptr_t>* tlsCbs)
 {
     if (file.size() < sizeof(IMAGE_DOS_HEADER)) return false;
     const auto* dos = (const IMAGE_DOS_HEADER*)file.data();
@@ -820,6 +852,29 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
         JLogf("[map] relocs applied: %d fixes, delta=%lld", fixCount, (long long)delta);
     }
 
+    // ---- TLS callbacks: لودر معمولاً قبل از DllMain می‌زنه؛ اینجا خودمون می‌زنیم ----
+    // (آدرس‌ها بعد از ریلوکیشن درست شدن؛ در سورس ما thread_local نیست ولی احتیاط)
+    if (tlsCbs) {
+        tlsCbs->clear();
+        const auto& tdir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
+        if (tdir.VirtualAddress &&
+            (size_t)tdir.VirtualAddress + sizeof(IMAGE_TLS_DIRECTORY32) <= sz) {
+            IMAGE_TLS_DIRECTORY32 tls;
+            memcpy(&tls, img.data() + tdir.VirtualAddress, sizeof(tls));
+            if (tls.AddressOfCallBacks &&
+                tls.AddressOfCallBacks >= remote &&
+                tls.AddressOfCallBacks + sizeof(void*) <= remote + sz) {
+                size_t arrOff = (size_t)(tls.AddressOfCallBacks - remote);
+                for (size_t i = 0; arrOff + (i + 1) * 4 <= sz; i++) {
+                    DWORD cb = *(const DWORD*)(img.data() + arrOff + i * 4);
+                    if (!cb) break;
+                    tlsCbs->push_back(cb);
+                }
+            }
+        }
+        JLogf("[map] TLS callbacks: %u", (unsigned)tlsCbs->size());
+    }
+
     // ---- رفع ایمپورت: ماژول‌ها و export ها از حافظه خودِ بازی ----
     const auto& id = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
     int modCount = 0, fnCount = 0;
@@ -840,9 +895,16 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
             wchar_t modNameW[MAX_PATH] = { 0 };
             MultiByteToWideChar(CP_ACP, 0, modNameA, -1, modNameW, MAX_PATH);
             uintptr_t modBase = driver::module_base(pid, modNameW);
+            bool apiSet = false;
             if (!modBase) {
-                JLogf("[map] import module NOT loaded in target: %s", modNameA);
-                return false;
+                if (_wcsnicmp(modNameW, L"api-ms-", 8) == 0 ||
+                    _wcsnicmp(modNameW, L"ext-ms-", 7) == 0) {
+                    apiSet = true;
+                    JLogf("[map] api-set import: %s (resolving via host DLLs)", modNameA);
+                } else {
+                    JLogf("[map] import module NOT loaded in target: %s", modNameA);
+                    return false;
+                }
             }
             modCount++;
 
@@ -857,7 +919,10 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
                 uintptr_t fnAddr = 0;
                 if (thunk & IMAGE_ORDINAL_FLAG32) {
                     uint16_t ord = (uint16_t)(thunk & 0xFFFF);
-                    if (!ResolveRemoteExport(pid, modBase, nullptr, ord, true, &fnAddr, 0)) {
+                    bool ok = modBase
+                        ? ResolveRemoteExport(pid, modBase, nullptr, ord, true, &fnAddr, 0)
+                        : ResolveViaHosts(pid, nullptr, ord, true, &fnAddr, 0);
+                    if (!ok) {
                         JLogf("[map] cannot resolve %s#%u", modNameA, ord);
                         return false;
                     }
@@ -869,7 +934,10 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
                         fname[k] = (char)img[nameRva + 2 + k];
                         if (!img[nameRva + 2 + k]) break;
                     }
-                    if (!ResolveRemoteExport(pid, modBase, fname, 0, false, &fnAddr, 0)) {
+                    bool ok = modBase
+                        ? ResolveRemoteExport(pid, modBase, fname, 0, false, &fnAddr, 0)
+                        : ResolveViaHosts(pid, fname, 0, false, &fnAddr, 0);
+                    if (!ok) {
                         JLogf("[map] cannot resolve %s!%s", modNameA, fname);
                         return false;
                     }
@@ -901,9 +969,10 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
     return true;
 }
 
-// اجرا: SetWindowsHookEx روی ترد بازی + شل‌کدی که مستقیم entry را صدا می‌زند
-// (دقیقاً روش Hijack::CallViaSetWindowsHookEx در charliewolfe — با status byte)
-static bool HookCallEntry(uint32_t pid, uintptr_t base, uintptr_t entry, uint32_t* outStatus)
+// اجرا: SetWindowsHookEx روی ترد بازی + شل‌کدی که TLS callbacks و بعد
+// مستقیم entry را صدا می‌زند (روش Hijack::CallViaSetWindowsHookEx در charliewolfe)
+static bool HookCallEntry(uint32_t pid, uintptr_t base, uintptr_t entry,
+                          const std::vector<uintptr_t>& tlsCbs, uint32_t* outStatus)
 {
     if (base > 0xFFFFFFFFull || entry > 0xFFFFFFFFull) {
         JLog("[map] entry/base above4GB on x86?");
@@ -926,29 +995,72 @@ static bool HookCallEntry(uint32_t pid, uintptr_t base, uintptr_t entry, uint32_
     }
     JLogf("[map] entry shellcode @0x%llX", (unsigned long long)scA);
 
-    // st@67:0=never ran /1=entered /2=DllMain returned
-    unsigned char sc[72] = { 0 };
-    uint32_t stAbs = (uint32_t)(scA + 67);
-    sc[0] = 0x83; sc[1] = 0x3D; *(uint32_t*)&sc[2] = stAbs; sc[6] = 0x00;   // cmp [st],0
-    sc[7] = 0x75; sc[8] = 36;                                               // jne →45
-    sc[9] = 0xC7; sc[10] = 0x05; *(uint32_t*)&sc[11] = stAbs;
-    *(uint32_t*)&sc[15] = 1;                                                // mov [st],1
-    sc[19] = 0x6A; sc[20] = 0x00;                                           // push0 (reserved)
-    sc[21] = 0x6A; sc[22] = 0x01;                                           // push1 (ATTACH)
-    sc[23] = 0x68; *(uint32_t*)&sc[24] = (uint32_t)base;                    // push hinstDLL
-    sc[28] = 0xB8; *(uint32_t*)&sc[29] = (uint32_t)entry;                   // mov eax,entry
-    sc[33] = 0xFF; sc[34] = 0xD0;                                           // call eax
-    sc[35] = 0xC7; sc[36] = 0x05; *(uint32_t*)&sc[37] = stAbs;
-    *(uint32_t*)&sc[41] = 2;                                                // mov [st],2
-    sc[45] = 0xFF; sc[46] = 0x74; sc[47] = 0x24; sc[48] = 0x0C;             // push [esp+0xC] ×3
-    sc[49] = 0xFF; sc[50] = 0x74; sc[51] = 0x24; sc[52] = 0x0C;
-    sc[53] = 0xFF; sc[54] = 0x74; sc[55] = 0x24; sc[56] = 0x0C;
-    sc[57] = 0x6A; sc[58] = 0x00;                                           // push0
-    sc[59] = 0xE8; *(int32_t*)&sc[60] =
-        (int32_t)((int64_t)cnh - (int64_t)(scA + 64));                      // call CNH
-    sc[64] = 0xC2; sc[65] = 0x0C; sc[66] = 0x00;                            // ret12
+    // ---- شل‌کد داینامیک: cmp/jne → [TLS callbacks...] → entry → status → زنجیره ----
+    // st: 0=never ran / 1=entered / 2=entry returned
+    std::vector<uint8_t> sc;
+    auto put8 = [&](uint8_t v) { sc.push_back(v); };
+    auto put32 = [&](uint32_t v) {
+        sc.push_back((uint8_t)(v & 0xFF));
+        sc.push_back((uint8_t)((v >> 8) & 0xFF));
+        sc.push_back((uint8_t)((v >> 16) & 0xFF));
+        sc.push_back((uint8_t)((v >> 24) & 0xFF));
+    };
+    // push0; push1; push base; mov eax,fn; call eax  (stdcall12 bytes)
+    auto pushArgsCall = [&](uint32_t fn) {
+        put8(0x6A); put8(0x00);
+        put8(0x6A); put8(0x01);
+        put8(0x68); put32((uint32_t)base);
+        put8(0xB8); put32(fn);
+        put8(0xFF); put8(0xD0);
+    };
 
-    if (!driver::write_buffer(scA, sc, 71)) {
+    size_t cmpPos = sc.size();
+    put8(0x83); put8(0x3D); put32(0); put8(0x00);        // cmp [st],0  (abs patched)
+    size_t jnePos = sc.size();
+    put8(0x75); put8(0x00);                              // jne chain   (rel patched)
+    size_t mov1Pos = sc.size();
+    put8(0xC7); put8(0x05); put32(0); put32(1);          // mov [st],1  (abs patched)
+
+    for (uintptr_t cb : tlsCbs)                          // TLS callbacks (اگه بود)
+        pushArgsCall((uint32_t)cb);
+    pushArgsCall((uint32_t)entry);                       // entry(base, ATTACH, NULL)
+
+    size_t mov2Pos = sc.size();
+    put8(0xC7); put8(0x05); put32(0); put32(2);          // mov [st],2  (abs patched)
+
+    size_t chainPos = sc.size();                         // ← مقصد jne
+    for (int i = 0; i < 3; i++) {                        // push [esp+0xC] ×3
+        put8(0xFF); put8(0x74); put8(0x24); put8(0x0C);
+    }
+    put8(0x6A); put8(0x00);                              // push0
+    size_t callPos = sc.size();
+    put8(0xE8); put32(0);                                // call CNH (rel patched)
+    put8(0xC2); put8(0x0C); put8(0x00);                  // ret12
+
+    size_t stPos = sc.size();
+    put32(0);                                            // st = 0
+
+    // ---- پچ‌ها ----
+    uint32_t stAbs = (uint32_t)(scA + stPos);
+    *(uint32_t*)&sc[cmpPos + 2] = stAbs;
+    *(uint32_t*)&sc[mov1Pos + 2] = stAbs;
+    *(uint32_t*)&sc[mov2Pos + 2] = stAbs;
+    int jneRel = (int)chainPos - (int)(jnePos + 2);
+    if (jneRel < 0 || jneRel > 127) {
+        JLog("[map] shellcode: jne out of range (too many TLS callbacks?)");
+        return false;
+    }
+    sc[jnePos + 1] = (uint8_t)jneRel;
+    *(int32_t*)&sc[callPos + 1] =
+        (int32_t)((int64_t)cnh - (int64_t)(scA + callPos + 5));
+
+    if (sc.size() > 128) {
+        JLogf("[map] shellcode too big: %u bytes", (unsigned)sc.size());
+        return false;
+    }
+    JLogf("[map] entry shellcode: %u bytes, %u TLS callback(s) + entry",
+        (unsigned)sc.size(), (unsigned)tlsCbs.size());
+    if (!driver::write_buffer(scA, sc.data(), (DWORD)sc.size())) {
         JLogf("[map] sc write GLE=%lu", GetLastError());
         return false;
     }
@@ -965,7 +1077,7 @@ static bool HookCallEntry(uint32_t pid, uintptr_t base, uintptr_t entry, uint32_
     for (int i = 0; i < 200 && st != 2; i++) { // حداکثر ~10 ثانیه
         PostThreadMessageW(g_hook_tid, WM_NULL, 0, 0);
         Sleep(50);
-        driver::read_buffer(scA + 67, &st, sizeof(st));
+        driver::read_buffer(scA + stPos, &st, sizeof(st));
     }
     UnhookWindowsHookEx(hh);
     if (outStatus) *outStatus = st;
@@ -1078,11 +1190,12 @@ int wmain(int argc, wchar_t** argv)
             JLog("[map] cannot read d3dref9.dll file");
         } else {
             uintptr_t mmBase = 0, mmEntry = 0;
-            if (ManualMapImage(pid, dllFile, &mmBase, &mmEntry)) {
+            std::vector<uintptr_t> tlsCbs;
+            if (ManualMapImage(pid, dllFile, &mmBase, &mmEntry, &tlsCbs)) {
                 JLogf("[4/7] manual map OK: image=0x%llX entry=0x%llX",
                     (unsigned long long)mmBase, (unsigned long long)mmEntry);
                 uint32_t mst = 0;
-                if (HookCallEntry(pid, mmBase, mmEntry, &mst)) {
+                if (HookCallEntry(pid, mmBase, mmEntry, tlsCbs, &mst)) {
                     injected = true;
                     JLogf("[5/7] entry executed: status=%u%s", mst,
                         AttachEventExists() ? " + DllMain event OK" : "");
