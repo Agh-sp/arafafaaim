@@ -2117,32 +2117,55 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 	return endsceneo(pDevice);
 }
 
+// خودِ DLL — برای پیدا کردن پوشهٔ خودش (internal\ کنار kminject.exe)
+static HMODULE g_selfMod = NULL;
+
+static std::string SelfLogFile(const char* name) {
+	if (!g_selfMod) return "";
+	char mod[MAX_PATH] = { 0 };
+	if (!GetModuleFileNameA(g_selfMod, mod, MAX_PATH)) return "";
+	std::string m(mod);
+	size_t pos = m.find_last_of('\\');
+	if (pos == std::string::npos) return "";
+	return m.substr(0, pos + 1) + name;
+}
+
 void LogMessage(const std::string& message) {
-	// اول %TEMP% — بازی پشت BE معمولاً نمی‌تونه C:\Users\Public رو بنویسه
-	// (silent failure)؛ اینجوری لاگ داخل بازی هم دیده می‌شه
+	std::string line = "[" + std::to_string(GetTickCount()) + "ms] " + message;
+
+	//1) کنار خود DLL — همان internal\kminject.log (با ایجکتور یکی)
+	std::string self = SelfLogFile("kminject.log");
+	if (!self.empty()) {
+		std::ofstream f(self, std::ios_base::app);
+		if (f.is_open()) { f << line << std::endl; f.close(); return; }
+	}
+	//2) %TEMP% اگه پوشهٔ پروژه برای بازی نوشتنی نبود
 	char tempPath[MAX_PATH];
 	DWORD n = GetTempPathA(MAX_PATH, tempPath);
 	if (n && n < MAX_PATH) {
-		std::string tp = std::string(tempPath) + "che2323at.log";
-		std::ofstream tf(tp, std::ios_base::app);
-		if (tf.is_open()) {
-			tf << "[" << GetTickCount() << "ms] " << message << std::endl;
-			tf.close();
-		}
+		std::ofstream tf(std::string(tempPath) + "kminject.log", std::ios_base::app);
+		if (tf.is_open()) { tf << line << std::endl; tf.close(); return; }
 	}
+	//3) مسیر قدیمی
 	std::ofstream logFile("C:\\Users\\Public\\che2323at.log", std::ios_base::app);
-	if (logFile.is_open()) {
-		logFile << "[" << GetTickCount() << "ms] " << message << std::endl;
-		logFile.close();
-	}
+	if (logFile.is_open()) { logFile << line << std::endl; logFile.close(); }
 }
 DWORD WINAPI GU(LPVOID)
 {
 	// هیچ درخواست سروری/چک لایسنسی وجود ندارد — مستقیم شروع کن و ادامه بده.
 	LogMessage("GU: start (offline)");
 	Sleep(10000);
-	while (!GetModuleHandleA("d3d9.dll")) {
-		Sleep(200);
+	LogMessage("GU: waiting for d3d9.dll...");
+	{
+		int waits = 0;
+		while (!GetModuleHandleA("d3d9.dll")) {
+			Sleep(200);
+			if (++waits > 150) { // ~30 ثانیه
+				LogMessage("GU: d3d9.dll NOT loaded in game after 30s - wrong graphics API?");
+				MessageBoxA(NULL, "d3d9.dll not found in the game after 30s.\nGame may not use DirectX9.", "d3dref9", MB_OK | MB_ICONERROR);
+				return 0;
+			}
+		}
 	}
 	LogMessage("GU: d3d9 loaded");
 	AckBase = (DWORD)GetModuleHandleA("acknex.dll");
@@ -2272,6 +2295,7 @@ extern "C" __declspec(dllexport)
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH:
+		g_selfMod = hModule;
 		// first proof-of-life line: DLL actually got loaded (proxy or injector)
 		LogMessage("DllMain: PROCESS_ATTACH (dll loaded into game)");
 		CreateThread(NULL, 0, GU, NULL, 0, NULL);
