@@ -674,7 +674,27 @@ int wmain(int argc, wchar_t** argv)
     // 13 ثانیه صبر تا GU از Sleep اولیه بیرون بیاد و خطوطش رو بنویسه،
     // بعد لاگ سمت بازی (TEMP/Public که بازی نوشته) رو همین‌جا اضافه کن
     JLogf("[info] waiting 13s for in-game init, then merging game log...");
-    Sleep(13000);
+    {
+        // سیگنال‌های زندهٔ DLL (بدون فایل — اگه بازی نوشتن فایل رو بلوک کنه هم کار می‌کنه)
+        const char* names[2] = { "Local\\che_dll_attach", "Local\\che_dll_hooks" };
+        const char* labels[2] = { "DllMain-attach", "hooks-OK" };
+        bool found[2] = { false, false };
+        DWORD t0 = GetTickCount();
+        for (int i = 0; i < 26; i++) { // ~13 ثانیه با فاصلهٔ 500ms
+            for (int s = 0; s < 2; s++) {
+                if (found[s]) continue;
+                HANDLE ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, names[s]);
+                if (ev) {
+                    found[s] = true;
+                    CloseHandle(ev);
+                    JLogf("[probe] %s signal: FOUND after %.1fs", labels[s], (GetTickCount() - t0) / 1000.0);
+                }
+            }
+            Sleep(500);
+        }
+        if (!found[0]) JLogf("[probe] DllMain-attach signal: NOT FOUND (DllMain never ran?)");
+        if (!found[1]) JLogf("[probe] hooks-OK signal: NOT FOUND (GU stuck before hooks)");
+    }
     MergeGameLogs();
     JLogf("[info] DONE - full log (injector + game): %s", g_logPath);
     return 0;
