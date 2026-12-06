@@ -161,12 +161,16 @@ static bool FindDrvSys(wchar_t* out, size_t cch)
 // ---- make sure livaexternal.sys is loaded (auto-kdmapper if needed) -------
 static bool EnsureDriver()
 {
-    if (driver::find_driver()) {
-        JLog("[1/7] driver: already loaded");
+    if (driver::find_driver() && driver::is_new_driver()) {
+        JLog("[1/7] driver: loaded (new IOCTLs ready)");
         return true;
     }
 
-    JLog("[1/7] driver: not loaded - trying kdmapper automatically...");
+    if (driver::is_connected()) {
+        JLog("[1/7] driver: OLD instance loaded - running kdmapper with new drv.sys ...");
+    } else {
+        JLog("[1/7] driver: not loaded - trying kdmapper automatically...");
+    }
 
     wchar_t km[MAX_PATH], drv[MAX_PATH];
     if (!FindKdmapper(km, MAX_PATH)) {
@@ -198,7 +202,11 @@ static bool EnsureDriver()
         JLog("[FAIL] driver still not loaded after kdmapper (check its console output / run as Admin)");
         return false;
     }
-    JLog("[1/7] driver: loaded OK (kdmapper)");
+    if (!driver::is_new_driver()) {
+        JLog("[FAIL] still the OLD driver - reboot once, then run kdmapper + kminject again");
+        return false;
+    }
+    JLog("[1/7] driver: loaded OK (new IOCTLs via kdmapper)");
     return true;
 }
 
@@ -255,7 +263,11 @@ int wmain(int argc, wchar_t** argv)
     // ---- target kernel32 + LoadLibraryW -----------------------------------
     uintptr_t tK32 = driver::module_base(pid, L"kernel32.dll");
     if (!tK32) {
-        JLog("[FAIL] module_base(kernel32.dll) failed in target");
+        DWORD gle = GetLastError();
+        if (gle == KMI_ERROR_OLD_DRIVER)
+            JLog("[FAIL] OLD driver (no code_mb) - kminject should have auto-upgraded; re-run me");
+        else
+            JLogf("[FAIL] module_base(kernel32.dll) failed in target, GLE=%lu", gle);
         return 1;
     }
 

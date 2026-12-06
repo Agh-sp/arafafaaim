@@ -12,25 +12,35 @@ bool is_connected() {
 }
 
 bool find_driver() {
-    driver_handle = CreateFileW(
-        DRIVER_DEVICE,
-        GENERIC_READ | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-        nullptr,
-        OPEN_EXISTING,
-        0,
-        nullptr
-    );
-
-    if (driver_handle == INVALID_HANDLE_VALUE || !driver_handle) {
-        // خطا اینجا پرینت نمی‌شود تا هر ۳ ثانیه در کنسول اسپم نشود؛
-        // SetupDriverForPid در main.cpp یک‌بار با GetLastError لاگ می‌کند
+    // بستن هندل قبلی (در صورت فراخوانی دوباره)
+    if (is_connected()) {
+        CloseHandle(driver_handle);
         driver_handle = INVALID_HANDLE_VALUE;
-        return false;
     }
 
-    std::cout << "[driver] Handle to livaexternal.sys opened successfully." << std::endl;
-    return true;
+    // اول livaexternal2 (درایور جدید/جایگزین) — بعد livaexternal (اصلی/قدیمی)
+    const wchar_t* devices[] = { L"\\\\.\\livaexternal2", DRIVER_DEVICE };
+    for (int i = 0; i < 2; i++) {
+        HANDLE h = CreateFileW(
+            devices[i],
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nullptr,
+            OPEN_EXISTING,
+            0,
+            nullptr
+        );
+        if (h != INVALID_HANDLE_VALUE && h) {
+            driver_handle = h;
+            std::cout << "[driver] opened " << (i == 0 ? "livaexternal2 (new)" : "livaexternal") << std::endl;
+            return true;
+        }
+    }
+
+    // خطا اینجا پرینت نمی‌شود تا هر ۳ ثانیه در کنسول اسپم نشود؛
+    // kminject/zulaext یک‌بار با GetLastError لاگ می‌کنند
+    driver_handle = INVALID_HANDLE_VALUE;
+    return false;
 }
 
 bool read_buffer(uintptr_t address, void* buffer, DWORD size)
@@ -186,6 +196,12 @@ uintptr_t module_base(uint32_t pid, const wchar_t* name)
     DWORD bytes = 0;
     if (!DeviceIoControl(driver_handle, CTL_CODE_MB, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr))
         return 0;
+
+    // درایور قدیمی: TRUE با0 بایت → پایه صفر برمی‌گردد
+    if (bytes < sizeof(MB_REQUEST)) {
+        SetLastError(KMI_ERROR_OLD_DRIVER);
+        return 0;
+    }
 
     return (uintptr_t)req.base;
 }

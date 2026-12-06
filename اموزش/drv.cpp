@@ -496,6 +496,14 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 
 	status = IoCreateDevice(drv_obj, 0, &name, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE, &device_obj);
 
+	if (!NT_SUCCESS(status)) {
+		// نمونهٔ قدیمی هنوز لوده (اسم اشغاله) → با اسم جدید بالا بیا تا
+		// IOCTLهای جدید بدون reboot هم در دسترس باشن
+		RtlInitUnicodeString(&name, L"\\Device\\livaexternal2");
+		RtlInitUnicodeString(&link, L"\\DosDevices\\livaexternal2");
+		status = IoCreateDevice(drv_obj, 0, &name, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE, &device_obj);
+	}
+
 	if (!NT_SUCCESS(status))
 		return status;
 
