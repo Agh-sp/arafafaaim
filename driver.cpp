@@ -1,5 +1,6 @@
 #include "driver.h"
 #include <iostream>
+#include <wchar.h>
 
 namespace driver {
 
@@ -94,6 +95,93 @@ uintptr_t find_image(uint32_t pid) {
         return 0;
     }
     return (uintptr_t)image_address;
+}
+
+bool alloc_memory(uint32_t pid, uint64_t size, uintptr_t* out_address)
+{
+    if (!out_address || size == 0) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+    if (!is_connected()) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return false;
+    }
+
+    ALLOC_REQUEST req = { 0 };
+    req.security   = CODE_SECURITY;
+    req.process_id = (INT32)pid;
+    req.size       = size;
+    req.address    = 0;
+
+    DWORD bytes = 0;
+    // هم ورودی هم خروجی: کرنل آدرس را در همین بافر برمی‌گرداند
+    if (!DeviceIoControl(driver_handle, CTL_CODE_ALLOC, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr))
+        return false;
+
+    *out_address = (uintptr_t)req.address;
+    return *out_address != 0;
+}
+
+bool write_buffer(uintptr_t address, const void* data, DWORD size)
+{
+    if (!data || size == 0) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+    if (!is_connected()) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return false;
+    }
+    if (!process_id) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+
+    const uint8_t* src = (const uint8_t*)data;
+    DWORD done = 0;
+    while (done < size)
+    {
+        uintptr_t cur = address + done;
+        // هر درخواست نباید از مرز صفحه ۴KB عبور کند (محدودیت frw در drv.cpp)
+        DWORD pageLeft = 0x1000u - (DWORD)(cur & 0xFFFu);
+        DWORD chunk = size - done;
+        if (chunk > pageLeft)
+            chunk = pageLeft;
+
+        RW_REQUEST req = { 0 };
+        req.security   = CODE_SECURITY;
+        req.process_id = (INT32)process_id;
+        req.address    = (ULONGLONG)cur;
+        req.buffer     = (ULONGLONG)(uintptr_t)(src + done);
+        req.size       = chunk;
+        req.write      = TRUE;
+
+        DWORD bytes = 0;
+        if (!DeviceIoControl(driver_handle, CTL_CODE_RW, &req, sizeof(req), nullptr, 0, &bytes, nullptr))
+            return false;
+
+        done += chunk;
+    }
+    return true;
+}
+
+uintptr_t module_base(uint32_t pid, const wchar_t* name)
+{
+    if (!is_connected() || !name || !name[0])
+        return 0;
+
+    MB_REQUEST req = { 0 };
+    req.security   = CODE_SECURITY;
+    req.process_id = (INT32)pid;
+    req.base       = 0;
+    wcsncpy_s(req.name, name, _TRUNCATE);
+
+    DWORD bytes = 0;
+    if (!DeviceIoControl(driver_handle, CTL_CODE_MB, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr))
+        return 0;
+
+    return (uintptr_t)req.base;
 }
 
 } // namespace driver

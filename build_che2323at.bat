@@ -30,20 +30,24 @@ set LIBS=d3d9.lib d3dx9.lib winmm.lib kernel32.lib user32.lib gdi32.lib shell32.
 cd /d "%~dp0Che2323at"
 if not exist build mkdir build
 
-echo [1/3] Compiling d3dref9.dll ...
+echo [1/4] Compiling d3dref9.dll ...
 "%CL_PATH%" %CFLAGS% %INCLUDES% main.cpp Fonts.cpp xor1h.cpp imgui\imgui.cpp imgui\imgui_draw.cpp imgui\imgui_impl_dx9.cpp imgui\imgui_impl_win32.cpp imgui\imgui_widgets.cpp detours-src\detours.cpp detours-src\disasm.cpp detours-src\disolx86.cpp detours-src\modules.cpp detours-src\image.cpp detours-src\creatwth.cpp
 if errorlevel 1 goto error
 
-echo [2/3] Linking d3dref9.dll ...
+echo [2/4] Linking d3dref9.dll ...
 "%LINK_PATH%" /DLL /OUT:..\d3dref9.dll %LIBPATHS% build\main.obj build\Fonts.obj build\xor1h.obj build\imgui.obj build\imgui_draw.obj build\imgui_impl_dx9.obj build\imgui_impl_win32.obj build\imgui_widgets.obj build\detours.obj build\disasm.obj build\disolx86.obj build\modules.obj build\image.obj build\creatwth.obj %LIBS%
 if errorlevel 1 goto error
 
-echo [3/3] Building injector.exe ...
+echo [3/4] Building injector.exe ...
 "%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /Fobuild\ /Fe:..\injector.exe injector.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
 if errorlevel 1 goto error
 
+echo [4/4] Building kminject.exe ...
+"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /Fobuild\ /Fe:..\kminject.exe ..\kminject.cpp ..\driver.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
+if errorlevel 1 goto error
+
 echo.
-echo Build complete: d3dref9.dll + injector.exe
+echo Build complete: d3dref9.dll + injector.exe + kminject.exe
 goto end
 
 :error

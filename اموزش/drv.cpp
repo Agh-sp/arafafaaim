@@ -33,6 +33,8 @@ extern "C" NTSTATUS NTAPI ZwQuerySystemInformation(SYSTEM_INFORMATION_CLASS syst
 
 #define code_rw CTL_CODE(FILE_DEVICE_UNKNOWN, 0x75, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_ba CTL_CODE(FILE_DEVICE_UNKNOWN, 0x76, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+#define code_alloc CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+#define code_mb CTL_CODE(FILE_DEVICE_UNKNOWN, 0x78, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_security 0x85b3e12
 #define win_1803 17134
 #define win_1809 17763
@@ -64,6 +66,22 @@ typedef struct _ga {
 	INT32 security;
 	ULONGLONG* address;
 } ga, * pga;
+
+// تخصیص حافظه در پروسهٔ هدف (کرنل — بدون VirtualAllocEx کاربری)
+typedef struct _alloc {
+	INT32 security;
+	INT32 process_id;
+	ULONGLONG size;     // ورودی: اندازه
+	ULONGLONG address;  // خروجی: آدرس در پروسهٔ هدف
+} alloc, * palloc;
+
+// پیدا کردن پایهٔ یک ماژول داخل پروسهٔ هدف (پیمایش VA + نام فایل تصویر)
+typedef struct _mb {
+	INT32 security;
+	INT32 process_id;
+	ULONGLONG base;     // خروجی
+	WCHAR name[64];     // ورودی: مثل L"kernel32.dll"
+} mb, * pmb;
 
 NTSTATUS read(PVOID target_address, PVOID buffer, SIZE_T size, SIZE_T* bytes_read) {
 	MM_COPY_ADDRESS to_read = { 0 };
@@ -243,6 +261,115 @@ NTSTATUS fba(pba x) {
 	return STATUS_SUCCESS;
 }
 
+NTSTATUS falloc(palloc x) {
+	if (x->security != code_security)
+		return STATUS_UNSUCCESSFUL;
+
+	if (!x->process_id || !x->size || x->size > 0x40000000ull)
+		return STATUS_UNSUCCESSFUL;
+
+	PEPROCESS process = NULL;
+	NTSTATUS pst = PsLookupProcessByProcessId((HANDLE)x->process_id, &process);
+	if (!NT_SUCCESS(pst) || !process)
+		return STATUS_UNSUCCESSFUL;
+
+	KAPC_STATE apc;
+	KeStackAttachProcess(process, &apc);
+
+	PVOID base = NULL;
+	SIZE_T size = (SIZE_T)x->size;
+	NTSTATUS st = ZwAllocateVirtualMemory(NtCurrentProcess(), &base, 0, &size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+
+	KeUnstackDetachProcess(&apc);
+	ObDereferenceObject(process);
+
+	if (!NT_SUCCESS(st) || !base)
+		return STATUS_UNSUCCESSFUL;
+
+	x->address = (ULONGLONG)base;
+	return STATUS_SUCCESS;
+}
+
+// آیا us به suffix ختم می‌شده؟ (بدون در نظر گرفتن حروف بزرگ/کوچک + مرز "\")
+static BOOLEAN ends_with_i(PUNICODE_STRING us, PUNICODE_STRING suffix) {
+	if (us->Length < suffix->Length || !us->Buffer)
+		return FALSE;
+
+	USHORT off = us->Length - suffix->Length;
+	if (off > 0) {
+		WCHAR prev = us->Buffer[(off / sizeof(WCHAR)) - 1];
+		if (prev != L'\\' && prev != L'/')
+			return FALSE;
+	}
+
+	UNICODE_STRING tail;
+	tail.Buffer = us->Buffer + (off / sizeof(WCHAR));
+	tail.Length = suffix->Length;
+	tail.MaximumLength = suffix->Length;
+	return RtlEqualUnicodeString(&tail, suffix, TRUE);
+}
+
+NTSTATUS fmb(pmb x) {
+	if (x->security != code_security)
+		return STATUS_UNSUCCESSFUL;
+
+	if (!x->process_id || !x->name[0])
+		return STATUS_UNSUCCESSFUL;
+
+	PEPROCESS process = NULL;
+	NTSTATUS pst = PsLookupProcessByProcessId((HANDLE)x->process_id, &process);
+	if (!NT_SUCCESS(pst) || !process)
+		return STATUS_UNSUCCESSFUL;
+
+	UNICODE_STRING want;
+	RtlInitUnicodeString(&want, x->name);
+
+	KAPC_STATE apc;
+	KeStackAttachProcess(process, &apc);
+
+	ULONGLONG found = 0;
+	ULONG_PTR lastBase = 0;
+
+	for (ULONG_PTR va = 0x10000; va < 0x7FFE0000; ) {
+		MEMORY_BASIC_INFORMATION mbi;
+		SIZE_T retLen = 0;
+		NTSTATUS q = ZwQueryVirtualMemory(NtCurrentProcess(), (PVOID)va, MemoryBasicInformation, &mbi, sizeof(mbi), &retLen);
+		if (!NT_SUCCESS(q))
+			break;
+
+		if (mbi.State == MEM_COMMIT && mbi.Type == MEM_IMAGE &&
+			mbi.AllocationBase && (ULONG_PTR)mbi.AllocationBase != lastBase) {
+			lastBase = (ULONG_PTR)mbi.AllocationBase;
+
+			UCHAR fnbuf[sizeof(UNICODE_STRING) + 520];
+			RtlZeroMemory(fnbuf, sizeof(fnbuf));
+			SIZE_T flen = 0;
+			if (NT_SUCCESS(ZwQueryVirtualMemory(NtCurrentProcess(), mbi.AllocationBase,
+				MemoryMappedFilenameInformation, fnbuf, sizeof(fnbuf) - sizeof(WCHAR), &flen))) {
+				PUNICODE_STRING fname = (PUNICODE_STRING)fnbuf;
+				if (ends_with_i(fname, &want)) {
+					found = (ULONGLONG)mbi.AllocationBase;
+					break;
+				}
+			}
+		}
+
+		ULONG_PTR next = (ULONG_PTR)mbi.BaseAddress + (ULONG_PTR)mbi.RegionSize;
+		if (next <= va)
+			break;
+		va = next;
+	}
+
+	KeUnstackDetachProcess(&apc);
+	ObDereferenceObject(process);
+
+	if (!found)
+		return STATUS_NOT_FOUND;
+
+	x->base = found;
+	return STATUS_SUCCESS;
+}
+
 NTSTATUS io_controller(PDEVICE_OBJECT device_obj, PIRP irp) {
 	UNREFERENCED_PARAMETER(device_obj);
 
@@ -272,6 +399,32 @@ NTSTATUS io_controller(PDEVICE_OBJECT device_obj, PIRP irp) {
 
 			status = fba(req);
 			bytes = sizeof(_ba);
+		}
+		else
+		{
+			status = STATUS_INFO_LENGTH_MISMATCH;
+			bytes = 0;
+		}
+	}
+	else if (code == code_alloc) {
+		if (size == sizeof(_alloc)) {
+			palloc req = (palloc)(irp->AssociatedIrp.SystemBuffer);
+
+			status = falloc(req);
+			bytes = sizeof(_alloc);
+		}
+		else
+		{
+			status = STATUS_INFO_LENGTH_MISMATCH;
+			bytes = 0;
+		}
+	}
+	else if (code == code_mb) {
+		if (size == sizeof(_mb)) {
+			pmb req = (pmb)(irp->AssociatedIrp.SystemBuffer);
+
+			status = fmb(req);
+			bytes = sizeof(_mb);
 		}
 		else
 		{

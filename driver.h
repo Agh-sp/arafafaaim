@@ -17,6 +17,8 @@
 
 #define CTL_CODE_RW   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x75, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CTL_CODE_BA   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x76, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+#define CTL_CODE_ALLOC CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+#define CTL_CODE_MB    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x78, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CODE_SECURITY 0x85b3e12
 
 typedef struct _RW_REQUEST {
@@ -39,11 +41,30 @@ typedef struct _BA_REQUEST {
     ULONGLONG address; // آدرس بافر مقصد (بدون اشاره‌گر — layout ثابت)
 } BA_REQUEST, *PBA_REQUEST;
 
+// تخصیص حافظه در پروسهٔ هدف — معادل VirtualAllocEx از داخل کرنل
+// (BE تخصیص کاربری رو با gle=5 رد می‌کرد؛ این مسیر از آن عبور می‌کند)
+typedef struct _ALLOC_REQUEST {
+    INT32  security;
+    INT32  process_id;
+    ULONGLONG size;    // ورودی
+    ULONGLONG address; // خروجی
+} ALLOC_REQUEST, *PALLOC_REQUEST;
+
+// پیدا کردن پایهٔ ماژول (مثلاً kernel32.dll) داخل پروسهٔ هدف
+typedef struct _MB_REQUEST {
+    INT32  security;
+    INT32  process_id;
+    ULONGLONG base;    // خروجی
+    WCHAR  name[64];   // ورودی
+} MB_REQUEST, *PMB_REQUEST;
+
 // گارد سازگاری با کرنل x64: درایور InputBufferLength را دقیقاً با sizeof ساختار خودش
 // مقایسه می‌کند (وگرنه STATUS_INFO_LENGTH_MISMATCH و شکست بی‌صدا). این static_assertها
 // هر تغییری در layout را همان موقع بیلد متوقف می‌کنند.
 static_assert(sizeof(RW_REQUEST) == 40, "RW_REQUEST must be 40 bytes to match kernel _rw");
 static_assert(sizeof(BA_REQUEST) == 16, "BA_REQUEST must be 16 bytes to match kernel _ba");
+static_assert(sizeof(ALLOC_REQUEST) == 24, "ALLOC_REQUEST must be 24 bytes to match kernel _alloc");
+static_assert(sizeof(MB_REQUEST) == 144, "MB_REQUEST must be 144 bytes to match kernel _mb");
 
 namespace driver {
 
@@ -89,5 +110,16 @@ bool write(uintptr_t address, const T& value) {
 // دریافت آدرس پایه تصویر اصلی پروسه (zula.exe) از طریق درایور
 // (PsGetProcessSectionBaseAddress در کرنل — بدون ReadProcessMemory/PEB)
 uintptr_t find_image(uint32_t pid);
+
+// تخصیص حافظه در پروسهٔ هدف از داخل کرنل (جایگزین VirtualAllocEx مسدودشده)
+// در صورت موفقیت آدرس در پروسهٔ هدف برمی‌گردد
+bool alloc_memory(uint32_t pid, uint64_t size, uintptr_t* out_address);
+
+// نوشتن بافر در پروسهٔ هدف از طریق درایور — تقسیم‌بندی شده تا هر درخواست
+// داخل یک صفحهٔ ۴KB بماند (محدودیت frw). از process_id سراسری استفاده می‌کند.
+bool write_buffer(uintptr_t address, const void* data, DWORD size);
+
+// پایهٔ یک ماژول (مثل L"kernel32.dll") داخل پروسهٔ هدف — صفر اگر پیدا نشود
+uintptr_t module_base(uint32_t pid, const wchar_t* name);
 
 } // namespace driver
