@@ -2118,7 +2118,18 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 }
 
 void LogMessage(const std::string& message) {
-	// مسیر قبلی (C:\path_to_log\) وجود نداشت و لاگ هیچ‌وقت نوشته نمی‌شد
+	// اول %TEMP% — بازی پشت BE معمولاً نمی‌تونه C:\Users\Public رو بنویسه
+	// (silent failure)؛ اینجوری لاگ داخل بازی هم دیده می‌شه
+	char tempPath[MAX_PATH];
+	DWORD n = GetTempPathA(MAX_PATH, tempPath);
+	if (n && n < MAX_PATH) {
+		std::string tp = std::string(tempPath) + "che2323at.log";
+		std::ofstream tf(tp, std::ios_base::app);
+		if (tf.is_open()) {
+			tf << "[" << GetTickCount() << "ms] " << message << std::endl;
+			tf.close();
+		}
+	}
 	std::ofstream logFile("C:\\Users\\Public\\che2323at.log", std::ios_base::app);
 	if (logFile.is_open()) {
 		logFile << "[" << GetTickCount() << "ms] " << message << std::endl;
@@ -2240,12 +2251,14 @@ DWORD WINAPI GU(LPVOID)
 	}
 	if (DetourTransactionCommit() != NO_ERROR) {
 		LogMessage("GU: DetourTransactionCommit FAILED");
+		MessageBoxA(NULL, "GU FAILED: DetourTransactionCommit failed\nsee %TEMP%\\che2323at.log", "d3dref9", MB_OK | MB_ICONERROR);
 		d3ddev->Release();
 		d3d->Release();
 		DestroyWindow(d3dpp.hDeviceWindow);
 		return 0;
 	}
 	LogMessage("GU: hooks attached OK - menu key: INSERT");
+	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
 
 	d3ddev->Release();
 	d3d->Release();
