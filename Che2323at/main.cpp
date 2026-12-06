@@ -19,6 +19,9 @@
 
 LPDIRECT3DTEXTURE9 DrawCursor;
 
+// تعریف نزدیک GU است؛ LoopMatrix (خط ~۵۴۰) زودتر صداش می‌زنه
+void LogMessage(const std::string& message);
+
 const char* entity_handle;
 uint32_t LocalPlayer = NULL;
 #define isLocalPlayer ((strstr(entity_handle, "FPS_")) && (strstr(entity_handle, "MESH.M")))
@@ -539,16 +542,30 @@ void DrawESPBox(Vector Head, Vector Foot, Vector dwColor)
 
 void LoopMatrix()
 {
+	static bool loggedValid = false;
+	int waitLog = 0;
 	while (true)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		// اگه acknex هنوز لود نشده، اصلاً دست نزن (کرش می‌داد)
+		if (AckBase < 0x10000) {
+			if (++waitLog >= 5000) { LogMessage("LoopMatrix: acknex.dll NOT loaded yet"); waitLog = 0; }
+			continue;
+		}
 		// هر بار اشاره‌گر رو تازه بخون؛ اگه null/نامعتبر بود رد شو (جلوگیری از کرش)
 		uint32_t matrix_ptr = *(uint32_t*)(AckBase + 0x243F8C); //5916C0 //0x246FF4
 		if (matrix_ptr == 0 || matrix_ptr < 0x10000)
+		{
+			if (++waitLog >= 5000) { LogMessage("LoopMatrix: view-matrix not ready yet"); waitLog = 0; }
 			continue;
+		}
+		waitLog = 0;
 		D3DXMATRIX Draw = *(D3DXMATRIX*)(matrix_ptr);
 		if (Draw._44 != 0.0f)
+		{
 			TempMatrix = Draw;
+			if (!loggedValid) { LogMessage("LoopMatrix: view-matrix OK"); loggedValid = true; }
+		}
 		else
 			Draw = TempMatrix;
 	}
@@ -2104,23 +2121,43 @@ void LogMessage(const std::string& message) {
 	// مسیر قبلی (C:\path_to_log\) وجود نداشت و لاگ هیچ‌وقت نوشته نمی‌شد
 	std::ofstream logFile("C:\\Users\\Public\\che2323at.log", std::ios_base::app);
 	if (logFile.is_open()) {
-		logFile << message << std::endl;
+		logFile << "[" << GetTickCount() << "ms] " << message << std::endl;
 		logFile.close();
 	}
 }
 DWORD WINAPI GU(LPVOID)
 {
 	// هیچ درخواست سروری/چک لایسنسی وجود ندارد — مستقیم شروع کن و ادامه بده.
+	LogMessage("GU: start (offline)");
 	Sleep(10000);
 	while (!GetModuleHandleA("d3d9.dll")) {
 		Sleep(200);
 	}
+	LogMessage("GU: d3d9 loaded");
 	AckBase = (DWORD)GetModuleHandleA("acknex.dll");
 	RefreshEngineFns();
+	{
+		int resolved = 0;
+		if (engine_getscript) resolved++;
+		if (engine_getvar) resolved++;
+		if (vec_to_angle) resolved++;
+		if (ent_next) resolved++;
+		if (c_trace) resolved++;
+		if (vec_for_ent) resolved++;
+		if (vec_to_ent) resolved++;
+		if (ent_file) resolved++;
+		if (vec_diff) resolved++;
+		if (vec_set) resolved++;
+		char stage[128];
+		wsprintfA(stage, "GU: acknex=%p engine_fns=%d/10", (void*)AckBase, resolved);
+		LogMessage(stage);
+	}
 	std::thread(LoopMatrix).detach();
+	LogMessage("GU: LoopMatrix thread started");
 	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	if (d3d == NULL)
 	{
+		LogMessage("GU: Direct3DCreate9 FAILED");
 		MessageBoxA(NULL, "Direct3D Initialization Failed!", "Error", MB_OK | MB_ICONERROR);
 		return 0;
 	}
@@ -2138,11 +2175,13 @@ DWORD WINAPI GU(LPVOID)
 		D3DCREATE_SOFTWARE_VERTEXPROCESSING, &d3dpp, &d3ddev);
 	if (result != D3D_OK || d3ddev == NULL)
 	{
+		LogMessage("GU: CreateDevice FAILED (dummy device)");
 		MessageBoxA(NULL, "Failed to create D3D Device!", "Error", MB_OK | MB_ICONERROR);
 		if (d3d) d3d->Release();
 		DestroyWindow(d3dpp.hDeviceWindow);
 		return 0;
 	}
+	LogMessage("GU: dummy device OK, attaching hooks...");
 #if defined _M_X64
 	DWORD64* dVtable = (DWORD64*)d3ddev;
 	dVtable = (DWORD64*)dVtable[0];
@@ -2163,6 +2202,7 @@ DWORD WINAPI GU(LPVOID)
 	Reset_orig = (Reset)dVtable[16];
 	Sleep(2000);
 	if (DetourTransactionBegin() != NO_ERROR) {
+		LogMessage("GU: DetourTransactionBegin FAILED");
 		MessageBoxA(NULL, "Failed to begin detour transaction", "Error", MB_OK | MB_ICONERROR);
 		d3ddev->Release();
 		d3d->Release();
@@ -2171,40 +2211,41 @@ DWORD WINAPI GU(LPVOID)
 	}
 	DetourUpdateThread(GetCurrentThread());
 	if (DetourAttach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook) != NO_ERROR) {
-		OutputDebugStringA("Failed to hook SetStreamSource\n");
+		LogMessage("GU: hook FAILED SetStreamSource");
 		DetourTransactionAbort();
 	}
 	if (DetourAttach(&(LPVOID&)SetVertexDeclaration_orig, (PBYTE)SetVertexDeclaration_hook) != NO_ERROR) {
-		OutputDebugStringA("Failed to hook SetVertexDeclaration\n");
+		LogMessage("GU: hook FAILED SetVertexDeclaration");
 		DetourTransactionAbort();
 	}
 	if (DetourAttach(&(LPVOID&)SetVertexShader_orig, (PBYTE)SetVertexShader_hook) != NO_ERROR) {
-		OutputDebugStringA("Failed to hook SetVertexShader\n");
+		LogMessage("GU: hook FAILED SetVertexShader");
 		DetourTransactionAbort();
 	}
 	if (DetourAttach(&(LPVOID&)draww, (PBYTE)drawindexed) != NO_ERROR) {
-		OutputDebugStringA("Failed to hook DrawIndexedPrimitive\n");
+		LogMessage("GU: hook FAILED DrawIndexedPrimitive");
 		DetourTransactionAbort();
 	}
 	if (DetourAttach(&(LPVOID&)presento, (PBYTE)presentt) != NO_ERROR) {
-		OutputDebugStringA("Failed to hook Present\n");
+		LogMessage("GU: hook FAILED Present");
 		DetourTransactionAbort();
 	}
 	if (DetourAttach(&(LPVOID&)Reset_orig, (PBYTE)Reset_hook) != NO_ERROR) {
-		OutputDebugStringA("Failed to hook Reset\n");
+		LogMessage("GU: hook FAILED Reset");
 		DetourTransactionAbort();
 	}
 	if (DetourAttach(&(LPVOID&)endsceneo, (PBYTE)endscenee) != NO_ERROR) {
-		OutputDebugStringA("Failed to hook EndScene\n");
+		LogMessage("GU: hook FAILED EndScene");
 		DetourTransactionAbort();
 	}
 	if (DetourTransactionCommit() != NO_ERROR) {
-		OutputDebugStringA("Failed to commit detour transaction\n");
+		LogMessage("GU: DetourTransactionCommit FAILED");
 		d3ddev->Release();
 		d3d->Release();
 		DestroyWindow(d3dpp.hDeviceWindow);
 		return 0;
 	}
+	LogMessage("GU: hooks attached OK - menu key: INSERT");
 
 	d3ddev->Release();
 	d3d->Release();
