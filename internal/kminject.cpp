@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <wchar.h>
+#include <string.h> // _stricmp/strncpy در هاک IAT
 #include "driver.h"
 
 #define LOG_FILE "C:\\Users\\Public\\che2323at.log"
@@ -228,6 +229,110 @@ static bool EnsureDriver()
     return true;
 }
 
+// ---- fallback execution: IAT hook — بازی خودش LoadLibraryW را صدا می‌زند ---
+// (APIهای ساخت ترد از ntoskrnl حذف شدن → ترد جدیدی نمی‌سازیم؛ یکی از
+// توابعی که بازی مدام صدا می‌زند (GetTickCount و ...) را هاک می‌کنیم)
+static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
+{
+    uintptr_t zbase = driver::module_base(pid, L"zula.exe");
+    if (!zbase) { JLog("[hook] zula.exe base not found"); return false; }
+    JLogf("[hook] zula.exe @ 0x%llX", (unsigned long long)zbase);
+
+    IMAGE_DOS_HEADER dos;
+    if (!driver::read_buffer(zbase, &dos, sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE) {
+        JLog("[hook] bad DOS header"); return false;
+    }
+    IMAGE_NT_HEADERS32 nt;
+    if (!driver::read_buffer(zbase + dos.e_lfanew, &nt, sizeof(nt)) || nt.Signature != IMAGE_NT_SIGNATURE) {
+        JLog("[hook] bad NT header"); return false;
+    }
+
+    uint32_t impRva = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    if (!impRva) { JLog("[hook] no import directory"); return false; }
+
+    static const char* wantFns[] = {
+        "GetTickCount", "GetTickCount64", "QueryPerformanceCounter",
+        "timeGetTime", "GetAsyncKeyState", "PeekMessageA",
+        "GetLocalTime", "GetSystemTimeAsFileTime", "Sleep"
+    };
+
+    uint32_t iatVa = 0, origFn = 0;
+    char foundName[64] = { 0 };
+    for (uint32_t di = 0; di < 128 && !iatVa; di++) {
+        IMAGE_IMPORT_DESCRIPTOR desc;
+        if (!driver::read_buffer(zbase + impRva + di * sizeof(desc), &desc, sizeof(desc))) break;
+        if (!desc.FirstThunk) break;
+        uint32_t ilt = desc.OriginalFirstThunk ? desc.OriginalFirstThunk : desc.FirstThunk;
+        for (uint32_t ti = 0; ti < 512; ti++) {
+            IMAGE_THUNK_DATA32 thunk;
+            if (!driver::read_buffer(zbase + ilt + ti * 4, &thunk, 4)) break;
+            if (!thunk.u1.AddressOfData) break;
+            if (thunk.u1.Ordinal & IMAGE_ORDINAL_FLAG32) continue;
+            char fname[64] = { 0 };
+            if (!driver::read_buffer(zbase + thunk.u1.AddressOfData + 2, fname, sizeof(fname) - 1)) continue;
+            for (size_t w = 0; w < sizeof(wantFns) / sizeof(wantFns[0]); w++) {
+                if (_stricmp(fname, wantFns[w]) == 0) {
+                    uint32_t slot = (uint32_t)(zbase + desc.FirstThunk + ti * 4);
+                    uint32_t cur = 0;
+                    if (!driver::read_buffer(slot, &cur, 4) || !cur) break;
+                    iatVa = slot; origFn = cur;
+                    strncpy(foundName, fname, sizeof(foundName) - 1);
+                    break;
+                }
+            }
+            if (iatVa) break;
+        }
+    }
+    if (!iatVa || !origFn) { JLog("[hook] no suitable import found in zula.exe IAT"); return false; }
+    if (targetLLW > 0xFFFFFFFFull || remotePath > 0xFFFFFFFFull || origFn > 0xFFFFFFFFull) {
+        JLog("[hook] address above4GB - x86 shellcode cannot use it"); return false;
+    }
+    JLogf("[hook] IAT slot for %s @ 0x%X -> orig 0x%X", foundName, iatVa, origFn);
+
+    // RWX buffer for shellcode (falloc = PAGE_EXECUTE_READWRITE + fault-in)
+    uintptr_t scA = 0;
+    if (!driver::alloc_memory(pid, (uint64_t)64, &scA) || !scA) {
+        JLogf("[hook] shellcode alloc GLE=%lu", GetLastError()); return false;
+    }
+    JLogf("[hook] shellcode @ 0x%llX", (unsigned long long)scA);
+    if (scA > 0xFFFFFFFFull) { JLog("[hook] shellcode above4GB"); return false; }
+
+    // x86 shellcode: cmp [flag],0 / jne orig / mov [flag],1 / push path /
+    //                call LoadLibraryW / jmp orig / flag:0
+    // layout: 0..6 cmp |7..8 jne(+0x14→29) |9..18 mov |19..23 push |
+    //         24..28 call |29..33 jmp |34..37 flag
+    unsigned char scb[40] = { 0 };
+    uint32_t flagAbs = (uint32_t)(scA + 34);
+    scb[0] = 0x83; scb[1] = 0x3D; *(uint32_t*)&scb[2] = flagAbs; scb[6] = 0x00;
+    scb[7] = 0x75; scb[8] = 0x14;
+    scb[9] = 0xC7; scb[10] = 0x05; *(uint32_t*)&scb[11] = flagAbs; *(uint32_t*)&scb[15] = 1;
+    scb[19] = 0x68; *(uint32_t*)&scb[20] = (uint32_t)remotePath;
+    scb[24] = 0xE8; *(int32_t*)&scb[25] = (int32_t)((int64_t)targetLLW - (int64_t)(scA + 29));
+    scb[29] = 0xE9; *(int32_t*)&scb[30] = (int32_t)((int64_t)origFn - (int64_t)(scA + 34));
+
+    if (!driver::write_buffer(scA, scb, 38)) {
+        JLogf("[hook] shellcode write GLE=%lu", GetLastError()); return false;
+    }
+    unsigned char rb[40] = { 0 };
+    if (!driver::read_buffer(scA, rb, 38)) { JLog("[hook] shellcode read failed"); return false; }
+    for (int k = 0; k < 38; k++) if (rb[k] != scb[k]) { JLog("[hook] shellcode read-back mismatch"); return false; }
+
+    // patch IAT (صفحه ReadOnly — درایور با CR0.WP می‌نویسد)
+    uint32_t sc32 = (uint32_t)scA;
+    if (!driver::write_buffer(iatVa, &sc32, 4)) {
+        JLogf("[hook] IAT patch GLE=%lu", GetLastError()); return false;
+    }
+    uint32_t chk = 0;
+    if (!driver::read_buffer(iatVa, &chk, 4) || chk != sc32) {
+        JLog("[hook] IAT patch read-back mismatch"); return false;
+    }
+    JLog("[hook] IAT patched - waiting for the game to call it...");
+
+    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dref9.dll"); i++)
+        Sleep(500);
+    return driver::module_base(pid, L"d3dref9.dll") != 0;
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     SetConsoleTitleW(L"internal loader");
@@ -330,16 +435,20 @@ int wmain(int argc, wchar_t** argv)
     JLogf("[4/7] remote buffer=0x%llX (%zu bytes) - path written + read-back OK",
         (unsigned long long)remote, bytesW);
 
-    // ---- create the thread IN-KERNEL (BE blocks usermode CreateRemoteThread)
+    // ---- create the thread IN-KERNEL first (BE blocks usermode CRT);
+    //      if the OS removed all thread APIs (GLE=127) or BE blocks it →
+    //      fall back to the IAT hook (game calls LoadLibraryW itself)
     if (!driver::create_thread(pid, targetLLW, remote)) {
         DWORD gle = GetLastError();
-        if (gle == KMI_ERROR_OLD_DRIVER)
-            JLog("[FAIL] driver is OLD (no code_exec) - rebuild drv.sys + kdmapper again");
-        else
-            JLogf("[FAIL] kernel thread create GLE=%lu", gle);
-        return 1;
+        JLogf("[info] kernel thread create GLE=%lu - falling back to IAT hook", gle);
+        if (!IatHookExec(pid, targetLLW, remote)) {
+            JLog("[FAIL] IAT hook fallback failed (see [hook] lines above)");
+            return 1;
+        }
+        JLog("[5/7] IAT hook executed LoadLibraryW (no thread needed)");
+    } else {
+        JLog("[5/7] kernel thread started - LoadLibraryW running...");
     }
-    JLog("[5/7] kernel thread started (ZwCreateThreadEx) - LoadLibraryW running...");
 
     // ---- verify (poll up to10s while LoadLibrary finishes) ------------------
     uintptr_t verify = 0;

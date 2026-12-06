@@ -31,6 +31,8 @@ extern "C" NTSTATUS NTAPI IoCreateDriver(PUNICODE_STRING DriverName, PDRIVER_INI
 extern "C" PVOID NTAPI PsGetProcessSectionBaseAddress(PEPROCESS Process);
 extern "C" NTSTATUS NTAPI ZwQuerySystemInformation(SYSTEM_INFORMATION_CLASS systemInformationClass, PVOID systemInformation, ULONG systemInformationLength, PULONG returnLength);
 
+#include <intrin.h> // __readcr0/__writecr0/_disable — برای نوشتن صفحههای ReadOnly
+
 #define code_rw CTL_CODE(FILE_DEVICE_UNKNOWN, 0x75, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_ba CTL_CODE(FILE_DEVICE_UNKNOWN, 0x76, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_alloc CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
@@ -251,8 +253,19 @@ NTSTATUS frw(prw x) {
 		KAPC_STATE wapc;
 		KeStackAttachProcess(process, &wapc);
 		NTSTATUS wst = STATUS_SUCCESS;
+		// CR0.WP موقتاً خاموش تا صفحههای ReadOnly (IAT/.rdata) هم قابل
+		// نوشتن بشن — بدون این، پچ کردن IAT بازی #PF می‌خورد
 		__try {
-			RtlCopyMemory((PVOID)(ULONG_PTR)x->address, tmp, (SIZE_T)x->size);
+			_disable();
+			ULONG64 cr0 = __readcr0();
+			__writecr0(cr0 & ~0x10000ull);
+			__try {
+				RtlCopyMemory((PVOID)(ULONG_PTR)x->address, tmp, (SIZE_T)x->size);
+			}
+			__finally {
+				__writecr0(cr0);
+				_enable();
+			}
 		}
 		__except (EXCEPTION_EXECUTE_HANDLER) {
 			wst = STATUS_ACCESS_VIOLATION;
