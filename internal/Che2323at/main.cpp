@@ -2190,7 +2190,7 @@ DWORD WINAPI GU(LPVOID)
 			Sleep(200);
 			if (++waits > 150) { // ~30 ثانیه
 				LogMessage("GU: d3d9.dll NOT loaded in game after 30s - wrong graphics API?");
-				MessageBoxA(NULL, "d3d9.dll not found in the game after 30s.\nGame may not use DirectX9.", "d3dref9", MB_OK | MB_ICONERROR);
+				MessageBoxA(NULL, "d3d9.dll not found in the game after 30s.\nGame may not use DirectX9.", "d3dx9_47", MB_OK | MB_ICONERROR);
 				return 0;
 			}
 		}
@@ -2302,7 +2302,7 @@ DWORD WINAPI GU(LPVOID)
 	}
 	if (DetourTransactionCommit() != NO_ERROR) {
 		LogMessage("GU: DetourTransactionCommit FAILED");
-		MessageBoxA(NULL, "GU FAILED: DetourTransactionCommit failed\nsee %TEMP%\\che2323at.log", "d3dref9", MB_OK | MB_ICONERROR);
+		MessageBoxA(NULL, "GU FAILED: DetourTransactionCommit failed\nsee %TEMP%\\che2323at.log", "d3dx9_47", MB_OK | MB_ICONERROR);
 		d3ddev->Release();
 		d3d->Release();
 		DestroyWindow(d3dpp.hDeviceWindow);
@@ -2314,7 +2314,7 @@ DWORD WINAPI GU(LPVOID)
 	if (s_evHooks) SetEvent(s_evHooks);
 	// تگ بصری روی عنوان پنجرهٔ بازی — اگه دیدی یعنی کد DLL داره اجرا می‌شه
 	EnumWindows(TagWindowTitle, (LPARAM)GetCurrentProcessId());
-	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
+	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dx9_47", MB_OK | MB_ICONINFORMATION);
 
 	d3ddev->Release();
 	d3d->Release();
