@@ -186,7 +186,9 @@ static bool EnsureDriver()
 
     wchar_t cmd[MAX_PATH * 2 + 16];
     swprintf_s(cmd, L"\"%s\" \"%s\"", km, drv);
-    JLogf("running: %ls", cmd);
+    wchar_t wmsg[MAX_PATH * 2 + 32];
+    swprintf_s(wmsg, L"running: %s", cmd);
+    JLogw(wmsg);
 
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = { 0 };
@@ -203,7 +205,12 @@ static bool EnsureDriver()
         return false;
     }
     if (!driver::is_new_driver()) {
-        JLog("[FAIL] still the OLD driver - reboot once, then run kdmapper + kminject again");
+        JLog("[FAIL] kdmapper did NOT upgrade the driver.");
+        JLog("       most likely the game/BattlEye was already running (blocks kdmapper).");
+        JLog("       1) close the game + its launcher completely");
+        JLog("       2) run kdmapper manually with repo\\...\\x64\\Release\\drv.sys");
+        JLog("       3) start the game, then run kminject again");
+        JLog("       (paste the kdmapper console output if it still fails)");
         return false;
     }
     JLog("[1/7] driver: loaded OK (new IOCTLs via kdmapper)");
