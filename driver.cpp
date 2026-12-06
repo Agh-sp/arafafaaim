@@ -18,9 +18,10 @@ bool find_driver() {
         driver_handle = INVALID_HANDLE_VALUE;
     }
 
-    // اول livaexternal2 (درایور جدید/جایگزین) — بعد livaexternal (اصلی/قدیمی)
-    const wchar_t* devices[] = { L"\\\\.\\livaexternal2", DRIVER_DEVICE };
-    for (int i = 0; i < 2; i++) {
+    // جدیدترین نسخه اول: هر rebuild در حالی که نسل‌های قبل لودن، اسم جدید
+    // می‌گیرد (livaexternal → livaexternal2 → livaexternal3)
+    const wchar_t* devices[] = { L"\\\\.\\livaexternal3", L"\\\\.\\livaexternal2", DRIVER_DEVICE };
+    for (int i = 0; i < 3; i++) {
         HANDLE h = CreateFileW(
             devices[i],
             GENERIC_READ | GENERIC_WRITE,
@@ -32,7 +33,7 @@ bool find_driver() {
         );
         if (h != INVALID_HANDLE_VALUE && h) {
             driver_handle = h;
-            std::cout << "[driver] opened " << (i == 0 ? "livaexternal2 (new)" : "livaexternal") << std::endl;
+            std::cout << "[driver] opened " << (i == 0 ? "livaexternal3" : i == 1 ? "livaexternal2" : "livaexternal") << std::endl;
             return true;
         }
     }

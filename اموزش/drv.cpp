@@ -285,6 +285,18 @@ NTSTATUS falloc(palloc x) {
 	SIZE_T size = (SIZE_T)x->size;
 	NTSTATUS st = ZwAllocateVirtualMemory(NtCurrentProcess(), &base, 0, &size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
 
+	// fault-in کردن صفحه‌ها: PTEهای demand-zero هنوز present نیستن و
+	// translate_linear صفر برمی‌گردونه → frw شکست → GLE=31 روی اولین write
+	if (NT_SUCCESS(st) && base) {
+		for (SIZE_T off = 0; off < size; off += PAGE_SIZE) {
+			__try {
+				*(volatile UCHAR*)((ULONG_PTR)base + off) = 0;
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {
+			}
+		}
+	}
+
 	KeUnstackDetachProcess(&apc);
 	ObDereferenceObject(process);
 
@@ -491,23 +503,29 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 	NTSTATUS status = { };
 	PDEVICE_OBJECT device_obj = { };
 
-	RtlInitUnicodeString(&name, L"\\Device\\livaexternal");
-	RtlInitUnicodeString(&link, L"\\DosDevices\\livaexternal");
+	// نسل‌های قبلی ممکنه هنوز لود باشن (بدون reboot) → اولین اسم آزاد رو بگیر
+	// تا آخرین نسخهٔ درایور همیشه قابل دسترس باشه
+	const wchar_t* dev_names[] = {
+		L"\\Device\\livaexternal",
+		L"\\Device\\livaexternal2",
+		L"\\Device\\livaexternal3"
+	};
+	const wchar_t* sym_names[] = {
+		L"\\DosDevices\\livaexternal",
+		L"\\DosDevices\\livaexternal2",
+		L"\\DosDevices\\livaexternal3"
+	};
 
-	status = IoCreateDevice(drv_obj, 0, &name, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE, &device_obj);
-
-	if (!NT_SUCCESS(status)) {
-		// نمونهٔ قدیمی هنوز لوده (اسم اشغاله) → با اسم جدید بالا بیا تا
-		// IOCTLهای جدید بدون reboot هم در دسترس باشن
-		RtlInitUnicodeString(&name, L"\\Device\\livaexternal2");
-		RtlInitUnicodeString(&link, L"\\DosDevices\\livaexternal2");
+	status = STATUS_OBJECT_NAME_COLLISION;
+	for (int i = 0; i < 3; i++) {
+		RtlInitUnicodeString(&name, dev_names[i]);
+		RtlInitUnicodeString(&link, sym_names[i]);
 		status = IoCreateDevice(drv_obj, 0, &name, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE, &device_obj);
+		if (NT_SUCCESS(status)) {
+			status = IoCreateSymbolicLink(&link, &name);
+			break;
+		}
 	}
-
-	if (!NT_SUCCESS(status))
-		return status;
-
-	status = IoCreateSymbolicLink(&link, &name);
 
 	if (!NT_SUCCESS(status))
 		return status;
