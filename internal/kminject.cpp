@@ -1080,6 +1080,13 @@ static bool HookCallEntry(uint32_t pid, uintptr_t base, uintptr_t entry,
         driver::read_buffer(scA + stPos, &st, sizeof(st));
     }
     UnhookWindowsHookEx(hh);
+
+    // استیلث (روش charliewolfe): صفر کردن شل‌کد بعد از اجرا تا امضا نمونه
+    {
+        std::vector<uint8_t> zeros(sc.size(), 0);
+        if (driver::write_buffer(scA, zeros.data(), (DWORD)zeros.size()))
+            JLog("[map] shellcode zeroed after use");
+    }
     if (outStatus) *outStatus = st;
     JLogf("[map] entry-call status=%u (2=DllMain returned) event=%s",
         st, AttachEventExists() ? "YES" : "no");
@@ -1169,6 +1176,36 @@ int wmain(int argc, wchar_t** argv)
 
     // ===== مسیر اول (روش charliewolfe420★): manual map + صدا زن مستقیم entry =====
     // LoadLibrary اینجا اصلاً استفاده نمی‌شه → نه برخورد اسمی SysWOW64، نه چک لودر BE
+    // ---- تایمینگ اینجکت (بر اساس مطالعهٔ RunBE / HadockKali / charliewolfe / SWH-Injector) ----
+    // نتیجهٔ مشترک همهٔ اونا: منتظر «پنجرهٔ بازی» بمون (حلقهٔ پیام باید بچرخه تا هوک
+    // fire بشه) و ریس با BE نکن — مشکل فایل محتوا-محوره (BEDaisy) نه تایمینگ.
+    // این پروب تایمینگ واقعی zula رو لاگ می‌کنه تا بعداً دقیق‌تر تصمیم بگیریم:
+    {
+        DWORD t0 = GetTickCount();
+        int lastMask = -1;
+        for (int i = 0; i < 40; i++) { // حداکثر20 ثانیه برای پنجره
+            g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
+            EnumWindows(EnumWndForTid, 0);
+            bool win = g_hook_tid != 0;
+            bool be = driver::module_base(pid, L"BEClient.dll") != 0 ||
+                      driver::module_base(pid, L"BattleEye_Client.dll") != 0;
+            bool d3 = driver::module_base(pid, L"d3d9.dll") != 0;
+            int mask = (win ? 4 : 0) | (be ? 2 : 0) | (d3 ? 1 : 0);
+            if (mask != lastMask) {
+                JLogf("[time] t=%2lus  window=%s  BEClient=%s  d3d9=%s",
+                    (unsigned long)((GetTickCount() - t0) / 1000),
+                    win ? "Y" : "N", be ? "Y" : "N", d3 ? "Y" : "N");
+                lastMask = mask;
+            }
+            if (win) break;
+            Sleep(500);
+        }
+        if (g_hook_tid)
+            JLogf("[time] window ready (thread %u) -> injection point (روش همهٔ اینجکتورها: بعد از پنجره)", g_hook_tid);
+        else
+            JLog("[time] no window after20s - hook will fire later when window appears");
+    }
+
     bool injected = false;
     {
         std::vector<uint8_t> dllFile;
