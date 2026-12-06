@@ -311,6 +311,10 @@ int wmain(int argc, wchar_t** argv)
         }
         return 1;
     }
+    if (remote > 0x7FFFFFFFull) {
+        JLogf("[FAIL] kernel buffer 0x%llX is above4GB - x86 target cannot use it", remote);
+        return 1;
+    }
     if (!driver::write_buffer(remote, full, (DWORD)bytesW)) {
         JLogf("[FAIL] write_buffer GLE=%lu", GetLastError());
         return 1;
