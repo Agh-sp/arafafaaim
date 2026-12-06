@@ -39,7 +39,7 @@ echo [2/3] Linking che2323at.dll ...
 if errorlevel 1 goto error
 
 echo [3/3] Building injector.exe ...
-"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /D_USE_MATH_DEFINES /std:c++17 /W3 /EHsc /Fobuild\ /Fe:..\injector.exe /SUBSYSTEM:CONSOLE injector.cpp kernel32.lib
+"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /Fobuild\ /Fe:..\injector.exe injector.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
 if errorlevel 1 goto error
 
 echo.
