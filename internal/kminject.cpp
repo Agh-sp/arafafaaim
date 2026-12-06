@@ -605,8 +605,9 @@ int wmain(int argc, wchar_t** argv)
 
     // جلوگیری از تزریق تکراری به همون پروسه: LoadLibrary دومی هیچ کاری
     // نمی‌کنه (DllMain دوباره اجرا نمی‌شه) → فقط باعث سردرگمی میشه
-    if (driver::module_base(pid, L"d3dref9.dll")) {
-        JLog("[FAIL] d3dref9.dll ALREADY loaded in this game process:");
+    uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
+    if (pre) {
+        JLogf("[FAIL] d3dref9.dll ALREADY loaded in this game process: base=0x%llX", (unsigned long long)pre);
         LogModulePaths(pid, L"d3dref9.dll");
         JLog("[FAIL] If path=F:\\Zula\\Game\\... -> old sideload copy: DELETE that file.");
         JLog("[FAIL] If path=...\\internal\\... -> truly injected: close zula.exe, start fresh.");
