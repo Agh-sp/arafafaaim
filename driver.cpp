@@ -119,6 +119,12 @@ bool alloc_memory(uint32_t pid, uint64_t size, uintptr_t* out_address)
     if (!DeviceIoControl(driver_handle, CTL_CODE_ALLOC, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr))
         return false;
 
+    // درایور قدیمی: IOCTL رو نمی‌شناسه → موفق برمی‌گرده ولی0 بایت کپی می‌کنه
+    if (bytes < sizeof(ALLOC_REQUEST)) {
+        SetLastError(ERROR_OLD_DRIVER);
+        return false;
+    }
+
     *out_address = (uintptr_t)req.address;
     return *out_address != 0;
 }

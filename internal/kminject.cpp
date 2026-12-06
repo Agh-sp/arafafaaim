@@ -1,0 +1,336 @@
+// ============================================================================
+// kminject.exe — unified internal loader (professional edition)
+//   * kernel path via livaexternal.sys (KDMapper) — bypasses BE's usermode
+//     VirtualAllocEx block (gle=5) by allocating inside the target from kernel
+//   * zero-arg full auto: waits for the game, auto-starts kdmapper if the
+//     driver is not loaded, injects the DLL that sits next to this exe
+//   * every step prints [..]/[OK]/[FAIL] and appends to
+//     C:\Users\Public\che2323at.log
+//
+// usage:
+//   kminject.exe                    auto: zula.exe + d3dref9.dll (next to exe)
+//   kminject.exe <file.dll>         auto process, explicit dll
+//   kminject.exe <process.exe>      explicit process, auto dll
+//   kminject.exe <process.exe> <file.dll>   explicit both (legacy)
+// ============================================================================
+#include <windows.h>
+#include <tlhelp32.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <wchar.h>
+#include "driver.h"
+
+#define LOG_FILE "C:\\Users\\Public\\che2323at.log"
+
+static void JLog(const char* msg)
+{
+    printf("[kminject] %s\n", msg);
+    FILE* f = fopen(LOG_FILE, "a");
+    if (f) {
+        fprintf(f, "[kminject] %s\n", msg);
+        fclose(f);
+    }
+}
+
+static void JLogf(const char* fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    JLog(buf);
+}
+
+static bool EndsWithI(const wchar_t* s, const wchar_t* suffix)
+{
+    size_t ls = wcslen(s), lf = wcslen(suffix);
+    if (ls < lf) return false;
+    return _wcsicmp(s + ls - lf, suffix) == 0;
+}
+
+static bool FileExists(const wchar_t* p)
+{
+    DWORD a = GetFileAttributesW(p);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static void ExeDir(wchar_t* out, size_t cch)
+{
+    GetModuleFileNameW(NULL, out, (DWORD)cch);
+    wchar_t* slash = wcsrchr(out, L'\\');
+    if (slash) *slash = 0;
+}
+
+// ---- find pid (waits up to timeout_ms for the process to appear) ----------
+static DWORD FindPidWait(const wchar_t* name, DWORD timeout_ms)
+{
+    DWORD waited = 0;
+    bool announced = false;
+    while (waited <= timeout_ms) {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W pe;
+            pe.dwSize = sizeof(pe);
+            DWORD pid = 0;
+            if (Process32FirstW(snap, &pe)) {
+                do {
+                    if (_wcsicmp(pe.szExeFile, name) == 0) {
+                        pid = pe.th32ProcessID;
+                        break;
+                    }
+                } while (Process32NextW(snap, &pe));
+            }
+            CloseHandle(snap);
+            if (pid) return pid;
+        }
+        if (!announced) {
+            JLogf("waiting for %ls ... (up to %lus)", name, (unsigned long)(timeout_ms / 1000));
+            announced = true;
+        }
+        Sleep(500);
+        waited += 500;
+    }
+    return 0;
+}
+
+// ---- locate kdmapper.exe --------------------------------------------------
+static bool FindKdmapper(wchar_t* out, size_t cch)
+{
+    wchar_t dir[MAX_PATH];
+    ExeDir(dir, MAX_PATH);
+
+    // next to this exe / repo root
+    const wchar_t* names[] = { L"kdmapper_Release.exe", L"kdmapper.exe" };
+    for (int i = 0; i < 2; i++) {
+        wchar_t c[MAX_PATH];
+        swprintf_s(c, L"%s\\%s", dir, names[i]);
+        if (FileExists(c)) { wcsncpy_s(out, cch, c, _TRUNCATE); return true; }
+        swprintf_s(c, L"%s\\..\\%s", dir, names[i]);
+        if (FileExists(c)) { wcsncpy_s(out, cch, c, _TRUNCATE); return true; }
+    }
+
+    // %USERPROFILE%\Downloads (typical manual download locations)
+    const wchar_t* up = _wgetenv(L"USERPROFILE");
+    if (up) {
+        wchar_t c[MAX_PATH];
+        swprintf_s(c, L"%s\\Downloads\\KDMapper-master\\kdmapper\\x64\\Release\\kdmapper_Release.exe", up);
+        if (FileExists(c)) { wcsncpy_s(out, cch, c, _TRUNCATE); return true; }
+        swprintf_s(c, L"%s\\Downloads\\kdmapper_Release.exe", up);
+        if (FileExists(c)) { wcsncpy_s(out, cch, c, _TRUNCATE); return true; }
+    }
+    return false;
+}
+
+// ---- locate newest drv.sys under repo root (any subdir, newest wins) ------
+static bool FindDrvSys(wchar_t* out, size_t cch)
+{
+    wchar_t dir[MAX_PATH];
+    ExeDir(dir, MAX_PATH);              // <repo>\internal
+    wchar_t root[MAX_PATH];
+    swprintf_s(root, L"%s\\..", dir);   // <repo>
+
+    wchar_t pattern[MAX_PATH];
+    swprintf_s(pattern, L"%s\\*", root);
+
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+
+    ULONGLONG bestTime = 0;
+    bool found = false;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        if (fd.cFileName[0] == L'.') continue;
+
+        wchar_t cand[MAX_PATH];
+        swprintf_s(cand, L"%s\\%s\\x64\\Release\\drv.sys", root, fd.cFileName);
+        if (FileExists(cand)) {
+            ULONGLONG t = ((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+            if (t >= bestTime) {
+                bestTime = t;
+                wcsncpy_s(out, cch, cand, _TRUNCATE);
+                found = true;
+            }
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+}
+
+// ---- make sure livaexternal.sys is loaded (auto-kdmapper if needed) -------
+static bool EnsureDriver()
+{
+    if (driver::find_driver()) {
+        JLog("[1/7] driver: already loaded");
+        return true;
+    }
+
+    JLog("[1/7] driver: not loaded - trying kdmapper automatically...");
+
+    wchar_t km[MAX_PATH], drv[MAX_PATH];
+    if (!FindKdmapper(km, MAX_PATH)) {
+        JLog("[FAIL] kdmapper not found (looked: next to exe, repo root, %USERPROFILE%\\Downloads)");
+        JLog("       run it manually: kdmapper_Release.exe <path>\\drv.sys");
+        return false;
+    }
+    if (!FindDrvSys(drv, MAX_PATH)) {
+        JLog("[FAIL] drv.sys not found under repo (expected */x64/Release/drv.sys)");
+        JLog("       rebuild it: msbuild amozesh\\drv.vcxproj /p:Configuration=Release /p:Platform=x64");
+        return false;
+    }
+
+    wchar_t cmd[MAX_PATH * 2 + 16];
+    swprintf_s(cmd, L"\"%s\" \"%s\"", km, drv);
+    JLogf("running: %ls", cmd);
+
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi = { 0 };
+    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
+        JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", GetLastError());
+        return false;
+    }
+    WaitForSingleObject(pi.hProcess, 20000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+
+    if (!driver::find_driver()) {
+        JLog("[FAIL] driver still not loaded after kdmapper (check its console output / run as Admin)");
+        return false;
+    }
+    JLog("[1/7] driver: loaded OK (kdmapper)");
+    return true;
+}
+
+int wmain(int argc, wchar_t** argv)
+{
+    SetConsoleTitleW(L"internal loader");
+    printf("============================================\n");
+    printf(" internal loader  (kernel injection path)\n");
+    printf("============================================\n");
+
+    // ---- resolve process name + dll path from args ------------------------
+    const wchar_t* procName = L"zula.exe";
+    wchar_t dllPath[MAX_PATH] = { 0 };
+    wchar_t defDll[MAX_PATH];
+
+    if (argc == 2) {
+        if (EndsWithI(argv[1], L".dll")) {
+            wcsncpy_s(dllPath, argv[1], _TRUNCATE);
+        } else {
+            procName = argv[1];
+        }
+    } else if (argc >= 3) {
+        procName = argv[1];
+        wcsncpy_s(dllPath, argv[2], _TRUNCATE);
+    }
+
+    if (!dllPath[0]) {
+        // default: d3dref9.dll next to this exe (internal\d3dref9.dll)
+        ExeDir(defDll, MAX_PATH);
+        wcscat_s(defDll, L"\\d3dref9.dll");
+        wcsncpy_s(dllPath, defDll, _TRUNCATE);
+    }
+
+    wchar_t full[MAX_PATH];
+    if (!GetFullPathNameW(dllPath, MAX_PATH, full, NULL) ||
+        GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES) {
+        JLogf("[FAIL] dll not found: %ls (build first: internal\\build_internal.bat)", dllPath);
+        return 1;
+    }
+    JLogf("dll: %ls", full);
+
+    // ---- wait for the game -------------------------------------------------
+    DWORD pid = FindPidWait(procName, 30000);
+    if (!pid) {
+        JLogf("[FAIL] %ls not found after30s - start the game first", procName);
+        return 1;
+    }
+    JLogf("[2/7] game: %ls pid=%lu", procName, pid);
+
+    // ---- driver ------------------------------------------------------------
+    if (!EnsureDriver()) return 1;
+    driver::process_id = pid;
+
+    // ---- target kernel32 + LoadLibraryW -----------------------------------
+    uintptr_t tK32 = driver::module_base(pid, L"kernel32.dll");
+    if (!tK32) {
+        JLog("[FAIL] module_base(kernel32.dll) failed in target");
+        return 1;
+    }
+
+    HMODULE localK32 = GetModuleHandleW(L"kernel32.dll");
+    FARPROC localLLW = GetProcAddress(localK32, "LoadLibraryW");
+    if (!localK32 || !localLLW) {
+        JLog("[FAIL] GetProcAddress(LoadLibraryW) failed locally");
+        return 1;
+    }
+    uintptr_t targetLLW = tK32 + ((uintptr_t)localLLW - (uintptr_t)localK32);
+    JLogf("[3/7] kernel32@target=0x%llX  LoadLibraryW=0x%llX",
+        (unsigned long long)tK32, (unsigned long long)targetLLW);
+
+    // ---- kernel alloc + write path ----------------------------------------
+    size_t bytesW = (wcslen(full) + 1) * sizeof(wchar_t);
+    uintptr_t remote = 0;
+    if (!driver::alloc_memory(pid, (uint64_t)bytesW, &remote)) {
+        DWORD gle = GetLastError();
+        if (gle == ERROR_OLD_DRIVER) {
+            JLog("[FAIL] driver is OLD - rebuild drv.sys (new IOCTL missing) with msbuild, then re-run kdmapper");
+        } else {
+            JLogf("[FAIL] kernel alloc GLE=%lu (BE may block this too)", gle);
+        }
+        return 1;
+    }
+    if (!driver::write_buffer(remote, full, (DWORD)bytesW)) {
+        JLogf("[FAIL] write_buffer GLE=%lu", GetLastError());
+        return 1;
+    }
+    JLogf("[4/7] remote buffer=0x%llX (%zu bytes) - path written",
+        (unsigned long long)remote, bytesW);
+
+    // ---- create the thread in the game ------------------------------------
+    HANDLE proc = OpenProcess(
+        PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
+        PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
+        FALSE, pid);
+    if (!proc) {
+        JLogf("[FAIL] OpenProcess GLE=%lu (run as Administrator)", GetLastError());
+        return 1;
+    }
+
+    HANDLE th = CreateRemoteThread(proc, NULL, 0,
+        (LPTHREAD_START_ROUTINE)targetLLW, (LPVOID)remote, 0, NULL);
+    if (!th) {
+        JLogf("[FAIL] CreateRemoteThread GLE=%lu (BE may block thread creation)", GetLastError());
+        CloseHandle(proc);
+        return 1;
+    }
+
+    DWORD wait = WaitForSingleObject(th, 20000);
+    DWORD code = 0;
+    GetExitCodeThread(th, &code);
+    CloseHandle(th);
+    CloseHandle(proc);
+
+    if (wait != WAIT_OBJECT_0) {
+        JLog("[FAIL] LoadLibrary thread did not finish in20s");
+        return 1;
+    }
+    if (!code) {
+        JLog("[FAIL] LoadLibraryW returned NULL (BE file-block or dll failed to load)");
+        return 1;
+    }
+    JLogf("[5/7] LoadLibraryW OK, module base=0x%lX", code);
+
+    // ---- verify ------------------------------------------------------------
+    uintptr_t verify = driver::module_base(pid, L"d3dref9.dll");
+    if (!verify) {
+        JLog("[6/7] VERIFY FAIL: d3dref9.dll not in target module list");
+        return 1;
+    }
+    JLogf("[6/7] VERIFY OK: d3dref9.dll @ 0x%llX", (unsigned long long)verify);
+
+    JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
+    printf("\n>>> SUCCESS - menu key: INSERT\n");
+    return 0;
+}

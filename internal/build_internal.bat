@@ -1,8 +1,8 @@
 @echo off
 setlocal
 rem ============================================================
-rem  بیلد پروژهٔ internal (Che2323at) → d3dref9.dll + injector.exe
-rem  خروجی در ریشهٔ ریپو ساخته می‌شود.
+rem  بیلد پروژهٔ internal (پوشه internal/) → d3dref9.dll + injector.exe + kminject.exe
+rem  خروجی در همین پوشهٔ internal ساخته می‌شود. (external دست نمی‌خوره)
 rem  پیش‌نیاز: همون محیطی که build.bat کار می‌کنه (VS18 + WDK/SDK
 rem  + DirectX SDK June 2010 که build.bat هم ازش استفاده می‌کنه).
 rem ============================================================
@@ -39,15 +39,16 @@ echo [2/4] Linking d3dref9.dll ...
 if errorlevel 1 goto error
 
 echo [3/4] Building injector.exe ...
-"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /Fobuild\ /Fe:..\injector.exe injector.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
+"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /Fobuild\ /Fe:..\injector.exe ..\injector.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
 if errorlevel 1 goto error
 
 echo [4/4] Building kminject.exe ...
-"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /Fobuild\ /Fe:..\kminject.exe ..\kminject.cpp ..\driver.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
+"%CL_PATH%" /O2 /D_CRT_SECURE_NO_WARNINGS /std:c++17 /W3 /EHsc %INCLUDES% /I..\.. /Fobuild\ /Fe:..\kminject.exe ..\kminject.cpp ..\..\driver.cpp /link /SUBSYSTEM:CONSOLE %LIBPATHS% kernel32.lib
 if errorlevel 1 goto error
 
 echo.
-echo Build complete: d3dref9.dll + injector.exe + kminject.exe
+echo Build complete - outputs in internal\:
+echo   internal\d3dref9.dll   internal\injector.exe   internal\kminject.exe
 goto end
 
 :error
