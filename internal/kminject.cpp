@@ -8,7 +8,7 @@
 //     C:\Users\Public\che2323at.log
 //
 // usage:
-//   kminject.exe                    auto: zula.exe + d3dx9_47.dll (next to exe)
+//   kminject.exe                    auto: zula.exe + d3dref9.dll (next to exe)
 //   kminject.exe <file.dll>         auto process, explicit dll
 //   kminject.exe <process.exe>      explicit process, auto dll
 //   kminject.exe <process.exe> <file.dll>   explicit both (legacy)
@@ -308,7 +308,34 @@ static BOOL CALLBACK EnumWndForTid(HWND hw, LPARAM)
     return TRUE;
 }
 
-static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
+// تشخیص واقعی «DLL خودِ ما» با TimeDateStamp — نسخهٔ سیستمی SysWOW64 هم
+// اسم d3dref9.dll داره؛ بدون این، VERIFY همیشه دروغ میگفت
+static bool ReadImageStamp(uintptr_t base, uint32_t* out)
+{
+    IMAGE_DOS_HEADER dos;
+    if (!driver::read_buffer(base, &dos, sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE)
+        return false;
+    if (dos.e_lfanew <= 0 || dos.e_lfanew > 0x1000) return false;
+    uint32_t stamp = 0;
+    // Signature(4) + FileHeader.TimeDateStamp(4) = e_lfanew + 8
+    if (!driver::read_buffer(base + dos.e_lfanew + 8, &stamp, sizeof(stamp)))
+        return false;
+    *out = stamp;
+    return true;
+}
+
+static bool LoadedOurs(uint32_t pid, uint32_t ourStamp)
+{
+    uintptr_t b = driver::module_base(pid, L"d3dref9.dll");
+    if (!b) return false;
+    uint32_t s = 0;
+    return ReadImageStamp(b, &s) && s == ourStamp;
+}
+
+// pid=process, targetLLW/GMH/FL = آدرس‌ها در بازی، remotePath = بافر مسیر DLL
+// شل‌کد یک‌بار: اگه d3dref9 از قبل لوده (نسخهٔ سیستمی) FreeLibrary می‌زنه،
+// بعد LoadLibraryW مسیر خودِ ما رو صدا می‌زنه
+static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t targetGMH, uintptr_t targetFL, uintptr_t remotePath, uint32_t ourStamp)
 {
     //1) تردِ پنجرهٔ بازی (همون تردی که حلقهٔ پیام را pump می‌کند)
     g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
@@ -324,44 +351,68 @@ static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     HMODULE u32 = GetModuleHandleW(L"user32.dll");
     uintptr_t cnh = u32 ? (uintptr_t)GetProcAddress(u32, "CallNextHookEx") : 0;
     if (!cnh) { JLog("[hook2] CallNextHookEx not found locally"); return false; }
-    if (targetLLW > 0xFFFFFFFFull || remotePath > 0xFFFFFFFFull || cnh > 0xFFFFFFFFull) {
+    if (targetLLW > 0xFFFFFFFFull || targetGMH > 0xFFFFFFFFull || targetFL > 0xFFFFFFFFull ||
+        remotePath > 0xFFFFFFFFull || cnh > 0xFFFFFFFFull) {
         JLog("[hook2] address above4GB - x86 shellcode cannot use it"); return false;
     }
 
     //3) بافر RWX + shellcode
     uintptr_t scA = 0;
-    if (!driver::alloc_memory(pid, (uint64_t)64, &scA) || !scA) {
+    if (!driver::alloc_memory(pid, (uint64_t)128, &scA) || !scA) {
         JLogf("[hook2] shellcode alloc GLE=%lu", GetLastError()); return false;
     }
     if (scA > 0xFFFFFFFFull) { JLog("[hook2] shellcode above4GB"); return false; }
     JLogf("[hook2] shellcode @ 0x%llX", (unsigned long long)scA);
 
-    // x86 hookproc(nCode,wParam,lParam) stdcall — یک‌بار LoadLibraryW بعد
-    // زنجیره به CallNextHookEx (وگرنه پیام‌رسانی بازی خراب می‌شود):
-    //   if(!flag){flag=1; LoadLibraryW(path);} return CallNextHookEx(0,...);
-    // layout: 0..6 cmp |7..8 jne→29 |9..18 mov |19..23 push path |
-    //         24..28 call LLW |29..403×push [esp+C] |41..42 push0 |
-    //         43..47 call CNH |48..50 ret12 |51..54 flag
-    unsigned char sc[60] = { 0 };
-    uint32_t flagAbs = (uint32_t)(scA + 51);
+    // x86 hookproc(nCode,wParam,lParam) stdcall — یک‌بار:
+    //   if(!flag){flag=1;
+    //       h=GetModuleHandleW("d3dref9.dll"); if(h) FreeLibrary(h);   // نسخهٔ سیستمی
+    //       LoadLibraryW(path);                                       // DLL خودِ ما
+    //   } return CallNextHookEx(0,lParam,wParam,nCode);
+    // layout: 0..6 cmp |7..8 jne→49 |9..18 mov |19..23 push name |
+    //         24..28 call GMH |29..30 test |31..32 jz→39 |33 push eax |
+    //         34..38 call FL |39..43 push path |44..48 call LLW |
+    //         49..70 chain(3×push/push0/call CNH/ret12) |71..74 flag |
+    //         75..98 L"d3dref9.dll\0"
+    unsigned char sc[110] = { 0 };
+    uint32_t flagAbs = (uint32_t)(scA + 71);
+    uint32_t nameAbs = (uint32_t)(scA + 75);
+    // cmp dword[flag],0
     sc[0] = 0x83; sc[1] = 0x3D; *(uint32_t*)&sc[2] = flagAbs; sc[6] = 0x00;
-    sc[7] = 0x75; sc[8] = 0x14;
+    // jne already(49): next=9 → rel=40
+    sc[7] = 0x75; sc[8] = 40;
+    // mov dword[flag],1
     sc[9] = 0xC7; sc[10] = 0x05; *(uint32_t*)&sc[11] = flagAbs; *(uint32_t*)&sc[15] = 1;
-    sc[19] = 0x68; *(uint32_t*)&sc[20] = (uint32_t)remotePath;
-    sc[24] = 0xE8; *(int32_t*)&sc[25] = (int32_t)((int64_t)targetLLW - (int64_t)(scA + 29));
-    sc[29] = 0xFF; sc[30] = 0x74; sc[31] = 0x24; sc[32] = 0x0C; // push [esp+0C] lParam
-    sc[33] = 0xFF; sc[34] = 0x74; sc[35] = 0x24; sc[36] = 0x0C; // wParam
-    sc[37] = 0xFF; sc[38] = 0x74; sc[39] = 0x24; sc[40] = 0x0C; // nCode
-    sc[41] = 0x6A; sc[42] = 0x00;                               // push0
-    sc[43] = 0xE8; *(int32_t*)&sc[44] = (int32_t)((int64_t)cnh - (int64_t)(scA + 48));
-    sc[48] = 0xC2; sc[49] = 0x0C; sc[50] = 0x00;                // ret12
+    // push name ; call GetModuleHandleW
+    sc[19] = 0x68; *(uint32_t*)&sc[20] = nameAbs;
+    sc[24] = 0xE8; *(int32_t*)&sc[25] = (int32_t)((int64_t)targetGMH - (int64_t)(scA + 29));
+    // test eax,eax ; jz skip(39): next=33 → rel=6
+    sc[29] = 0x85; sc[30] = 0xC0;
+    sc[31] = 0x74; sc[32] = 6;
+    // push eax ; call FreeLibrary
+    sc[33] = 0x50;
+    sc[34] = 0xE8; *(int32_t*)&sc[35] = (int32_t)((int64_t)targetFL - (int64_t)(scA + 39));
+    // push path ; call LoadLibraryW
+    sc[39] = 0x68; *(uint32_t*)&sc[40] = (uint32_t)remotePath;
+    sc[44] = 0xE8; *(int32_t*)&sc[45] = (int32_t)((int64_t)targetLLW - (int64_t)(scA + 49));
+    // already(49): زنجیرهٔ CallNextHookEx
+    sc[49] = 0xFF; sc[50] = 0x74; sc[51] = 0x24; sc[52] = 0x0C; // push [esp+0C] lParam
+    sc[53] = 0xFF; sc[54] = 0x74; sc[55] = 0x24; sc[56] = 0x0C; // wParam
+    sc[57] = 0xFF; sc[58] = 0x74; sc[59] = 0x24; sc[60] = 0x0C; // nCode
+    sc[61] = 0x6A; sc[62] = 0x00;                               // push0
+    sc[63] = 0xE8; *(int32_t*)&sc[64] = (int32_t)((int64_t)cnh - (int64_t)(scA + 68));
+    sc[68] = 0xC2; sc[69] = 0x0C; sc[70] = 0x00;                // ret12
+    // flag: dd0 (71..74)
+    // name: L"d3dref9.dll\0" (75..98)
+    const wchar_t* nm = L"d3dref9.dll";
+    memcpy(&sc[75], nm, 12 * sizeof(wchar_t));
 
-    if (!driver::write_buffer(scA, sc, 55)) {
+    if (!driver::write_buffer(scA, sc, 99)) {
         JLogf("[hook2] shellcode write GLE=%lu", GetLastError()); return false;
     }
-    unsigned char rb[60] = { 0 };
-    if (!driver::read_buffer(scA, rb, 55)) { JLog("[hook2] shellcode read failed"); return false; }
-    for (int k = 0; k < 55; k++) if (rb[k] != sc[k]) { JLog("[hook2] shellcode read-back mismatch"); return false; }
+    unsigned char rb[110] = { 0 };
+    if (!driver::read_buffer(scA, rb, 99)) { JLog("[hook2] shellcode read failed"); return false; }
+    for (int k = 0; k < 99; k++) if (rb[k] != sc[k]) { JLog("[hook2] shellcode read-back mismatch"); return false; }
 
     //4) نصب هوک + پمپ WM_NULL تا سیستم shellcode را در ترد بازی اجرا کند
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -369,12 +420,14 @@ static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     if (!hh) { JLogf("[hook2] SetWindowsHookEx GLE=%lu", GetLastError()); return false; }
     JLog("[hook2] hook installed - pumping WM_NULL...");
 
-    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dx9_47.dll"); i++) {
+    // موفقیت = لود شدن DLL خودِ ما (تطابق TimeDateStamp) — نه صرفاً وجود
+    // ماژولی به اسم d3dref9 (نسخهٔ سیستمی از قبل هست!)
+    for (int i = 0; i < 30 && !LoadedOurs(pid, ourStamp); i++) {
         PostThreadMessageW(g_hook_tid, WM_NULL, 0, 0);
         Sleep(500);
     }
     UnhookWindowsHookEx(hh);
-    return driver::module_base(pid, L"d3dx9_47.dll") != 0;
+    return LoadedOurs(pid, ourStamp);
 }
 
 // ---- fallback2: IAT hook — بازی خودش LoadLibraryW را صدا می‌زند ------------
@@ -521,13 +574,13 @@ static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     }
     JLog("[hook] IAT patched - waiting for the game to call it...");
 
-    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dx9_47.dll"); i++)
+    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dref9.dll"); i++)
         Sleep(500);
-    return driver::module_base(pid, L"d3dx9_47.dll") != 0;
+    return driver::module_base(pid, L"d3dref9.dll") != 0;
 }
 
 // نمایش مسیر کامل ماژول(ها) با اسم داده‌شده داخل پروسهٔ هدف —
-// برای فهمیدن اینکه d3dx9_47 پیداشده مال ماست یا پوشهٔ بازی/System32
+// برای فهمیدن اینکه d3dref9 پیداشده مال ماست یا پوشهٔ بازی/System32
 // (Toolhelp بدون OpenProcess — BE دسترسی handle رو بلوک می‌کنه)
 static void LogModulePaths(uint32_t pid, const wchar_t* modName)
 {
@@ -577,9 +630,9 @@ int wmain(int argc, wchar_t** argv)
     }
 
     if (!dllPath[0]) {
-        // default: d3dx9_47.dll next to this exe (internal\d3dx9_47.dll)
+        // default: d3dref9.dll next to this exe (internal\d3dref9.dll)
         ExeDir(defDll, MAX_PATH);
-        wcscat_s(defDll, L"\\d3dx9_47.dll");
+        wcscat_s(defDll, L"\\d3dref9.dll");
         wcsncpy_s(dllPath, defDll, _TRUNCATE);
     }
 
@@ -590,6 +643,24 @@ int wmain(int argc, wchar_t** argv)
         return 1;
     }
     JLogf("dll: %ls", full);
+
+    // TimeDateStamp فایل خودمون — برای تشخیص واقعی از نسخهٔ سیستمی SysWOW64
+    uint32_t ourStamp = 0;
+    {
+        FILE* df = _wfopen(full, L"rb");
+        if (df) {
+            unsigned char hb[4096] = { 0 };
+            size_t rd = fread(hb, 1, sizeof(hb), df);
+            fclose(df);
+            if (rd >= 0x40) {
+                IMAGE_DOS_HEADER* d = (IMAGE_DOS_HEADER*)hb;
+                if (d->e_magic == IMAGE_DOS_SIGNATURE && d->e_lfanew > 0 &&
+                    (size_t)d->e_lfanew + 12 <= rd)
+                    memcpy(&ourStamp, hb + d->e_lfanew + 8, 4);
+            }
+        }
+        JLogf("[info] our d3dref9 TimeDateStamp=0x%08X", ourStamp);
+    }
 
     // ---- wait for the game -------------------------------------------------
     DWORD pid = FindPidWait(procName, 30000);
@@ -603,15 +674,15 @@ int wmain(int argc, wchar_t** argv)
     if (!EnsureDriver()) return 1;
     driver::process_id = pid;
 
-    // جلوگیری از تزریق تکراری به همون پروسه: LoadLibrary دومی هیچ کاری
-    // نمی‌کنه (DllMain دوباره اجرا نمی‌شه) → فقط باعث سردرگمی میشه
-    uintptr_t pre = driver::module_base(pid, L"d3dx9_47.dll");
+    // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
+    // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
+    uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
     if (pre) {
-        JLogf("[FAIL] d3dx9_47.dll ALREADY loaded in this game process: base=0x%llX", (unsigned long long)pre);
-        LogModulePaths(pid, L"d3dx9_47.dll");
-        JLog("[FAIL] If path=F:\\Zula\\Game\\... -> old sideload copy: DELETE that file.");
-        JLog("[FAIL] If path=...\\internal\\... -> truly injected: close zula.exe, start fresh.");
-        return 1;
+        uint32_t preStamp = 0;
+        ReadImageStamp(pre, &preStamp);
+        JLogf("[info] pre-existing d3dref9.dll @0x%llX stamp=0x%08X (system copy)",
+            (unsigned long long)pre, preStamp);
+        JLog("[info] shellcode will FreeLibrary it first, then LoadLibrary ours");
     }
 
     // ---- target kernel32 + LoadLibraryW -----------------------------------
@@ -627,13 +698,18 @@ int wmain(int argc, wchar_t** argv)
 
     HMODULE localK32 = GetModuleHandleW(L"kernel32.dll");
     FARPROC localLLW = GetProcAddress(localK32, "LoadLibraryW");
-    if (!localK32 || !localLLW) {
-        JLog("[FAIL] GetProcAddress(LoadLibraryW) failed locally");
+    FARPROC localGMH = GetProcAddress(localK32, "GetModuleHandleW");
+    FARPROC localFL = GetProcAddress(localK32, "FreeLibrary");
+    if (!localK32 || !localLLW || !localGMH || !localFL) {
+        JLog("[FAIL] GetProcAddress(LoadLibraryW/GetModuleHandleW/FreeLibrary) failed locally");
         return 1;
     }
     uintptr_t targetLLW = tK32 + ((uintptr_t)localLLW - (uintptr_t)localK32);
-    JLogf("[3/7] kernel32@target=0x%llX  LoadLibraryW=0x%llX",
-        (unsigned long long)tK32, (unsigned long long)targetLLW);
+    uintptr_t targetGMH = tK32 + ((uintptr_t)localGMH - (uintptr_t)localK32);
+    uintptr_t targetFL = tK32 + ((uintptr_t)localFL - (uintptr_t)localK32);
+    JLogf("[3/7] kernel32@target=0x%llX  LoadLibraryW=0x%llX  GetModuleHandleW=0x%llX  FreeLibrary=0x%llX",
+        (unsigned long long)tK32, (unsigned long long)targetLLW,
+        (unsigned long long)targetGMH, (unsigned long long)targetFL);
 
     // ---- kernel alloc + write path ----------------------------------------
     size_t bytesW = (wcslen(full) + 1) * sizeof(wchar_t);
@@ -671,7 +747,7 @@ int wmain(int argc, wchar_t** argv)
     if (!driver::create_thread(pid, targetLLW, remote)) {
         DWORD gle = GetLastError();
         JLogf("[info] kernel thread create GLE=%lu - trying SetWindowsHookEx...", gle);
-        if (!SetHookExec(pid, targetLLW, remote)) {
+        if (!SetHookExec(pid, targetLLW, targetGMH, targetFL, remote, ourStamp)) {
             JLog("[info] SetWindowsHookEx path failed - trying IAT hook...");
             if (!IatHookExec(pid, targetLLW, remote)) {
                 JLog("[FAIL] all execution paths failed (see [hook]/[hook2] lines)");
@@ -685,20 +761,31 @@ int wmain(int argc, wchar_t** argv)
         JLog("[5/7] kernel thread started - LoadLibraryW running...");
     }
 
-    // ---- verify (poll up to10s while LoadLibrary finishes) ------------------
-    uintptr_t verify = 0;
-    for (int i = 0; i < 20 && !verify; i++) {
-        verify = driver::module_base(pid, L"d3dx9_47.dll");
-        if (!verify)
-            Sleep(500);
+    // ---- verify: واقعاً DLL خودِ ما لود شده؟ (تطابق TimeDateStamp) ---------
+    bool ours = false;
+    for (int i = 0; i < 20 && !ours; i++) {
+        ours = LoadedOurs(pid, ourStamp);
+        if (!ours) Sleep(500);
     }
-    if (!verify) {
-        JLog("[6/7] VERIFY FAIL: thread ran but d3dx9_47.dll not in target module list");
-        JLog("       (BE content-block on the dll? or LoadLibraryW returned NULL)");
+    if (ours) {
+        uintptr_t vb = driver::module_base(pid, L"d3dref9.dll");
+        JLogf("[6/7] VERIFY OK: OUR d3dref9.dll loaded @ 0x%llX (TimeDateStamp match)",
+            (unsigned long long)vb);
+    } else {
+        uintptr_t vb = driver::module_base(pid, L"d3dref9.dll");
+        if (!vb) {
+            JLog("[6/7] VERIFY FAIL: d3dref9.dll not in target module list");
+            JLog("       (BE content-block? or LoadLibraryW returned NULL)");
+        } else {
+            uint32_t vs = 0;
+            ReadImageStamp(vb, &vs);
+            JLogf("[6/7] VERIFY FAIL: loaded d3dref9 @0x%llX stamp=0x%08X != ours 0x%08X",
+                (unsigned long long)vb, vs, ourStamp);
+            JLog("       (SYSTEM copy still there - FreeLibrary did not unload it)");
+        }
         return 1;
     }
-    JLogf("[6/7] VERIFY OK: d3dx9_47.dll @ 0x%llX", (unsigned long long)verify);
-    LogModulePaths(pid, L"d3dx9_47.dll"); // مسیر کامل: مال ماست یا جای دیگه؟
+    LogModulePaths(pid, L"d3dref9.dll"); // مسیر کامل: مال ماست یا جای دیگه؟
     // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
     JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s acknex=%s",
         driver::module_base(pid, L"d3d9.dll") ? "Y" : "N",
