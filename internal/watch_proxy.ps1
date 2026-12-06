@@ -1,6 +1,6 @@
 # watch_proxy.ps1 - run BEFORE starting the game (separate admin terminal).
 # Records into C:\Users\Public\che2323at.log whether zula.exe loaded our DLL
-# (d3dx9_47.dll / d3dx9_42.dll / d3dx9_43.dll) and from which path.
+# (d3dref9.dll / d3dx9_42.dll / d3dx9_43.dll) and from which path.
 # Usage:  powershell -ExecutionPolicy Bypass -File .\watch_proxy.ps1
 # Stop:   Ctrl+C
 
@@ -17,7 +17,7 @@ function Log([string]$m) {
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 Log "watcher started (Ctrl+C to stop). admin=$isAdmin"
-Log "watching for zula.exe + d3dx9_47 / d3dx9_42 / d3dx9_43 modules"
+Log "watching for zula.exe + d3dref9 / d3dx9_42 / d3dx9_43 modules"
 
 while ($true) {
     $p = Get-Process zula -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -32,7 +32,7 @@ while ($true) {
         try {
             $mods = $p.Modules
             foreach ($m in $mods) {
-                $interesting = ($m.ModuleName -match '^(d3dx9_47|d3dx9|che2323at)') -or ($m.FileName -like 'F:\Zula\Game\*')
+                $interesting = ($m.ModuleName -match '^(d3dref9|d3dx9|che2323at)') -or ($m.FileName -like 'F:\Zula\Game\*')
                 if ($interesting) {
                     $key = $m.ModuleName + '@' + $m.FileName
                     if (-not $reported.ContainsKey($key)) {
@@ -45,17 +45,17 @@ while ($true) {
             # one-shot summary 15s after game start: which candidate DLLs are in?
             if (-not $reported.ContainsKey('summary') -and $seenTime -and ((Get-Date) - $seenTime).TotalSeconds -gt 15) {
                 $reported['summary'] = $true
-                $hasRef = [bool]($mods | Where-Object { $_.ModuleName -eq 'd3dx9_47.dll' })
+                $hasRef = [bool]($mods | Where-Object { $_.ModuleName -eq 'd3dref9.dll' })
                 $has42  = [bool]($mods | Where-Object { $_.ModuleName -eq 'd3dx9_42.dll' })
                 $has43  = [bool]($mods | Where-Object { $_.ModuleName -eq 'd3dx9_43.dll' })
                 $gameDir = ($mods | Where-Object { $_.FileName -like 'F:\Zula\Game\*' } | ForEach-Object { $_.ModuleName }) -join ', '
-                Log "SUMMARY@15s: d3dx9_47=$hasRef d3dx9_42=$has42 d3dx9_43=$has43"
+                Log "SUMMARY@15s: d3dref9=$hasRef d3dx9_42=$has42 d3dx9_43=$has43"
                 Log "game-folder modules: $gameDir"
                 if (-not $hasRef -and -not $has42 -and -not $has43) {
                     Log "VERDICT: game loaded NONE of the candidates - wrong name or load blocked (next: dumpbin /imports zula.exe)"
                 }
                 if ($hasRef) {
-                    Log "VERDICT: d3dx9_47.dll IS loaded - check DLL log lines below for DllMain/GU progress"
+                    Log "VERDICT: d3dref9.dll IS loaded - check DLL log lines below for DllMain/GU progress"
                 }
             }
         } catch {

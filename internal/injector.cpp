@@ -1,6 +1,6 @@
 // injector.cpp — لودر سادهٔ DLL (روش LoadLibrary از راه دور)
 // باید 32 بیتی بیلد بشه تا با zula.exe (x86) هم‌بیت باشه.
-// استفاده:  injector.exe zula.exe C:\full\path\d3dx9_47.dll
+// استفاده:  injector.exe zula.exe C:\full\path\d3dref9.dll
 #include <windows.h>
 #include <tlhelp32.h>
 #include <stdio.h>
@@ -40,7 +40,7 @@ int wmain(int argc, wchar_t** argv)
 {
     if (argc < 3) {
         wprintf(L"Usage: injector.exe <process.exe> <full\\path\\to.dll>\n");
-        wprintf(L"Example: injector.exe zula.exe C:\\arafafaaim\\d3dx9_47.dll\n");
+        wprintf(L"Example: injector.exe zula.exe C:\\arafafaaim\\d3dref9.dll\n");
         return 1;
     }
 
