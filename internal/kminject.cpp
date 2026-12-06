@@ -8,7 +8,7 @@
 //     C:\Users\Public\che2323at.log
 //
 // usage:
-//   kminject.exe                    auto: zula.exe + d3dref9.dll (next to exe)
+//   kminject.exe                    auto: zula.exe + d3dx9_47.dll (next to exe)
 //   kminject.exe <file.dll>         auto process, explicit dll
 //   kminject.exe <process.exe>      explicit process, auto dll
 //   kminject.exe <process.exe> <file.dll>   explicit both (legacy)
@@ -369,12 +369,12 @@ static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     if (!hh) { JLogf("[hook2] SetWindowsHookEx GLE=%lu", GetLastError()); return false; }
     JLog("[hook2] hook installed - pumping WM_NULL...");
 
-    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dref9.dll"); i++) {
+    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dx9_47.dll"); i++) {
         PostThreadMessageW(g_hook_tid, WM_NULL, 0, 0);
         Sleep(500);
     }
     UnhookWindowsHookEx(hh);
-    return driver::module_base(pid, L"d3dref9.dll") != 0;
+    return driver::module_base(pid, L"d3dx9_47.dll") != 0;
 }
 
 // ---- fallback2: IAT hook — بازی خودش LoadLibraryW را صدا می‌زند ------------
@@ -521,13 +521,13 @@ static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     }
     JLog("[hook] IAT patched - waiting for the game to call it...");
 
-    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dref9.dll"); i++)
+    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dx9_47.dll"); i++)
         Sleep(500);
-    return driver::module_base(pid, L"d3dref9.dll") != 0;
+    return driver::module_base(pid, L"d3dx9_47.dll") != 0;
 }
 
 // نمایش مسیر کامل ماژول(ها) با اسم داده‌شده داخل پروسهٔ هدف —
-// برای فهمیدن اینکه d3dref9 پیداشده مال ماست یا پوشهٔ بازی/System32
+// برای فهمیدن اینکه d3dx9_47 پیداشده مال ماست یا پوشهٔ بازی/System32
 // (Toolhelp بدون OpenProcess — BE دسترسی handle رو بلوک می‌کنه)
 static void LogModulePaths(uint32_t pid, const wchar_t* modName)
 {
@@ -577,9 +577,9 @@ int wmain(int argc, wchar_t** argv)
     }
 
     if (!dllPath[0]) {
-        // default: d3dref9.dll next to this exe (internal\d3dref9.dll)
+        // default: d3dx9_47.dll next to this exe (internal\d3dx9_47.dll)
         ExeDir(defDll, MAX_PATH);
-        wcscat_s(defDll, L"\\d3dref9.dll");
+        wcscat_s(defDll, L"\\d3dx9_47.dll");
         wcsncpy_s(dllPath, defDll, _TRUNCATE);
     }
 
@@ -605,10 +605,10 @@ int wmain(int argc, wchar_t** argv)
 
     // جلوگیری از تزریق تکراری به همون پروسه: LoadLibrary دومی هیچ کاری
     // نمی‌کنه (DllMain دوباره اجرا نمی‌شه) → فقط باعث سردرگمی میشه
-    uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
+    uintptr_t pre = driver::module_base(pid, L"d3dx9_47.dll");
     if (pre) {
-        JLogf("[FAIL] d3dref9.dll ALREADY loaded in this game process: base=0x%llX", (unsigned long long)pre);
-        LogModulePaths(pid, L"d3dref9.dll");
+        JLogf("[FAIL] d3dx9_47.dll ALREADY loaded in this game process: base=0x%llX", (unsigned long long)pre);
+        LogModulePaths(pid, L"d3dx9_47.dll");
         JLog("[FAIL] If path=F:\\Zula\\Game\\... -> old sideload copy: DELETE that file.");
         JLog("[FAIL] If path=...\\internal\\... -> truly injected: close zula.exe, start fresh.");
         return 1;
@@ -688,17 +688,17 @@ int wmain(int argc, wchar_t** argv)
     // ---- verify (poll up to10s while LoadLibrary finishes) ------------------
     uintptr_t verify = 0;
     for (int i = 0; i < 20 && !verify; i++) {
-        verify = driver::module_base(pid, L"d3dref9.dll");
+        verify = driver::module_base(pid, L"d3dx9_47.dll");
         if (!verify)
             Sleep(500);
     }
     if (!verify) {
-        JLog("[6/7] VERIFY FAIL: thread ran but d3dref9.dll not in target module list");
+        JLog("[6/7] VERIFY FAIL: thread ran but d3dx9_47.dll not in target module list");
         JLog("       (BE content-block on the dll? or LoadLibraryW returned NULL)");
         return 1;
     }
-    JLogf("[6/7] VERIFY OK: d3dref9.dll @ 0x%llX", (unsigned long long)verify);
-    LogModulePaths(pid, L"d3dref9.dll"); // مسیر کامل: مال ماست یا جای دیگه؟
+    JLogf("[6/7] VERIFY OK: d3dx9_47.dll @ 0x%llX", (unsigned long long)verify);
+    LogModulePaths(pid, L"d3dx9_47.dll"); // مسیر کامل: مال ماست یا جای دیگه؟
     // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
     JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s acknex=%s",
         driver::module_base(pid, L"d3d9.dll") ? "Y" : "N",
