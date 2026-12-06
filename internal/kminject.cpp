@@ -332,6 +332,15 @@ static bool LoadedOurs(uint32_t pid, uint32_t ourStamp)
     return ReadImageStamp(b, &s) && s == ourStamp;
 }
 
+// سیگنال DllMain (از DLL داخل بازی) — مکمل stamp وقتی module_base
+// نسخهٔ سیستمیِ اول لیست رو برگردونه
+static bool AttachEventExists()
+{
+    HANDLE ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, "Local\\che_dll_attach");
+    if (ev) { CloseHandle(ev); return true; }
+    return false;
+}
+
 // pid=process, targetLLW/GMH/FL = آدرس‌ها در بازی، remotePath = بافر مسیر DLL
 // شل‌کد یک‌بار: اگه d3dref9 از قبل لوده (نسخهٔ سیستمی) FreeLibrary می‌زنه،
 // بعد LoadLibraryW مسیر خودِ ما رو صدا می‌زنه
@@ -358,61 +367,64 @@ static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t targetGMH, 
 
     //3) بافر RWX + shellcode
     uintptr_t scA = 0;
-    if (!driver::alloc_memory(pid, (uint64_t)128, &scA) || !scA) {
+    if (!driver::alloc_memory(pid, (uint64_t)160, &scA) || !scA) {
         JLogf("[hook2] shellcode alloc GLE=%lu", GetLastError()); return false;
     }
     if (scA > 0xFFFFFFFFull) { JLog("[hook2] shellcode above4GB"); return false; }
     JLogf("[hook2] shellcode @ 0x%llX", (unsigned long long)scA);
 
-    // x86 hookproc(nCode,wParam,lParam) stdcall — یک‌بار:
-    //   if(!flag){flag=1;
-    //       h=GetModuleHandleW("d3dref9.dll"); if(h) FreeLibrary(h);   // نسخهٔ سیستمی
-    //       LoadLibraryW(path);                                       // DLL خودِ ما
-    //   } return CallNextHookEx(0,lParam,wParam,nCode);
-    // layout: 0..6 cmp |7..8 jne→49 |9..18 mov |19..23 push name |
-    //         24..28 call GMH |29..30 test |31..32 jz→39 |33 push eax |
-    //         34..38 call FL |39..43 push path |44..48 call LLW |
-    //         49..70 chain(3×push/push0/call CNH/ret12) |71..74 flag |
-    //         75..98 L"d3dref9.dll\0"
-    unsigned char sc[110] = { 0 };
-    uint32_t flagAbs = (uint32_t)(scA + 71);
-    uint32_t nameAbs = (uint32_t)(scA + 75);
-    // cmp dword[flag],0
-    sc[0] = 0x83; sc[1] = 0x3D; *(uint32_t*)&sc[2] = flagAbs; sc[6] = 0x00;
-    // jne already(49): next=9 → rel=40
-    sc[7] = 0x75; sc[8] = 40;
-    // mov dword[flag],1
-    sc[9] = 0xC7; sc[10] = 0x05; *(uint32_t*)&sc[11] = flagAbs; *(uint32_t*)&sc[15] = 1;
+    // x86 hookproc(nCode,wParam,lParam) stdcall — با بایت وضعیت:
+    //   st=0 هیچ‌وقت اجرا نشده |1=ورود |2=GMH handle داد (داره FL می‌زنه) |
+    //   3=LLW اجرا شد (llwRet=نتیجه)
+    // layout: 0..6 cmp |7..8 jne→75 |9..18 mov st=1 |19..28 push name+call GMH |
+    //         29..30 test |31..32 jz→49 |33..42 mov st=2 |43 push eax |
+    //         44..48 call FL |49..53 push path |54..58 call LLW |
+    //         59..68 mov st=3 |69..74 mov llwRet,eax |75..96 chain |
+    //         97..100 st |101..104 llwRet |105..128 L"d3dref9.dll\0"
+    unsigned char sc[140] = { 0 };
+    uint32_t stAbs = (uint32_t)(scA + 97);
+    uint32_t llwAbs = (uint32_t)(scA + 101);
+    uint32_t nameAbs = (uint32_t)(scA + 105);
+    // cmp dword[st],0
+    sc[0] = 0x83; sc[1] = 0x3D; *(uint32_t*)&sc[2] = stAbs; sc[6] = 0x00;
+    // jne already(75): next=9 → rel=66
+    sc[7] = 0x75; sc[8] = 66;
+    // mov dword[st],1
+    sc[9] = 0xC7; sc[10] = 0x05; *(uint32_t*)&sc[11] = stAbs; *(uint32_t*)&sc[15] = 1;
     // push name ; call GetModuleHandleW
     sc[19] = 0x68; *(uint32_t*)&sc[20] = nameAbs;
     sc[24] = 0xE8; *(int32_t*)&sc[25] = (int32_t)((int64_t)targetGMH - (int64_t)(scA + 29));
-    // test eax,eax ; jz skip(39): next=33 → rel=6
+    // test eax,eax ; jz cont(49): next=33 → rel=16
     sc[29] = 0x85; sc[30] = 0xC0;
-    sc[31] = 0x74; sc[32] = 6;
-    // push eax ; call FreeLibrary
-    sc[33] = 0x50;
-    sc[34] = 0xE8; *(int32_t*)&sc[35] = (int32_t)((int64_t)targetFL - (int64_t)(scA + 39));
-    // push path ; call LoadLibraryW
-    sc[39] = 0x68; *(uint32_t*)&sc[40] = (uint32_t)remotePath;
-    sc[44] = 0xE8; *(int32_t*)&sc[45] = (int32_t)((int64_t)targetLLW - (int64_t)(scA + 49));
-    // already(49): زنجیرهٔ CallNextHookEx
-    sc[49] = 0xFF; sc[50] = 0x74; sc[51] = 0x24; sc[52] = 0x0C; // push [esp+0C] lParam
-    sc[53] = 0xFF; sc[54] = 0x74; sc[55] = 0x24; sc[56] = 0x0C; // wParam
-    sc[57] = 0xFF; sc[58] = 0x74; sc[59] = 0x24; sc[60] = 0x0C; // nCode
-    sc[61] = 0x6A; sc[62] = 0x00;                               // push0
-    sc[63] = 0xE8; *(int32_t*)&sc[64] = (int32_t)((int64_t)cnh - (int64_t)(scA + 68));
-    sc[68] = 0xC2; sc[69] = 0x0C; sc[70] = 0x00;                // ret12
-    // flag: dd0 (71..74)
-    // name: L"d3dref9.dll\0" (75..98)
+    sc[31] = 0x74; sc[32] = 16;
+    // mov dword[st],2 ; push eax ; call FreeLibrary
+    sc[33] = 0xC7; sc[34] = 0x05; *(uint32_t*)&sc[35] = stAbs; *(uint32_t*)&sc[39] = 2;
+    sc[43] = 0x50;
+    sc[44] = 0xE8; *(int32_t*)&sc[45] = (int32_t)((int64_t)targetFL - (int64_t)(scA + 49));
+    // cont(49): push path ; call LoadLibraryW
+    sc[49] = 0x68; *(uint32_t*)&sc[50] = (uint32_t)remotePath;
+    sc[54] = 0xE8; *(int32_t*)&sc[55] = (int32_t)((int64_t)targetLLW - (int64_t)(scA + 59));
+    // mov dword[st],3 ; mov dword[llwRet],eax
+    sc[59] = 0xC7; sc[60] = 0x05; *(uint32_t*)&sc[61] = stAbs; *(uint32_t*)&sc[65] = 3;
+    sc[69] = 0x89; sc[70] = 0x05; *(uint32_t*)&sc[71] = llwAbs;
+    // already(75): زنجیرهٔ CallNextHookEx
+    sc[75] = 0xFF; sc[76] = 0x74; sc[77] = 0x24; sc[78] = 0x0C; // push [esp+0C] lParam
+    sc[79] = 0xFF; sc[80] = 0x74; sc[81] = 0x24; sc[82] = 0x0C; // wParam
+    sc[83] = 0xFF; sc[84] = 0x74; sc[85] = 0x24; sc[86] = 0x0C; // nCode
+    sc[87] = 0x6A; sc[88] = 0x00;                               // push0
+    sc[89] = 0xE8; *(int32_t*)&sc[90] = (int32_t)((int64_t)cnh - (int64_t)(scA + 94));
+    sc[94] = 0xC2; sc[95] = 0x0C; sc[96] = 0x00;                // ret12
+    // st: dd0 (97..100) | llwRet: dd0 (101..104)
+    // name: L"d3dref9.dll\0" (105..128)
     const wchar_t* nm = L"d3dref9.dll";
-    memcpy(&sc[75], nm, 12 * sizeof(wchar_t));
+    memcpy(&sc[105], nm, 12 * sizeof(wchar_t));
 
-    if (!driver::write_buffer(scA, sc, 99)) {
+    if (!driver::write_buffer(scA, sc, 129)) {
         JLogf("[hook2] shellcode write GLE=%lu", GetLastError()); return false;
     }
-    unsigned char rb[110] = { 0 };
-    if (!driver::read_buffer(scA, rb, 99)) { JLog("[hook2] shellcode read failed"); return false; }
-    for (int k = 0; k < 99; k++) if (rb[k] != sc[k]) { JLog("[hook2] shellcode read-back mismatch"); return false; }
+    unsigned char rb[140] = { 0 };
+    if (!driver::read_buffer(scA, rb, 129)) { JLog("[hook2] shellcode read failed"); return false; }
+    for (int k = 0; k < 129; k++) if (rb[k] != sc[k]) { JLog("[hook2] shellcode read-back mismatch"); return false; }
 
     //4) نصب هوک + پمپ WM_NULL تا سیستم shellcode را در ترد بازی اجرا کند
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -420,14 +432,32 @@ static bool SetHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t targetGMH, 
     if (!hh) { JLogf("[hook2] SetWindowsHookEx GLE=%lu", GetLastError()); return false; }
     JLog("[hook2] hook installed - pumping WM_NULL...");
 
-    // موفقیت = لود شدن DLL خودِ ما (تطابق TimeDateStamp) — نه صرفاً وجود
-    // ماژولی به اسم d3dref9 (نسخهٔ سیستمی از قبل هست!)
-    for (int i = 0; i < 30 && !LoadedOurs(pid, ourStamp); i++) {
+    // موفقیت = لود شدن DLL خودِ ما (تطابق TimeDateStamp یا سیگنال DllMain)
+    for (int i = 0; i < 30 && !LoadedOurs(pid, ourStamp) && !AttachEventExists(); i++) {
         PostThreadMessageW(g_hook_tid, WM_NULL, 0, 0);
         Sleep(500);
     }
     UnhookWindowsHookEx(hh);
-    return LoadedOurs(pid, ourStamp);
+
+    // بایت وضعیت شل‌کد — دقیقاً میگه کجا وایسادیم
+    uint32_t st = 0, llwRet = 0;
+    driver::read_buffer(scA + 97, &st, 4);
+    driver::read_buffer(scA + 101, &llwRet, 4);
+    JLogf("[hook2] shellcode status=%u  LoadLibraryW=0x%08X", st, llwRet);
+    if (st == 0)
+        JLog("[hook2] -> shellcode NEVER RAN (hook proc not called - pump issue)");
+    else if (st == 1)
+        JLog("[hook2] -> ran, stopped before FreeLibrary (GMH returned NULL?)");
+    else if (st == 2)
+        JLog("[hook2] -> ran, stopped during FreeLibrary/LoadLibrary (crash?)");
+    else if (llwRet == 0)
+        JLog("[hook2] -> completed but LoadLibraryW returned NULL (BE content block?)");
+    else
+        JLogf("[hook2] -> completed, LoadLibraryW handle=0x%08X", llwRet);
+
+    bool ok = LoadedOurs(pid, ourStamp) || AttachEventExists();
+    if (ok) JLog("[hook2] OUR dll confirmed (stamp match or DllMain event)");
+    return ok;
 }
 
 // ---- fallback2: IAT hook — بازی خودش LoadLibraryW را صدا می‌زند ------------
@@ -761,10 +791,10 @@ int wmain(int argc, wchar_t** argv)
         JLog("[5/7] kernel thread started - LoadLibraryW running...");
     }
 
-    // ---- verify: واقعاً DLL خودِ ما لود شده؟ (تطابق TimeDateStamp) ---------
+    // ---- verify: واقعاً DLL خودِ ما لود شده؟ (stamp یا سیگنال DllMain) -----
     bool ours = false;
     for (int i = 0; i < 20 && !ours; i++) {
-        ours = LoadedOurs(pid, ourStamp);
+        ours = LoadedOurs(pid, ourStamp) || AttachEventExists();
         if (!ours) Sleep(500);
     }
     if (ours) {
