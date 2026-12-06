@@ -20,6 +20,8 @@
 #define CTL_CODE_ALLOC CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CTL_CODE_MB    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x78, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CODE_SECURITY 0x85b3e12
+// کد خطای سفارشی: درایورِ قدیمی (بدون IOCTLهای جدید) صفر بایت برمی‌گرداند
+#define KMI_ERROR_OLD_DRIVER 0xE0000001u
 
 typedef struct _RW_REQUEST {
     INT32  security;

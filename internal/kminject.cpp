@@ -274,7 +274,7 @@ int wmain(int argc, wchar_t** argv)
     uintptr_t remote = 0;
     if (!driver::alloc_memory(pid, (uint64_t)bytesW, &remote)) {
         DWORD gle = GetLastError();
-        if (gle == ERROR_OLD_DRIVER) {
+        if (gle == KMI_ERROR_OLD_DRIVER) {
             JLog("[FAIL] driver is OLD - rebuild drv.sys (new IOCTL missing) with msbuild, then re-run kdmapper");
         } else {
             JLogf("[FAIL] kernel alloc GLE=%lu (BE may block this too)", gle);
