@@ -400,20 +400,26 @@ typedef struct _exec {
 	ULONGLONG arg;
 } exec, *pexec;
 
-// ntddk/WDF عمومی ZwCreateThreadEx را declare نمی‌کند (داخل ntifs.h است که
-// با KMDF تعارض دارد) — دستی declare می‌کنیم؛ export شدهٔ ntoskrnl.lib است.
-extern "C" NTSYSAPI NTSTATUS NTAPI ZwCreateThreadEx(
-	PHANDLE ThreadHandle,
-	ACCESS_MASK DesiredAccess,
-	POBJECT_ATTRIBUTES ObjectAttributes,
-	HANDLE ProcessHandle,
-	PVOID StartRoutine,
-	PVOID Argument,
-	ULONG CreateFlags,
-	SIZE_T ZeroBits,
-	SIZE_T StackSize,
-	SIZE_T MaximumStackSize,
-	PVOID AttributeList);
+// ntddk/WDF هم ZwCreateThreadEx را declare نمی‌کند و هم ntoskrnl.lib این
+// نماد را ندارد (LNK2019) → داینامیک resolve می‌کنیم: اول Zw (PreviousMode
+// درست)، بعد Nt (بعضی کیتها فقط Nt را export کرده‌اند)
+typedef NTSTATUS(NTAPI* fnCreateThreadEx)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
+	HANDLE, PVOID, PVOID, ULONG, SIZE_T, SIZE_T, SIZE_T, PVOID);
+static fnCreateThreadEx pCreateThreadEx = NULL;
+
+static NTSTATUS resolve_create_thread_ex(void) {
+	if (pCreateThreadEx)
+		return STATUS_SUCCESS;
+
+	UNICODE_STRING u;
+	RtlInitUnicodeString(&u, L"ZwCreateThreadEx");
+	pCreateThreadEx = (fnCreateThreadEx)MmGetSystemRoutineAddress(&u);
+	if (!pCreateThreadEx) {
+		RtlInitUnicodeString(&u, L"NtCreateThreadEx");
+		pCreateThreadEx = (fnCreateThreadEx)MmGetSystemRoutineAddress(&u);
+	}
+	return pCreateThreadEx ? STATUS_SUCCESS : STATUS_PROCEDURE_NOT_FOUND;
+}
 
 NTSTATUS fexec(pexec x) {
 	if (x->security != code_security)
@@ -421,6 +427,10 @@ NTSTATUS fexec(pexec x) {
 
 	if (!x->process_id || !x->start)
 		return STATUS_UNSUCCESSFUL;
+
+	NTSTATUS rst = resolve_create_thread_ex();
+	if (!NT_SUCCESS(rst))
+		return rst;
 
 	PEPROCESS process = NULL;
 	NTSTATUS pst = PsLookupProcessByProcessId((HANDLE)x->process_id, &process);
@@ -434,7 +444,7 @@ NTSTATUS fexec(pexec x) {
 	// ساخت ترد مستقیم در فضای آدرس بازی؛ handle کاربری در کار نیست (BE رد نمی‌کنه)
 	// start در بازیهای WOW64 آدرس32بیتیه و کرنل مثل CreateThread معمولی
 	// با آن شروع می‌کند (ترد اول هر برنامهٔ x86 هم همین مسیر را طی می‌کند)
-	NTSTATUS st = ZwCreateThreadEx(&thread, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
+	NTSTATUS st = pCreateThreadEx(&thread, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
 		(PVOID)x->start, (PVOID)x->arg, FALSE, 0, 0, 0, NULL);
 
 	if (NT_SUCCESS(st) && thread)
