@@ -88,6 +88,8 @@ char ReplaceTarget[] = "\x8B\x85\x7C\x09\x00\x00\x50\xE8\x42\x06\x2A\xFF\x81\xC4
 char ReplaceWith[] = "\x90\x90\x90\x90\x90\x90\x50\xE8\x42\x06\x2A\xFF\x81\xC4\x04\x00\x00\x00";
 char ReplaceMask[] = "xxxxxxxxxxxxxxxxxx";
 char* ReplaceAddress = nullptr;
+char* ReplaceAddressSpeed = nullptr;   // جدا شد: بازیابی هنگام OFF (قبلا مشترک و بدون restore بود)
+char* ReplaceAddressKnife = nullptr;
 
 char* CurrentSpeedHack = nullptr;
 char* CSpeedHack = nullptr;
@@ -213,7 +215,7 @@ ImU32 boxCornerColorB = IM_COL32(255, 128, 0, 255);
 const char* radarColors[3] = { "Magenta", "Cyan", "Yellow" };
 int radarPrimaryColor = 0;
 int radarSecondaryColor = 0;
-const char* box[3] = { "2D", "3D", "Corner" };
+const char* box[4] = { "2D", "3D", "Corner", "Circle" };
 const char* bones[3] = { "Head", "Body", "Foot" };
 const char* radars[2] = { "Square", "Circle" };
 int radartype = 0;
@@ -420,7 +422,7 @@ void ApplyFeatures() {
 				if (CSpeedHack) {
 					char OriginalBytes[22];
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), OriginalBytes, sizeof(OriginalBytes), NULL);
-					ReplaceAddress = ScanProc(ReplaceTarget, ReplaceMask);
+					ReplaceAddressSpeed = ScanProc(ReplaceTarget, ReplaceMask);
 					speedhackptr = 1;
 				}
 			}
@@ -430,8 +432,8 @@ void ApplyFeatures() {
 			UpdateSpeedHackOffset(SpeedPercentage);
 			SafeSelfPatch(CSpeedHack, CurrentSpeedHack, 22);
 
-			if (ReplaceAddress) {
-				SafeSelfPatch(ReplaceAddress, ReplaceWith, sizeof(ReplaceWith) - 1);
+			if (ReplaceAddressSpeed) {
+				SafeSelfPatch(ReplaceAddressSpeed, ReplaceWith, sizeof(ReplaceWith) - 1);
 			}
 
 			speedhackptr = 2;
@@ -441,6 +443,11 @@ void ApplyFeatures() {
 		if (speedhackptr == 1 || speedhackptr == 2) {
 			char OriginalBytes[] = "\x8B\x85\x74\x09\x00\x00\x8B\x95\x78\x09\x00\x00\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
 			SafeSelfPatch(CSpeedHack, OriginalBytes, 22);
+			if (ReplaceAddressSpeed) {
+				BYTE origR[18] = {0x8B,0x85,0x7C,0x09,0x00,0x00,0x50,0xE8,0x42,0x06,0x2A,0xFF,0x81,0xC4,0x04,0x00,0x00,0x00};
+				SafeSelfPatch(ReplaceAddressSpeed, origR, 18);
+				ReplaceAddressSpeed = nullptr;
+			}
 
 			speedhackptr = 0;
 		}
@@ -454,7 +461,7 @@ void ApplyFeatures() {
 			else {
 				CFastKnife = ScanProc(FastKnifeSignature, FastKnifeMask);
 				if (CFastKnife) {
-					ReplaceAddress = ScanProc(const_cast<char*>("\x8B\x85\x14\x01\x00\x00\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A"), const_cast<char*>("xxxxxxxxxxxxxxxxxxxxx"));
+					ReplaceAddressKnife = ScanProc(const_cast<char*>("\x8B\x85\x14\x01\x00\x00\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A"), const_cast<char*>("xxxxxxxxxxxxxxxxxxxxx"));
 
 					fastknifeptr = 1;
 				}
@@ -465,9 +472,9 @@ void ApplyFeatures() {
 			UpdateFastKnifeOffset(FastKnifeLevel);
 			SafeSelfPatch(CFastKnife, CurrentFastKnife, 28);
 
-			if (ReplaceAddress) {
+			if (ReplaceAddressKnife) {
 				char ReplaceWith[] = "\x90\x90\x90\x90\x90\x90\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A";
-				SafeSelfPatch(ReplaceAddress, ReplaceWith, sizeof(ReplaceWith) - 1);
+				SafeSelfPatch(ReplaceAddressKnife, ReplaceWith, sizeof(ReplaceWith) - 1);
 			}
 
 			fastknifeptr = 2;
@@ -477,6 +484,11 @@ void ApplyFeatures() {
 		if (fastknifeptr == 1 || fastknifeptr == 2) {
 			char OriginalBytes[] = "\x89\x85\x10\x01\x00\x00\x8B\x85\xF4\x00\x00\x00\x8B\x95\x10\x01\x00\x00\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
 			SafeSelfPatch(CFastKnife, OriginalBytes, 28);
+			if (ReplaceAddressKnife) {
+				BYTE origK[21] = {0x8B,0x85,0x14,0x01,0x00,0x00,0x89,0x85,0x34,0x00,0x00,0x00,0x8B,0x83,0x84,0xD1,0x06,0x02,0xC1,0xE0,0x0A};
+				SafeSelfPatch(ReplaceAddressKnife, origK, 21);
+				ReplaceAddressKnife = nullptr;
+			}
 
 			fastknifeptr = 0;
 		}
@@ -670,6 +682,7 @@ void HmenuRender() {
 		ImGui::Checkbox(("Spam Limit Unlocker"), &Spammmm);
 		ImGui::Checkbox(("Anti AFK"), &AntiAFK);
 		ImGui::Checkbox(("Fov Changer"), &FovChanger);
+		ImGui::Checkbox(("Spinbot"), &Spinbot);   // UC: nop 5 bytes (acknex+0xAAC2)
 		ImGui::Columns(1);  // بازگشت به حالت تک‌ستونی
 	}
 	if (HexSettings::Tab == 4) {

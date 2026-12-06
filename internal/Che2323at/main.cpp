@@ -525,6 +525,17 @@ void DrawRadar(Vector LocalPos, Vector EntityPos, RGBA* EntityColor)
 	DrawCircleFilled(Radar2D.x, Radar2D.y, enemy_size, EntityColor, 10);
 }
 
+// ================= باکس دایره‌ای ESP (Circle) =================
+static void DrawCircleBox(Vector Head, Vector Foot, const ImVec4& col)
+{
+	float cx = (Head.x + Foot.x) * 0.5f;
+	float cy = (Head.y + Foot.y) * 0.5f;
+	float h = (Foot.y > Head.y) ? (Foot.y - Head.y) : (Head.y - Foot.y);
+	if (h < 4.f) return;   // نزدیک/دور از حد مجاز
+	ImGui::GetOverlayDrawList()->AddCircle(ImVec2(cx, cy), h * 0.5f,
+		ImGui::ColorConvertFloat4ToU32(ImVec4(col.x, col.y, col.z, 1.f)), 48, 1.5f);
+}
+
 void DrawESPBox(Vector Head, Vector Foot, Vector dwColor)
 {
 	Vector Box = Head - Foot;
@@ -767,7 +778,6 @@ void loop()
 							int die = readmem<int>(readmem<DWORD>(readmem<DWORD>((uintptr_t)pent + 0x4) + 0x4) + 0x34);
 							int DieCustom = readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>((uintptr_t)pent + 0x4) + 0x4) + 0x4) + 0x34);
 
-							BYTE ctrl = *(BYTE*)(*(DWORD*)(*(DWORD*)(pent + 0x4) + 0x4) + 0x10D);
 							if (die == 67109120 || DieCustom == 67109120) // 
 							{
 
@@ -807,7 +817,25 @@ void loop()
 
 									if (EspBox2D)
 									{
-										if (esptypee == 0)
+										if (esptypee == 3)   // ==== Circle box ====
+									{
+										if (Zula)
+										{
+											if (ZulaTeam)
+											{
+												DrawCircleBox(vHead, vFoot, esprenk);
+											}
+										}
+										if (Gladyo)
+										{
+											if (GladioTeam)
+											{
+												DrawCircleBox(vHead, vFoot, esprenkg);
+											}
+										}
+									}
+
+									if (esptypee == 0)
 										{
 											if (Zula)
 											{
@@ -1811,6 +1839,88 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			if (CFastTrigger) SafeSelfPatch(CFastTrigger, FastTriggerOFF, sizeof(FastTriggerOFF));
 			FastTriggerptr = 0;
 		}
+	}
+
+
+	// ================= Spinbot (UC: nop 5 bytes at acknex.dll+0xAAC2 = E8 89 A8 16 00 -> 90 x5) =================
+	static int spinptr = 0;
+	static char* spinSite = nullptr;
+	static BYTE spinOFF[5] = { 0 };
+	static bool spinTried = false;
+	static bool spinMissingLogged = false;
+	static DWORD spinRetry = 0;
+
+	if (Spinbot > 0)
+	{
+		if (spinptr == 0 && (!spinTried || GetTickCount() >= spinRetry))
+		{
+			spinTried = true;
+			spinRetry = GetTickCount() + 2000;   // اسکن فقط هر 2 ثانیه، نه هر فریم
+			char* site = nullptr;
+			HMODULE ack = GetModuleHandleA("acknex.dll");
+			if (ack)
+			{
+				BYTE expect[5] = { 0xE8, 0x89, 0xA8, 0x16, 0x00 };
+				BYTE cur[5] = { 0 };
+				ReadProcessMemory(GetCurrentProcess(), (BYTE*)ack + 0xAAC2, cur, 5, NULL);
+				if (memcmp(cur, expect, 5) == 0)
+					site = (char*)ack + 0xAAC2;   // آدرس ثابت نسخه فعلی
+				if (!site)
+				{
+					// fallback: اسکن کل ماژول acknex برای همان5 بایت (آدرس در آپدیت‌ها جابه‌جا می‌شود)
+					IMAGE_DOS_HEADER dos{};
+					IMAGE_NT_HEADERS32 nt{};
+					if (ReadProcessMemory(GetCurrentProcess(), ack, &dos, sizeof(dos), NULL) && dos.e_magic == IMAGE_DOS_SIGNATURE &&
+						ReadProcessMemory(GetCurrentProcess(), (BYTE*)ack + dos.e_lfanew, &nt, sizeof(nt), NULL) && nt.Signature == IMAGE_NT_SIGNATURE)
+					{
+						site = Scan((char*)expect, (char*)"xxxxx", (char*)ack, nt.OptionalHeader.SizeOfImage);
+					}
+				}
+			}
+			if (site)
+			{
+				BYTE cur[5] = { 0 };
+				ReadProcessMemory(GetCurrentProcess(), site, cur, 5, NULL);
+				if (cur[0] == 0xE8)   // باید یک CALL باشد
+				{
+					memcpy(spinOFF, cur, 5);
+					BYTE nop5[5] = { 0x90, 0x90, 0x90, 0x90, 0x90 };
+					if (SafeSelfPatch(site, nop5, 5))
+					{
+						spinSite = site;
+						spinptr = 1;
+						char m[128];
+						snprintf(m, sizeof(m), "Spinbot: NOP5 patched @%p", (void*)site);
+						LogMessage(m);
+					}
+					else
+					{
+						LogMessage("Spinbot: write FAILED (VirtualProtectEx)");
+					}
+				}
+				else
+				{
+					LogMessage("Spinbot: site verify failed (not a CALL) - NOT patching");
+					spinptr = 2;
+				}
+			}
+			else if (!spinMissingLogged)
+			{
+				LogMessage("Spinbot: signature not found in acknex.dll (game update?) - retry every 2s");
+				spinMissingLogged = true;
+			}
+		}
+	}
+	else {
+		if (spinptr == 1 && spinSite)
+		{
+			SafeSelfPatch(spinSite, spinOFF, 5);
+			LogMessage("Spinbot: original CALL restored");
+		}
+		spinptr = 0;
+		spinSite = nullptr;
+		spinTried = false;
+		spinMissingLogged = false;
 	}
 
 	if (BurstPistol > 0)
