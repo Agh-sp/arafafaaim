@@ -778,6 +778,19 @@ static void TestLogSnapshot(const char* reason)
 	TestLogWrite(buf);
 }
 
+// اعلان‌های extern "C" باید scope سراسری داشته باشند (MSVC C2598: linkage specification must be at global scope)
+typedef struct _ZP_OSVERSIONINFOW {
+	ULONG dwOSVersionInfoSize;
+	ULONG dwMajorVersion;
+	ULONG dwMinorVersion;
+	ULONG dwBuildNumber;
+	ULONG dwPlatformId;
+	WCHAR szCSDVersion[128];
+} ZP_OSVERSIONINFOW;
+extern "C" LONG NTAPI RtlGetVersion(ZP_OSVERSIONINFOW*);
+extern "C" NTSTATUS NTAPI NtQueryObject(HANDLE, ULONG, PVOID, ULONG, PULONG);
+extern "C" LONG NTAPI NtQuerySystemInformation(ULONG, PVOID, ULONG, PULONG);
+
 static void StartTestLog()
 {
 	if (g_testLogging)
@@ -832,18 +845,7 @@ static void StartTestLog()
 
 	// ---- اطلاعات دقیق محیط اجرا، همان لحظه‌ی Start Log (برای اینکه بعداً بدون حدس مشکل معلوم شود) ----
 	{
-		// نسخه‌ی ویندوز + مسیر exe
-		typedef struct _ZP_OSVERSIONINFOW {
-			ULONG dwOSVersionInfoSize;
-			ULONG dwMajorVersion;
-			ULONG dwMinorVersion;
-			ULONG dwBuildNumber;
-			ULONG dwPlatformId;
-			WCHAR szCSDVersion[128];
-		} ZP_OSVERSIONINFOW;
-		extern "C" LONG NTAPI RtlGetVersion(ZP_OSVERSIONINFOW*);
-		extern "C" NTSTATUS NTAPI NtQueryObject(HANDLE, ULONG, PVOID, ULONG, PULONG);
-
+		// نسخه‌ی ویندوز + مسیر exe (ZP_OSVERSIONINFOW + RtlGetVersion سراسری تعریف شده‌اند)
 		char line[600];
 		char exePath[MAX_PATH] = { 0 };
 		GetModuleFileNameA(NULL, exePath, MAX_PATH);
@@ -883,7 +885,6 @@ static void StartTestLog()
 				ULONG Length;
 				ULONG CodeIntegrityOptions;
 			} ZP_CODEINTEGRITY_INFORMATION;
-			extern "C" LONG NTAPI NtQuerySystemInformation(ULONG, PVOID, ULONG, PULONG);
 			ZP_CODEINTEGRITY_INFORMATION cii = { 0 };
 			cii.Length = (ULONG)sizeof(cii);
 			ULONG ciret = 0;
