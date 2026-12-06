@@ -2119,6 +2119,24 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 
 // خودِ DLL — برای پیدا کردن پوشهٔ خودش (internal\ کنار kminject.exe)
 static HMODULE g_selfMod = NULL;
+// سیگنال‌های زنده (باید باز بمونن تا named event پابماند)
+static HANDLE s_evAttach = NULL;
+static HANDLE s_evHooks = NULL;
+
+// تگ بصری روی عنوان پنجرهٔ بازی — CALLBACK ساده (نه lambda — convention اشتباه میشه)
+static BOOL CALLBACK TagWindowTitle(HWND h, LPARAM lp) {
+	DWORD pid = 0;
+	GetWindowThreadProcessId(h, &pid);
+	if (pid == (DWORD)lp && GetWindowTextLengthA(h) > 0) {
+		char t[300] = { 0 };
+		GetWindowTextA(h, t, sizeof(t));
+		std::string ts(t);
+		if (ts.find("[CHE]") == std::string::npos)
+			SetWindowTextA(h, (ts + " [CHE]").c_str());
+		return FALSE;
+	}
+	return TRUE;
+}
 
 static std::string SelfLogFile(const char* name) {
 	if (!g_selfMod) return "";
@@ -2281,6 +2299,11 @@ DWORD WINAPI GU(LPVOID)
 		return 0;
 	}
 	LogMessage("GU: hooks attached OK - menu key: INSERT");
+	// سیگنال زندهٔ فاز۲ (فقط فایل نیست — بدون فایل هم فهمیده می‌شه)
+	s_evHooks = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_hooks");
+	if (s_evHooks) SetEvent(s_evHooks);
+	// تگ بصری روی عنوان پنجرهٔ بازی — اگه دیدی یعنی کد DLL داره اجرا می‌شه
+	EnumWindows(TagWindowTitle, (LPARAM)GetCurrentProcessId());
 	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
 
 	d3ddev->Release();
@@ -2296,6 +2319,10 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH:
 		g_selfMod = hModule;
+		// سیگنال زندهٔ بدون فایل — BE ممکنه نوشتن فایل رو از بازی بلوک کنه؛
+		// kminject با OpenEvent این رو می‌خونه (هندل نگه داشته می‌شه تا event پابماند)
+		s_evAttach = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
+		if (s_evAttach) SetEvent(s_evAttach);
 		// first proof-of-life line: DLL actually got loaded (proxy or injector)
 		LogMessage("DllMain: PROCESS_ATTACH (dll loaded into game)");
 		CreateThread(NULL, 0, GU, NULL, 0, NULL);
