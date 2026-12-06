@@ -251,23 +251,65 @@ static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     if (!impRva) { JLog("[hook] no import directory"); return false; }
 
     static const char* wantFns[] = {
+        // timing (frame loops)
         "GetTickCount", "GetTickCount64", "QueryPerformanceCounter",
-        "timeGetTime", "GetAsyncKeyState", "PeekMessageA",
-        "GetLocalTime", "GetSystemTimeAsFileTime", "Sleep"
+        "timeGetTime", "GetLocalTime", "GetSystemTime", "GetSystemTimeAsFileTime",
+        // input / message pump (per-frame)
+        "GetAsyncKeyState", "GetAsyncKeyState", "PeekMessageA", "PeekMessageW",
+        "GetMessageA", "GetMessageW", "DispatchMessageA", "DispatchMessageW",
+        "PostMessageA", "PostThreadMessageA", "TranslateMessage",
+        "GetCursorPos", "SetCursorPos", "GetKeyState", "GetKeyboardState",
+        "GetSystemMetrics", "ShowCursor",
+        // misc hot kernel32
+        "Sleep", "SwitchToThread", "GetLastError", "SetLastError",
+        "GetModuleHandleA", "GetModuleHandleW", "GetModuleFileNameA",
+        "MultiByteToWideChar", "WideCharToMultiByte",
+        "lstrlenA", "lstrlenW", "lstrcmpiA", "lstrcpyA",
+        "CreateFileA", "CreateFileW", "ReadFile", "WriteFile", "CloseHandle",
+        "GetFileSize", "GetFullPathNameA", "GetFullPathNameW",
+        "HeapAlloc", "HeapFree", "HeapReAlloc", "GetProcessHeap",
+        "VirtualAlloc", "VirtualFree", "VirtualProtect",
+        "GlobalAlloc", "GlobalFree", "GlobalLock", "GlobalUnlock",
+        "LoadLibraryA", "LoadLibraryW", "LoadLibraryExA", "GetProcAddress", "FreeLibrary",
+        "WaitForSingleObject", "WaitForMultipleObjects",
+        "CreateEventA", "CreateEventW", "SetEvent", "ResetEvent",
+        "CreateMutexA", "ReleaseMutex",
+        "InitializeCriticalSection", "EnterCriticalSection",
+        "LeaveCriticalSection", "DeleteCriticalSection",
+        "TlsGetValue", "TlsSetValue",
+        "IsDebuggerPresent", "CheckRemoteDebuggerPresent",
+        "GetVersionExA", "GetComputerNameA", "GetUserNameA",
+        "GetPrivateProfileStringA", "WritePrivateProfileStringA",
+        "RegOpenKeyExA", "RegQueryValueExA", "RegCloseKey",
+        // winmm / network (per-frame in games)
+        "timeBeginPeriod", "timeEndPeriod", "joyGetPos",
+        "select", "recv", "send", "WSASend", "WSARecv", "socket", "closesocket",
+        "CoInitialize", "CoInitializeEx", "CoCreateInstance"
     };
 
-    uint32_t iatVa = 0, origFn = 0;
+    uint32_t iatVa = 0, origFn = 0, dllCount = 0, fnCount = 0;
     char foundName[64] = { 0 };
     for (uint32_t di = 0; di < 128 && !iatVa; di++) {
         IMAGE_IMPORT_DESCRIPTOR desc;
-        if (!driver::read_buffer(zbase + impRva + di * sizeof(desc), &desc, sizeof(desc))) break;
+        if (!driver::read_buffer(zbase + impRva + di * sizeof(desc), &desc, sizeof(desc))) {
+            JLogf("[hook] desc read failed at index %u", di);
+            break;
+        }
         if (!desc.FirstThunk) break;
+        dllCount++;
+        char dllname[48] = { 0 };
+        driver::read_buffer(zbase + desc.Name, dllname, sizeof(dllname) - 1);
+        JLogf("[hook] scanning dll: %s", dllname[0] ? dllname : "?");
         uint32_t ilt = desc.OriginalFirstThunk ? desc.OriginalFirstThunk : desc.FirstThunk;
         for (uint32_t ti = 0; ti < 512; ti++) {
             IMAGE_THUNK_DATA32 thunk;
-            if (!driver::read_buffer(zbase + ilt + ti * 4, &thunk, 4)) break;
+            if (!driver::read_buffer(zbase + ilt + ti * 4, &thunk, 4)) {
+                JLogf("[hook] thunk read failed in %s at %u", dllname, ti);
+                break;
+            }
             if (!thunk.u1.AddressOfData) break;
             if (thunk.u1.Ordinal & IMAGE_ORDINAL_FLAG32) continue;
+            fnCount++;
             char fname[64] = { 0 };
             if (!driver::read_buffer(zbase + thunk.u1.AddressOfData + 2, fname, sizeof(fname) - 1)) continue;
             for (size_t w = 0; w < sizeof(wantFns) / sizeof(wantFns[0]); w++) {
@@ -283,7 +325,10 @@ static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
             if (iatVa) break;
         }
     }
-    if (!iatVa || !origFn) { JLog("[hook] no suitable import found in zula.exe IAT"); return false; }
+    if (!iatVa || !origFn) {
+        JLogf("[hook] no suitable import - scanned %u dlls / %u named fns", dllCount, fnCount);
+        return false;
+    }
     if (targetLLW > 0xFFFFFFFFull || remotePath > 0xFFFFFFFFull || origFn > 0xFFFFFFFFull) {
         JLog("[hook] address above4GB - x86 shellcode cannot use it"); return false;
     }
