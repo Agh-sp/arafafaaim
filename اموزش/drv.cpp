@@ -35,6 +35,9 @@ extern "C" NTSTATUS NTAPI ZwQuerySystemInformation(SYSTEM_INFORMATION_CLASS syst
 #define code_ba CTL_CODE(FILE_DEVICE_UNKNOWN, 0x76, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_alloc CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define code_mb CTL_CODE(FILE_DEVICE_UNKNOWN, 0x78, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+// ساخت ترد کاربری در بازی از داخل کرنل (CreateRemoteThread کاربری رو BE با
+// ACCESS_DENIED رد می‌کنه؛ ساخت ترد در کرنل از handle کاربری عبور نمی‌کنه)
+#define code_exec CTL_CODE(FILE_DEVICE_UNKNOWN, 0x79, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 
 // بعضی WDKهای حالت کرنل اینها رو بیرون نمیارن
 #ifndef MEM_IMAGE
@@ -389,6 +392,45 @@ NTSTATUS fmb(pmb x) {
 	return STATUS_SUCCESS;
 }
 
+// EXEC_REQUEST: start = آدرس تابع هدف (مثلاً LoadLibraryW در بازی)، arg = پارامتر اولش
+typedef struct _exec {
+	INT32 security;
+	INT32 process_id;
+	ULONGLONG start;
+	ULONGLONG arg;
+} exec, *pexec;
+
+NTSTATUS fexec(pexec x) {
+	if (x->security != code_security)
+		return STATUS_UNSUCCESSFUL;
+
+	if (!x->process_id || !x->start)
+		return STATUS_UNSUCCESSFUL;
+
+	PEPROCESS process = NULL;
+	NTSTATUS pst = PsLookupProcessByProcessId((HANDLE)x->process_id, &process);
+	if (!NT_SUCCESS(pst) || !process)
+		return STATUS_UNSUCCESSFUL;
+
+	KAPC_STATE apc;
+	KeStackAttachProcess(process, &apc);
+
+	HANDLE thread = NULL;
+	// ساخت ترد مستقیم در فضای آدرس بازی؛ handle کاربری در کار نیست (BE رد نمی‌کنه)
+	// start در بازیهای WOW64 آدرس32بیتیه و کرنل مثل CreateThread معمولی
+	// با آن شروع می‌کند (ترد اول هر برنامهٔ x86 هم همین مسیر را طی می‌کند)
+	NTSTATUS st = ZwCreateThreadEx(&thread, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
+		(PVOID)x->start, (PVOID)x->arg, FALSE, 0, 0, 0, NULL);
+
+	if (NT_SUCCESS(st) && thread)
+		ZwClose(thread); // بستن handle خراب نمی‌کنه؛ ترد تا اتمام کارش ادامه میده
+
+	KeUnstackDetachProcess(&apc);
+	ObDereferenceObject(process);
+
+	return st; // مثلاً STATUS_ACCESS_DENIED از BE رو مستقیم به کلاینت برمی‌گردون
+}
+
 NTSTATUS io_controller(PDEVICE_OBJECT device_obj, PIRP irp) {
 	UNREFERENCED_PARAMETER(device_obj);
 
@@ -444,6 +486,19 @@ NTSTATUS io_controller(PDEVICE_OBJECT device_obj, PIRP irp) {
 
 			status = fmb(req);
 			bytes = sizeof(_mb);
+		}
+		else
+		{
+			status = STATUS_INFO_LENGTH_MISMATCH;
+			bytes = 0;
+		}
+	}
+	else if (code == code_exec) {
+		if (size == sizeof(_exec)) {
+			pexec req = (pexec)(irp->AssociatedIrp.SystemBuffer);
+
+			status = fexec(req);
+			bytes = sizeof(_exec);
 		}
 		else
 		{

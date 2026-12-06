@@ -11,6 +11,30 @@ bool is_connected() {
     return driver_handle && driver_handle != INVALID_HANDLE_VALUE;
 }
 
+bool create_thread(uint32_t pid, uintptr_t start, uintptr_t arg)
+{
+    if (!is_connected() || !pid || !start) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+
+    EXEC_REQUEST req = { 0 };
+    req.security = CODE_SECURITY;
+    req.process_id = (INT32)pid;
+    req.start = (ULONGLONG)start;
+    req.arg = (ULONGLONG)arg;
+
+    DWORD bytes = 0;
+    if (!DeviceIoControl(driver_handle, CTL_CODE_EXEC, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr)) {
+        return false; // GLE مستقیم از status کرنل (مثلاً5 = BE رد کرد)
+    }
+    if (bytes < sizeof(EXEC_REQUEST)) {
+        SetLastError(KMI_ERROR_OLD_DRIVER);
+        return false;
+    }
+    return true;
+}
+
 bool find_driver() {
     // بستن هندل قبلی (در صورت فراخوانی دوباره)
     if (is_connected()) {

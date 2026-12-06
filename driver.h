@@ -19,6 +19,7 @@
 #define CTL_CODE_BA   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x76, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CTL_CODE_ALLOC CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CTL_CODE_MB    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x78, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+#define CTL_CODE_EXEC  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x79, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CODE_SECURITY 0x85b3e12
 // کد خطای سفارشی: درایورِ قدیمی (بدون IOCTLهای جدید) صفر بایت برمی‌گرداند
 #define KMI_ERROR_OLD_DRIVER 0xE0000001u
@@ -67,6 +68,15 @@ static_assert(sizeof(RW_REQUEST) == 40, "RW_REQUEST must be 40 bytes to match ke
 static_assert(sizeof(BA_REQUEST) == 16, "BA_REQUEST must be 16 bytes to match kernel _ba");
 static_assert(sizeof(ALLOC_REQUEST) == 24, "ALLOC_REQUEST must be 24 bytes to match kernel _alloc");
 static_assert(sizeof(MB_REQUEST) == 144, "MB_REQUEST must be 144 bytes to match kernel _mb");
+
+// ساخت ترد کاربری در بازی از داخل کرنل (BE ساخت ترد کاربری رو رد می‌کنه)
+typedef struct _EXEC_REQUEST {
+    INT32     security;
+    INT32     process_id;
+    ULONGLONG start;   // آدرس تابع هدف (مثلاً LoadLibraryW)
+    ULONGLONG arg;     // پارامتر اول تابع
+} EXEC_REQUEST, *PEXEC_REQUEST;
+static_assert(sizeof(EXEC_REQUEST) == 24, "EXEC_REQUEST must be24 bytes to match kernel _exec");
 
 namespace driver {
 
@@ -133,6 +143,9 @@ bool alloc_memory(uint32_t pid, uint64_t size, uintptr_t* out_address);
 // نوشتن بافر در پروسهٔ هدف از طریق درایور — تقسیم‌بندی شده تا هر درخواست
 // داخل یک صفحهٔ ۴KB بماند (محدودیت frw). از process_id سراسری استفاده می‌کند.
 bool write_buffer(uintptr_t address, const void* data, DWORD size);
+
+// ساخت ترد در بازی از طریق کرنل (ZwCreateThreadEx) — جایگزین CreateRemoteThread
+bool create_thread(uint32_t pid, uintptr_t start, uintptr_t arg);
 
 // پایهٔ یک ماژول (مثل L"kernel32.dll") داخل پروسهٔ هدف — صفر اگر پیدا نشود
 uintptr_t module_base(uint32_t pid, const wchar_t* name);
