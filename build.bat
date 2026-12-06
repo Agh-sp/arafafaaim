@@ -14,11 +14,12 @@ if not exist build mkdir build
 
 echo Compiling...
 "%CL_PATH%" %CFLAGS% %INCLUDES% main.cpp ImGui\imgui.cpp ImGui\imgui_draw.cpp ImGui\imgui_impl_dx9.cpp ImGui\imgui_impl_win32.cpp ImGui\imgui_tables.cpp ImGui\imgui_widgets.cpp
+if errorlevel 1 goto error
 "%CL_PATH%" %CFLAGS% %INCLUDES% driver.cpp
-
 if errorlevel 1 goto error
 
 echo Linking...
+taskkill /F /IM zulaext.exe >nul 2>&1
 "%LINK_PATH%" /OUT:zulaext.exe /SUBSYSTEM:CONSOLE /LIBPATH:"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\lib\x86" /LIBPATH:"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025\atlmfc\lib\x86" /LIBPATH:"C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\um\x86" /LIBPATH:"C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0\ucrt\x86" /LIBPATH:"C:\Program Files (x86)\Microsoft DirectX SDK (June 2010)\Lib\x86" build\main.obj build\driver.obj build\imgui.obj build\imgui_draw.obj build\imgui_impl_dx9.obj build\imgui_impl_win32.obj build\imgui_tables.obj build\imgui_widgets.obj %LIBS%
 
 if errorlevel 1 goto error
