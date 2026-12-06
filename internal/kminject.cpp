@@ -42,6 +42,17 @@ static void JLogf(const char* fmt, ...)
     JLog(buf);
 }
 
+// wide -> UTF-8: %ls in the English locale returns empty for Persian paths
+static void JLogw(const wchar_t* msg)
+{
+    char utf8[1024];
+    int n = WideCharToMultiByte(CP_UTF8, 0, msg, -1, utf8, sizeof(utf8), NULL, NULL);
+    if (n > 0)
+        JLog(utf8);
+    else
+        JLog("(path could not be converted for log)");
+}
+
 static bool EndsWithI(const wchar_t* s, const wchar_t* suffix)
 {
     size_t ls = wcslen(s), lf = wcslen(suffix);
