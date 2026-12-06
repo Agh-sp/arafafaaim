@@ -822,10 +822,8 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
         JLogf("[map] alloc failed GLE=%lu", GetLastError());
         return false;
     }
-    if (remote > 0x7FFFFFFFull) {
-        JLog("[map] alloc above2GB - x86 target expects low address");
-        return false;
-    }
+    // نکته: هیچ محدودیت2GB نیست — بازی LAA هست و کد32بیتی ما (push imm32،
+    // ریلوکیشن HIGHLOW، شل‌کد) روی هر آدرس32بیتی درست کار می‌کنه.
     JLogf("[map] remote image @0x%llX", (unsigned long long)remote);
 
     std::vector<uint8_t> img(sz, 0);
@@ -1240,7 +1238,7 @@ int wmain(int argc, wchar_t** argv)
             Sleep(500);
         }
         if (g_hook_tid)
-            JLogf("[time] window ready (thread %u) -> injection point (روش همهٔ اینجکتورها: بعد از پنجره)", g_hook_tid);
+            JLogf("[time] window ready (thread %u) -> injection point (standard: inject after game window)", g_hook_tid);
         else
             JLog("[time] no window after20s - hook will fire later when window appears");
     }
