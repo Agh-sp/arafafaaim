@@ -25,7 +25,7 @@ if not exist "%DXSDK%\Include\d3dx9.h" (
 set INCLUDES=/I. /I"%MSVC_INC%" /I"%KIT_INC%\ucrt" /I"%KIT_INC%\shared" /I"%KIT_INC%\um" /I"%DXSDK%\Include"
 set LIBPATHS=/LIBPATH:"%MSVC_LIB%" /LIBPATH:"%KIT_LIB%\um\x86" /LIBPATH:"%KIT_LIB%\ucrt\x86" /LIBPATH:"%DXSDK%\Lib\x86"
 set CFLAGS=/O2 /D_CRT_SECURE_NO_WARNINGS /D NDEBUG /D WIN32 /D _WINDOWS /D _USRDLL /D _CONSOLE /D_USE_MATH_DEFINES /std:c++17 /W3 /EHsc /c /Fobuild\
-set LIBS=d3d9.lib d3dx9.lib wininet.lib winmm.lib kernel32.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib version.lib
+set LIBS=d3d9.lib d3dx9.lib winmm.lib kernel32.lib user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib version.lib
 
 cd /d "%~dp0Che2323at"
 if not exist build mkdir build

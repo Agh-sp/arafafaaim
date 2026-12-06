@@ -13,19 +13,10 @@
 #include <iostream>
 #include "Cursor.h"
 #include <windows.h>
-#include <wininet.h>
 #include <string>
-#include <windows.h>
-#include <wininet.h>
 #include <iostream>
 #include <fstream>
-#include <windows.h>
-#include <wininet.h>
-#include <fstream>
-#include <string>
 
-#pragma comment(lib, "wininet.lib")
-#pragma comment(lib, "wininet.lib")
 LPDIRECT3DTEXTURE9 DrawCursor;
 
 const char* entity_handle;
@@ -2119,44 +2110,7 @@ void LogMessage(const std::string& message) {
 }
 DWORD WINAPI GU(LPVOID)
 {
-	// چک اینترنتی (fail-open): سرور ممکنه مرده یا در دسترس نباشه.
-	// قبلاً هر خطا/جواب غلط با ExitProcess(0) کل بازی رو می‌کُشت؛
-	// حالا فقط لاگ می‌زنه و ادامه میده.
-	HINTERNET hInternet, hConnect;
-	DWORD bytesRead;
-	hInternet = InternetOpen("DllApp", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
-	if (hInternet == NULL) {
-		LogMessage("net: InternetOpen failed - continuing offline");
-	}
-	else {
-		LPCWSTR url = L"https://zulaapimr3366.ir/gameserver/pool.php";
-		LogMessage("net: Send");
-
-		hConnect = InternetOpenUrlW(hInternet, url, NULL, 0, INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD, 0);
-		if (hConnect == NULL) {
-			LogMessage("net: connect failed - continuing offline");
-			InternetCloseHandle(hInternet);
-		}
-		else {
-			char buffer[4096];
-			if (InternetReadFile(hConnect, buffer, sizeof(buffer), &bytesRead)) {
-				buffer[bytesRead] = '\0';
-				std::string response(buffer);
-				if (response == "OOOOOOOOOOK") {
-					LogMessage("net: OOK.");
-				}
-				else {
-					LogMessage("net: bad response - continuing offline");
-				}
-			}
-			else {
-				LogMessage("net: read failed - continuing offline");
-			}
-			InternetCloseHandle(hConnect);
-			InternetCloseHandle(hInternet);
-		}
-	}
-
+	// هیچ درخواست سروری/چک لایسنسی وجود ندارد — مستقیم شروع کن و ادامه بده.
 	Sleep(10000);
 	while (!GetModuleHandleA("d3d9.dll")) {
 		Sleep(200);
