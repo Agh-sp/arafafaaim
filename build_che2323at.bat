@@ -1,7 +1,7 @@
 @echo off
 setlocal
 rem ============================================================
-rem  بیلد پروژهٔ internal (Che2323at) → che2323at.dll + injector.exe
+rem  بیلد پروژهٔ internal (Che2323at) → d3dref9.dll + injector.exe
 rem  خروجی در ریشهٔ ریپو ساخته می‌شود.
 rem  پیش‌نیاز: همون محیطی که build.bat کار می‌کنه (VS18 + WDK/SDK
 rem  + DirectX SDK June 2010 که build.bat هم ازش استفاده می‌کنه).
@@ -30,12 +30,12 @@ set LIBS=d3d9.lib d3dx9.lib winmm.lib kernel32.lib user32.lib gdi32.lib shell32.
 cd /d "%~dp0Che2323at"
 if not exist build mkdir build
 
-echo [1/3] Compiling che2323at.dll ...
+echo [1/3] Compiling d3dref9.dll ...
 "%CL_PATH%" %CFLAGS% %INCLUDES% main.cpp Fonts.cpp xor1h.cpp imgui\imgui.cpp imgui\imgui_draw.cpp imgui\imgui_impl_dx9.cpp imgui\imgui_impl_win32.cpp imgui\imgui_widgets.cpp detours-src\detours.cpp detours-src\disasm.cpp detours-src\disolx86.cpp detours-src\modules.cpp detours-src\image.cpp detours-src\creatwth.cpp
 if errorlevel 1 goto error
 
-echo [2/3] Linking che2323at.dll ...
-"%LINK_PATH%" /DLL /OUT:..\che2323at.dll %LIBPATHS% build\main.obj build\Fonts.obj build\xor1h.obj build\imgui.obj build\imgui_draw.obj build\imgui_impl_dx9.obj build\imgui_impl_win32.obj build\imgui_widgets.obj build\detours.obj build\disasm.obj build\disolx86.obj build\modules.obj build\image.obj build\creatwth.obj %LIBS%
+echo [2/3] Linking d3dref9.dll ...
+"%LINK_PATH%" /DLL /OUT:..\d3dref9.dll %LIBPATHS% build\main.obj build\Fonts.obj build\xor1h.obj build\imgui.obj build\imgui_draw.obj build\imgui_impl_dx9.obj build\imgui_impl_win32.obj build\imgui_widgets.obj build\detours.obj build\disasm.obj build\disolx86.obj build\modules.obj build\image.obj build\creatwth.obj %LIBS%
 if errorlevel 1 goto error
 
 echo [3/3] Building injector.exe ...
@@ -43,7 +43,7 @@ echo [3/3] Building injector.exe ...
 if errorlevel 1 goto error
 
 echo.
-echo Build complete: che2323at.dll + injector.exe
+echo Build complete: d3dref9.dll + injector.exe
 goto end
 
 :error
