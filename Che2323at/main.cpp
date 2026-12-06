@@ -2259,11 +2259,15 @@ extern "C" __declspec(dllexport)
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH:
+		// first proof-of-life line: DLL actually got loaded (proxy or injector)
+		LogMessage("DllMain: PROCESS_ATTACH (dll loaded into game)");
 		CreateThread(NULL, 0, GU, NULL, 0, NULL);
 		break;
 	case DLL_THREAD_ATTACH:
 	case DLL_THREAD_DETACH:
+		break;
 	case DLL_PROCESS_DETACH:
+		LogMessage("DllMain: PROCESS_DETACH (dll unloading / game exit)");
 		break;
 	}
 	return TRUE;
