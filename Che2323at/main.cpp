@@ -1,4 +1,4 @@
-﻿#include "main.h"
+#include "main.h"
 #include "arama.h"
 #include "icons.h"
 #include "Fonts.h"
@@ -110,6 +110,26 @@ ent_file_0 ent_file = (ent_file_0)GetProcAddress(acknexDll, "ent_file");
 vec_diff_0 vec_diff = (vec_diff_0)GetProcAddress(acknexDll, "vec_diff");
 vec_set_0 vec_set = (vec_set_0)GetProcAddress(acknexDll, "vec_set");
 vec_normalize_0 vec_normalize = (vec_normalize_0)GetProcAddress(acknexDll, "vec_normalize");
+
+// اگه DLL خیلی زود تزریق شده باشه acknex.dll هنوز لود نیست و اشاره‌گرهای
+// بالا NULL می‌مونن؛ این تابع بعد از لود شدن موتور دوباره‌شون می‌گیره.
+static void RefreshEngineFns()
+{
+	acknexDll = GetModuleHandleA("acknex.dll");
+	if (!acknexDll)
+		return;
+	engine_getscript = (numelel)GetProcAddress(acknexDll, "engine_getscript");
+	engine_getvar = (numelea)GetProcAddress(acknexDll, "engine_getvar");
+	vec_to_angle = (avec_to_angle)GetProcAddress(acknexDll, "vec_to_angle");
+	ent_next = (ent_next_0)GetProcAddress(acknexDll, "ent_next");
+	c_trace = (trace_0)GetProcAddress(acknexDll, "c_trace");
+	vec_for_ent = (vec_for_ent_0)GetProcAddress(acknexDll, "vec_for_ent");
+	vec_to_ent = (vec_to_ent_0)GetProcAddress(acknexDll, "vec_to_ent");
+	ent_file = (ent_file_0)GetProcAddress(acknexDll, "ent_file");
+	vec_diff = (vec_diff_0)GetProcAddress(acknexDll, "vec_diff");
+	vec_set = (vec_set_0)GetProcAddress(acknexDll, "vec_set");
+	vec_normalize = (vec_normalize_0)GetProcAddress(acknexDll, "vec_normalize");
+}
 
 
 
@@ -528,11 +548,13 @@ void DrawESPBox(Vector Head, Vector Foot, Vector dwColor)
 
 void LoopMatrix()
 {
-	uint32_t matrix_ptr = *(uint32_t*)(AckBase + 0x243F8C); //5916C0 //0x246FF4
-
 	while (true)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		// هر بار اشاره‌گر رو تازه بخون؛ اگه null/نامعتبر بود رد شو (جلوگیری از کرش)
+		uint32_t matrix_ptr = *(uint32_t*)(AckBase + 0x243F8C); //5916C0 //0x246FF4
+		if (matrix_ptr == 0 || matrix_ptr < 0x10000)
+			continue;
 		D3DXMATRIX Draw = *(D3DXMATRIX*)(matrix_ptr);
 		if (Draw._44 != 0.0f)
 			TempMatrix = Draw;
@@ -2088,7 +2110,8 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 }
 
 void LogMessage(const std::string& message) {
-	std::ofstream logFile("C:\\path_to_log\\log.txt", std::ios_base::app);
+	// مسیر قبلی (C:\path_to_log\) وجود نداشت و لاگ هیچ‌وقت نوشته نمی‌شد
+	std::ofstream logFile("C:\\Users\\Public\\che2323at.log", std::ios_base::app);
 	if (logFile.is_open()) {
 		logFile << message << std::endl;
 		logFile.close();
@@ -2096,52 +2119,50 @@ void LogMessage(const std::string& message) {
 }
 DWORD WINAPI GU(LPVOID)
 {
+	// چک اینترنتی (fail-open): سرور ممکنه مرده یا در دسترس نباشه.
+	// قبلاً هر خطا/جواب غلط با ExitProcess(0) کل بازی رو می‌کُشت؛
+	// حالا فقط لاگ می‌زنه و ادامه میده.
 	HINTERNET hInternet, hConnect;
 	DWORD bytesRead;
 	hInternet = InternetOpen("DllApp", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
 	if (hInternet == NULL) {
-		LogMessage("Error");
-		return 1;
-	}
-	LPCWSTR url = L"https://zulaapimr3366.ir/gameserver/pool.php";
-	LogMessage("Send");
-
-	hConnect = InternetOpenUrlW(hInternet, url, NULL, 0, INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD, 0);
-	if (hConnect == NULL) {
-		LogMessage("Error");
-		InternetCloseHandle(hInternet);
-		return 1;
-	}
-	char buffer[4096];
-	if (InternetReadFile(hConnect, buffer, sizeof(buffer), &bytesRead)) {
-		buffer[bytesRead] = '\0';
-		std::string response(buffer);
-
-		if (response == "OOOOOOOOOOK") {
-			LogMessage(" OOK.");
-		}
-		else {
-			LogMessage("Ser");
-
-			InternetCloseHandle(hConnect);
-			InternetCloseHandle(hInternet);
-			ExitProcess(0);
-		}
+		LogMessage("net: InternetOpen failed - continuing offline");
 	}
 	else {
-		LogMessage("Error");
-		InternetCloseHandle(hConnect);
-		InternetCloseHandle(hInternet);
-		ExitProcess(0);
+		LPCWSTR url = L"https://zulaapimr3366.ir/gameserver/pool.php";
+		LogMessage("net: Send");
+
+		hConnect = InternetOpenUrlW(hInternet, url, NULL, 0, INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD, 0);
+		if (hConnect == NULL) {
+			LogMessage("net: connect failed - continuing offline");
+			InternetCloseHandle(hInternet);
+		}
+		else {
+			char buffer[4096];
+			if (InternetReadFile(hConnect, buffer, sizeof(buffer), &bytesRead)) {
+				buffer[bytesRead] = '\0';
+				std::string response(buffer);
+				if (response == "OOOOOOOOOOK") {
+					LogMessage("net: OOK.");
+				}
+				else {
+					LogMessage("net: bad response - continuing offline");
+				}
+			}
+			else {
+				LogMessage("net: read failed - continuing offline");
+			}
+			InternetCloseHandle(hConnect);
+			InternetCloseHandle(hInternet);
+		}
 	}
 
-	InternetCloseHandle(hConnect);
-	InternetCloseHandle(hInternet);
 	Sleep(10000);
 	while (!GetModuleHandleA("d3d9.dll")) {
 		Sleep(200);
 	}
 	AckBase = (DWORD)GetModuleHandleA("acknex.dll");
+	RefreshEngineFns();
 	std::thread(LoopMatrix).detach();
 	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	if (d3d == NULL)
