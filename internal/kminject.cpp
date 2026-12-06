@@ -23,10 +23,36 @@
 
 #define LOG_FILE "C:\\Users\\Public\\che2323at.log"
 
+// لاگ کنار خود exe (internal\kminject.log) — همین فایل را DLL داخل بازی
+// هم می‌نویسد (کنار خودش همان پوشه است) → فقط یک فایل برای کاربر
+static char g_logPath[MAX_PATH] = "kminject.log";
+
+static void InitLogPath()
+{
+    char mod[MAX_PATH] = { 0 };
+    DWORD n = GetModuleFileNameA(NULL, mod, MAX_PATH);
+    if (n && n < MAX_PATH) {
+        for (char* p = mod; *p; p++) {
+            if (*p == '\\') {
+                // نام فایل را با kminject.log عوض کن
+                char* last = p;
+                // آخرین بک‌اسلش
+                for (char* q = p; *q; q++) if (*q == '\\') last = q;
+                if (last != mod) {
+                    size_t pos = (size_t)(last - mod) + 1;
+                    memcpy(g_logPath, mod, pos);
+                    memcpy(g_logPath + pos, "kminject.log", 13); // شامل \0
+                }
+                break;
+            }
+        }
+    }
+}
+
 static void JLog(const char* msg)
 {
     printf("[kminject] %s\n", msg);
-    FILE* f = fopen(LOG_FILE, "a");
+    FILE* f = fopen(g_logPath, "a");
     if (f) {
         fprintf(f, "[kminject] %s\n", msg);
         fclose(f);
@@ -468,10 +494,12 @@ static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
 
 int wmain(int argc, wchar_t** argv)
 {
+    InitLogPath();
     SetConsoleTitleW(L"internal loader");
     printf("============================================\n");
     printf(" internal loader  (kernel injection path)\n");
     printf("============================================\n");
+    JLogf("log file: %s", g_logPath);
 
     // ---- resolve process name + dll path from args ------------------------
     const wchar_t* procName = L"zula.exe";
@@ -600,6 +628,13 @@ int wmain(int argc, wchar_t** argv)
         return 1;
     }
     JLogf("[6/7] VERIFY OK: d3dref9.dll @ 0x%llX", (unsigned long long)verify);
+    // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
+    JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s",
+        driver::module_base(pid, L"d3d9.dll") ? "Y" : "N",
+        driver::module_base(pid, L"dxgi.dll") ? "Y" : "N",
+        driver::module_base(pid, L"opengl32.dll") ? "Y" : "N",
+        driver::module_base(pid, L"d3dx9_42.dll") ? "Y" : "N",
+        driver::module_base(pid, L"d3dx9_43.dll") ? "Y" : "N");
 
     JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
     printf("\n>>> SUCCESS - menu key: INSERT\n");
