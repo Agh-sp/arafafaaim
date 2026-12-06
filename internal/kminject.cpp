@@ -322,44 +322,27 @@ int wmain(int argc, wchar_t** argv)
     JLogf("[4/7] remote buffer=0x%llX (%zu bytes) - path written",
         (unsigned long long)remote, bytesW);
 
-    // ---- create the thread in the game ------------------------------------
-    HANDLE proc = OpenProcess(
-        PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
-        PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
-        FALSE, pid);
-    if (!proc) {
-        JLogf("[FAIL] OpenProcess GLE=%lu (run as Administrator)", GetLastError());
+    // ---- create the thread IN-KERNEL (BE blocks usermode CreateRemoteThread)
+    if (!driver::create_thread(pid, targetLLW, remote)) {
+        DWORD gle = GetLastError();
+        if (gle == KMI_ERROR_OLD_DRIVER)
+            JLog("[FAIL] driver is OLD (no code_exec) - rebuild drv.sys + kdmapper again");
+        else
+            JLogf("[FAIL] kernel thread create GLE=%lu", gle);
         return 1;
     }
+    JLog("[5/7] kernel thread started (ZwCreateThreadEx) - LoadLibraryW running...");
 
-    HANDLE th = CreateRemoteThread(proc, NULL, 0,
-        (LPTHREAD_START_ROUTINE)targetLLW, (LPVOID)remote, 0, NULL);
-    if (!th) {
-        JLogf("[FAIL] CreateRemoteThread GLE=%lu (BE may block thread creation)", GetLastError());
-        CloseHandle(proc);
-        return 1;
+    // ---- verify (poll up to10s while LoadLibrary finishes) ------------------
+    uintptr_t verify = 0;
+    for (int i = 0; i < 20 && !verify; i++) {
+        verify = driver::module_base(pid, L"d3dref9.dll");
+        if (!verify)
+            Sleep(500);
     }
-
-    DWORD wait = WaitForSingleObject(th, 20000);
-    DWORD code = 0;
-    GetExitCodeThread(th, &code);
-    CloseHandle(th);
-    CloseHandle(proc);
-
-    if (wait != WAIT_OBJECT_0) {
-        JLog("[FAIL] LoadLibrary thread did not finish in20s");
-        return 1;
-    }
-    if (!code) {
-        JLog("[FAIL] LoadLibraryW returned NULL (BE file-block or dll failed to load)");
-        return 1;
-    }
-    JLogf("[5/7] LoadLibraryW OK, module base=0x%lX", code);
-
-    // ---- verify ------------------------------------------------------------
-    uintptr_t verify = driver::module_base(pid, L"d3dref9.dll");
     if (!verify) {
-        JLog("[6/7] VERIFY FAIL: d3dref9.dll not in target module list");
+        JLog("[6/7] VERIFY FAIL: thread ran but d3dref9.dll not in target module list");
+        JLog("       (BE content-block on the dll? or LoadLibraryW returned NULL)");
         return 1;
     }
     JLogf("[6/7] VERIFY OK: d3dref9.dll @ 0x%llX", (unsigned long long)verify);
