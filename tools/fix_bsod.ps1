@@ -229,8 +229,8 @@ if ($Mode -eq "test") {
     W ""
     W "############ FAST STEP - TEST RUN ############" Cyan
 
-    $game = Get-Process zula -ErrorAction SilentlyContinue
-    if ($game) { BAD "zula.exe is RUNNING - close the game first"; exit 1 }
+    $gameProc = Get-Process zula -ErrorAction SilentlyContinue
+    if ($gameProc) { BAD "zula.exe is RUNNING - close the game first"; exit 1 }
     OK "game is closed"
 
     if (-not (Test-ExeString $Targets[0] "no-cleanup") -and -not (Test-ExeString $Targets[1] "no-cleanup")) {
