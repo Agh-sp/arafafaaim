@@ -263,18 +263,67 @@ static bool EnsureDriver()
     swprintf_s(wmsg, L"running: %s", cmd);
     JLogw(wmsg);
 
+    // kdmapper output -> file next to this exe. The old CREATE_NEW_CONSOLE
+    // flash-by window was useless: its error never reached kminject.log.
+    // Saved as kdmapper_auto_out.txt; its tail is appended to our log either way.
+    wchar_t outF[MAX_PATH] = { 0 };
+    GetModuleFileNameW(NULL, outF, MAX_PATH);
+    wchar_t* slash = wcsrchr(outF, L'\\');
+    if (slash) wcscpy_s(slash + 1, MAX_PATH - (int)(slash + 1 - outF), L"kdmapper_auto_out.txt");
+
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = { 0 };
-    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
-        JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", GetLastError());
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE }; // inheritable -> child stdout
+    HANDLE hOut = CreateFileW(outF, GENERIC_WRITE, FILE_SHARE_READ, &sa,
+                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = NULL;
+    si.hStdOutput = (hOut != INVALID_HANDLE_VALUE) ? hOut : NULL;
+    si.hStdError  = si.hStdOutput;
+    BOOL spawned = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    DWORD cgle = GetLastError();
+    if (hOut != INVALID_HANDLE_VALUE) CloseHandle(hOut);
+    if (!spawned) {
+        JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", cgle);
         return false;
     }
     WaitForSingleObject(pi.hProcess, 20000);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 
+    // append kdmapper's tail to our log - best effort
+    {
+        HANDLE hr = CreateFileW(outF, GENERIC_READ,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hr != INVALID_HANDLE_VALUE) {
+            DWORD sz = GetFileSize(hr, NULL);
+            const DWORD CAP = 1600;
+            DWORD rd = (sz == INVALID_FILE_SIZE) ? 0 : ((sz > CAP) ? CAP : sz);
+            if (rd) {
+                SetFilePointer(hr, (LONG)(sz - rd), NULL, FILE_BEGIN);
+                char buf[1700] = { 0 };
+                DWORD got = 0;
+                if (ReadFile(hr, buf, rd, &got, NULL) && got) {
+                    char* p0 = buf;
+                    char* nl0 = strchr(buf, '\n');
+                    if (nl0 && (DWORD)(nl0 - buf) < got - 1) p0 = nl0 + 1; // drop partial line
+                    JLog("---- kdmapper output (tail) ----");
+                    JLog(p0);
+                    JLog("---- end kdmapper output ----");
+                }
+            }
+            CloseHandle(hr);
+        }
+    }
+
     if (!driver::find_driver()) {
-        JLog("[FAIL] driver still not loaded after kdmapper (check its console output / run as Admin)");
+        JLog("[FAIL] driver still not loaded after kdmapper (full output above; file: kdmapper_auto_out.txt)");
+        JLog("       1. run PowerShell as Administrator");
+        JLog("       2. close the game + launcher FIRST (BattlEye blocks driver loads)");
+        JLog("       3. or run kdmapper manually BEFORE opening the game:");
+        JLog("          kdmapper_Release.exe <repo>\\...\\x64\\Release\\drv.sys *> .\\kdmapper_out.txt");
+        JLog("       4. then start the game -> MENU -> run kminject again");
         return false;
     }
     if (!driver::is_new_driver()) {
