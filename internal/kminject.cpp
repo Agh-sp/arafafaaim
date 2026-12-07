@@ -2,8 +2,9 @@
 // kminject.exe — unified internal loader (professional edition)
 //   * kernel path via livaexternal.sys (KDMapper) — bypasses BE's usermode
 //     VirtualAllocEx block (gle=5) by allocating inside the target from kernel
-//   * zero-arg full auto: waits for the game, auto-starts kdmapper if the
-//     driver is not loaded, injects the DLL that sits next to this exe
+//   * zero-arg full auto: maps the driver FIRST (game closed = safe window,
+//     the order that never BSODed), THEN waits for the game and injects the
+//     DLL that sits next to this exe. Never re-maps a loaded driver.
 //   * every step prints [..]/[OK]/[FAIL] and appends to
 //     C:\Users\Public\che2323at.log
 //
@@ -1213,16 +1214,20 @@ int wmain(int argc, wchar_t** argv)
         JLogf("[info] our d3dref9 TimeDateStamp=0x%08X", ourStamp);
     }
 
-    // ---- wait for the game -------------------------------------------------
-    DWORD pid = FindPidWait(procName, 30000);
+    // ---- driver FIRST: map while the game is CLOSED (proven-safe order) ----
+    // The working sequence from the session that never BSODed:
+    //   kdmapper (game closed) -> start game -> inject.
+    // Mapping while BattlEye is already up caused the 0x0A bugchecks; mapping
+    // with the game closed never did. Already-loaded driver = instant no-op.
+    if (!EnsureDriver()) return 1;
+
+    // ---- wait for the game (start it NOW - you have 5 minutes) -------------
+    DWORD pid = FindPidWait(procName, 300000);
     if (!pid) {
-        JLogf("[FAIL] %ls not found after30s - start the game first", procName);
+        JLogf("[FAIL] %ls not found after5min - start the game", procName);
         return 1;
     }
     JLogf("[2/7] game: %ls pid=%lu", procName, pid);
-
-    // ---- driver ------------------------------------------------------------
-    if (!EnsureDriver()) return 1;
     driver::process_id = pid;
 
     // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
