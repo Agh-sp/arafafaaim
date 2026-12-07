@@ -16,6 +16,7 @@
 // ============================================================================
 #include <windows.h>
 #include <shellapi.h>   // ShellExecuteExW (retry kdmapper elevated on GLE=740)
+#pragma comment(lib, "shell32.lib")   // ShellExecuteExW import lib (LNK2019 guard)
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <stdarg.h>
