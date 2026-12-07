@@ -390,48 +390,39 @@ NTSTATUS fmb(pmb x) {
 	if (!NT_SUCCESS(pst) || !process)
 		return STATUS_UNSUCCESSFUL;
 
-	UNICODE_STRING want;
-	RtlInitUnicodeString(&want, x->name);
+	// WALK-FREE (BSOD fix): the old VA walk (ZwQueryVirtualMemory across the
+	// whole target space) faulted inside ntoskrnl on loading/BattlEye-protected
+	// games (0xA, param1=0x7fffffff0000, ntoskrnl+0x230919 == fmb+0x919).
+	// Guards/SEH cannot catch a fault raised inside the query itself, so we
+	// never walk. Answer only the main image from EPROCESS fields - safe in
+	// any process state, no attach, no user-memory reads.
+	PVOID base = PsGetProcessSectionBaseAddress(process);
 
-	KAPC_STATE apc;
-	KeStackAttachProcess(process, &apc);
-
-	ULONGLONG found = 0;
-	ULONG_PTR lastBase = 0;
-
-	for (ULONG_PTR va = 0x10000; va < 0x7FFE0000; ) {
-		MEMORY_BASIC_INFORMATION mbi;
-		SIZE_T retLen = 0;
-		NTSTATUS q = ZwQueryVirtualMemory(NtCurrentProcess(), (PVOID)va, MemoryBasicInformation, &mbi, sizeof(mbi), &retLen);
-		if (!NT_SUCCESS(q))
-			break;
-
-		if (mbi.State == MEM_COMMIT && mbi.Type == MEM_IMAGE &&
-			mbi.AllocationBase && (ULONG_PTR)mbi.AllocationBase != lastBase) {
-			lastBase = (ULONG_PTR)mbi.AllocationBase;
-
-			UCHAR fnbuf[sizeof(UNICODE_STRING) + 520];
-			RtlZeroMemory(fnbuf, sizeof(fnbuf));
-			SIZE_T flen = 0;
-			// (MEMORY_INFORMATION_CLASS)2 = MemoryMappedFilenameInformation
-			// (عضو اسمی توی بعضی WDKهای کرنل نیست؛ مقدار عددی پایداره)
-			if (NT_SUCCESS(ZwQueryVirtualMemory(NtCurrentProcess(), mbi.AllocationBase,
-				(MEMORY_INFORMATION_CLASS)2, fnbuf, sizeof(fnbuf) - sizeof(WCHAR), &flen))) {
-				PUNICODE_STRING fname = (PUNICODE_STRING)fnbuf;
-				if (ends_with_i(fname, &want)) {
-					found = (ULONGLONG)mbi.AllocationBase;
-					break;
-				}
-			}
-		}
-
-		ULONG_PTR next = (ULONG_PTR)mbi.BaseAddress + (ULONG_PTR)mbi.RegionSize;
-		if (next <= va)
-			break;
-		va = next;
+	typedef UCHAR* (NTAPI* fnImgFn)(PEPROCESS);
+	static fnImgFn pImgFn = NULL;
+	if (!pImgFn) {
+		UNICODE_STRING u;
+		RtlInitUnicodeString(&u, L"PsGetProcessImageFileName");
+		pImgFn = (fnImgFn)MmGetSystemRoutineAddress(&u);
 	}
 
-	KeUnstackDetachProcess(&apc);
+	ULONGLONG found = 0;
+	if (base && pImgFn) {
+		UCHAR* img = pImgFn(process); // ANSI, max 15 chars, e.g. "zula.exe"
+		const WCHAR* want = x->name;
+		bool match = true;
+		for (ULONG i = 0; i < 64; i++) {
+			WCHAR a = want[i];
+			WCHAR b = img[i] ? (WCHAR)img[i] : 0;
+			if (a >= L'A' && a <= L'Z') a = (WCHAR)(a + 32);
+			if (b >= L'A' && b <= L'Z') b = (WCHAR)(b + 32);
+			if (a != b) { match = false; break; }
+			if (!a) break; // both ended
+		}
+		if (match)
+			found = (ULONGLONG)base;
+	}
+
 	ObDereferenceObject(process);
 
 	if (!found)
