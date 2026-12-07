@@ -153,6 +153,7 @@ static DWORD FindPidWait(const wchar_t* name, DWORD timeout_ms)
 {
     DWORD waited = 0;
     bool announced = false;
+    DWORD lastBeat = 0;
     while (waited <= timeout_ms) {
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snap != INVALID_HANDLE_VALUE) {
@@ -171,8 +172,18 @@ static DWORD FindPidWait(const wchar_t* name, DWORD timeout_ms)
             if (pid) return pid;
         }
         if (!announced) {
-            JLogf("waiting for %ls ... (up to %lus)", name, (unsigned long)(timeout_ms / 1000));
+            JLog("============================================================");
+            JLogf("[wait] DRIVER READY - WAITING FOR GAME: %ls", name);
+            JLogf("[wait] start the game NOW (you have %lu seconds)",
+                  (unsigned long)(timeout_ms / 1000));
+            JLog("============================================================");
             announced = true;
+            lastBeat = waited;
+        } else if (waited - lastBeat >= 10000) {
+            JLogf("[wait] still waiting for %ls ... t=%lus / %lus",
+                  name, (unsigned long)(waited / 1000),
+                  (unsigned long)(timeout_ms / 1000));
+            lastBeat = waited;
         }
         Sleep(500);
         waited += 500;
@@ -1244,6 +1255,16 @@ int wmain(int argc, wchar_t** argv)
     } else if (argc >= 3) {
         procName = argv[1];
         wcsncpy_s(dllPath, argv[2], _TRUNCATE);
+    }
+
+    // full-path support: process matching uses the BASENAME only
+    // (the launcher passes "F:\Zula\Game\zula.exe", Process32 gives "zula.exe")
+    {
+        static wchar_t procBase[MAX_PATH];
+        wcsncpy_s(procBase, procName, _TRUNCATE);
+        wchar_t* sl = wcsrchr(procBase, L'\\');
+        if (!sl) sl = wcsrchr(procBase, L'/');
+        procName = sl ? sl + 1 : procBase;
     }
 
     if (!dllPath[0]) {
