@@ -36,6 +36,62 @@ $drv = Get-ChildItem -LiteralPath $repo -Recurse -Filter "drv.sys" -ErrorAction 
 if ($drv) { WL ("file: " + $drv.FullName + " | " + $drv.Length + " bytes | " + $drv.LastWriteTime) }
 else      { WL "file: drv.sys NOT FOUND in repo" }
 
+# --- DLL conflict guard: locate EVERY d3dref9.dll and judge it ---
+# C:\Windows\SysWOW64\d3dref9.dll is Microsoft's Direct3D9 reference rasterizer
+# (installed with the DirectX SDK). A real MS file is Authenticode-signed.
+# An UNSIGNED copy in a system directory can only be OUR cheat DLL leaked
+# there -> other32-bit processes could load it -> quarantine it.
+WL "--- DLL conflict scan (d3dref9.dll everywhere) ---"
+$locs = @()
+foreach ($d in @(
+    (Join-Path $env:WINDIR "System32"),
+    (Join-Path $env:WINDIR "SysWOW64"),
+    "F:\Zula\Game",
+    $repo,
+    (Join-Path $repo "internal"),
+    $env:TEMP,
+    "C:\Users\Public"
+)) {
+    if ($d -and (Test-Path -LiteralPath $d)) {
+        $locs += Get-ChildItem -LiteralPath $d -Filter "d3dref9.dll*" -File -ErrorAction SilentlyContinue
+    }
+}
+$seen = @{}
+$foundAny = $false
+foreach ($f in $locs) {
+    if ($seen[$f.FullName]) { continue }
+    $seen[$f.FullName] = $true
+    $foundAny = $true
+    $sig = "n/a"
+    try { $sig = [string](Get-AuthenticodeSignature -LiteralPath $f.FullName).Status } catch {}
+    $b0 = -1
+    try { $bytes = [System.IO.File]::ReadAllBytes($f.FullName); if ($bytes.Length -gt 0) { $b0 = $bytes[0] } } catch {}
+    $line = "DLL: " + $f.FullName + " | " + $f.Length + " bytes | " + $f.LastWriteTime +
+            " | sig=" + $sig + " | byte0=" + $b0
+    $inSystem = $f.FullName -like ((Join-Path $env:WINDIR "*"))
+    if ($inSystem -and $sig -eq "Valid") {
+        $line += " -> OK: real Microsoft DirectX file (leave it alone)"
+    } elseif ($inSystem) {
+        # unsigned file inside Windows\: must not be there -> quarantine
+        $q = "C:\Users\Public\faststep_quarantine"
+        if (-not (Test-Path -LiteralPath $q)) { New-Item -ItemType Directory -Path $q | Out-Null }
+        $dst = Join-Path $q ($f.Name + "." + (Get-Date -Format "yyyyMMdd_HHmmss"))
+        try {
+            Move-Item -LiteralPath $f.FullName -Destination $dst -Force
+            $line += " -> QUARANTINED (unsigned file in Windows dir) -> " + $dst
+        } catch {
+            $line += " -> quarantine FAILED: " + $_.Exception.Message
+        }
+    } else {
+        $line += " -> our/game copy"
+    }
+    WL $line
+}
+if (-not $foundAny) { WL "no d3dref9.dll found in any scanned location" }
+$junk = Get-ChildItem -LiteralPath $repo -Recurse -Filter "*dllgit*" -File -ErrorAction SilentlyContinue
+foreach ($j in $junk) { WL ("JUNK: " + $j.FullName + " (mangled name from an old paste - safe to delete)") }
+WL "--- DLL conflict scan done ---"
+
 # --- bugcheck history (a BSOD stays here forever) ---
 WL "--- bugcheck history (last 5) ---"
 try {
