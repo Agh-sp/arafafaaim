@@ -1302,36 +1302,48 @@ int wmain(int argc, wchar_t** argv)
     // fire بشه) و ریس با BE نکن — مشکل فایل محتوا-محوره (BEDaisy) نه تایمینگ.
     // این پروب تایمینگ واقعی zula رو لاگ می‌کنه تا بعداً دقیق‌تر تصمیم بگیریم:
     {
+        // ---- فاز آماده‌سازی: شناسایی بازی → صبر30 ثانیه وسط/آخر لانچ -----
+        // درخواست کاربر: بازی که شناسایی شد عجله نکن؛ حدود30 ثانیه صبر کن
+        // تا لانچ جلو بره (یا بازی کامل بیاد) بعد اینجکت کن. تمام BSODهای
+        // امروز داخل ثانیه‌های اول لانچ افتاد → تا این مهلت فقط EnumWindows
+        // (کاربری) اجرا می‌شود؛ صفر IOCTL به درایور. بعد از30 ثانیه تازه
+        // لیست ماژول از کرنل خوانده می‌شود و تزریق شروع می‌شود.
+        const DWORD HOLD_MS = 30000;
         DWORD t0 = GetTickCount();
         int lastMask = -1;
-        for (int i = 0; i < 120; i++) { // تا60 ثانیه برای پنجره بازی
+        DWORD lastWaitLog = t0;
+        for (int i = 0; i < 120; i++) { // حداکثر60 ثانیه کل فاز
             g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
             EnumWindows(EnumWndForTid, 0);
+            DWORD el = GetTickCount() - t0;
             bool win = g_hook_tid != 0;
-            // module_base در کرنل لیست ماژول هدف را راه می‌رود (fmb). روی
-            // پروسهٔ تازه‌زاده (پنجره نیست، ساختار loader نیمه‌کاره) همین صدا
-            // باعث BSOD0x0A شد (param1=0x00007fffffff0000، fmb+0x919)
-            // → فقط بعد از آماده شدن پنجره به کرنل دست می‌زنیم.
+            bool holdDone = win && el >= HOLD_MS; // پنجره اومد +30 ثانیه گذشت
+            // module_base در کرنل لیست ماژول هدف را راه می‌رود (fmb) — فقط
+            // بعد از پنجره + مهلت30s (پروسه کاملاً بالغ) به کرنل دست می‌زنیم
             bool be = false, d3 = false;
-            if (win) {
+            if (holdDone) {
                 be = driver::module_base(pid, L"BEClient.dll") != 0 ||
                      driver::module_base(pid, L"BattleEye_Client.dll") != 0;
                 d3 = driver::module_base(pid, L"d3d9.dll") != 0;
             }
-            int mask = (win ? 4 : 0) | (be ? 2 : 0) | (d3 ? 1 : 0);
+            int mask = (holdDone ? 8 : 0) | (win ? 4 : 0) | (be ? 2 : 0) | (d3 ? 1 : 0);
             if (mask != lastMask) {
-                JLogf("[time] t=%2lus  window=%s  BEClient=%s  d3d9=%s",
-                    (unsigned long)((GetTickCount() - t0) / 1000),
-                    win ? "Y" : "N", be ? "Y" : "N", d3 ? "Y" : "N");
+                JLogf("[time] t=%2lus  window=%s  hold=%s  BEClient=%s  d3d9=%s",
+                    (unsigned long)(el / 1000), win ? "Y" : "N",
+                    holdDone ? "done" : "wait", be ? "Y" : "N", d3 ? "Y" : "N");
                 lastMask = mask;
+            } else if (!holdDone && (GetTickCount() - lastWaitLog) >= 5000) {
+                JLogf("[wait] t=%lus /30s - launch hold, no kernel calls yet",
+                    (unsigned long)(el / 1000));
+                lastWaitLog = GetTickCount();
             }
-            if (win) break;
+            if (holdDone) break;
             Sleep(500);
         }
         if (g_hook_tid)
-            JLogf("[time] window ready (thread %u) -> injection point (standard: inject after game window)", g_hook_tid);
+            JLogf("[time] hold done (thread %u) -> injection starting", g_hook_tid);
         else
-            JLog("[time] no window after60s - hook will fire later when window appears");
+            JLog("[time] no window after60s - proceeding anyway (process is old enough)");
 
         // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
         // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
