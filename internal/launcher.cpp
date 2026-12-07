@@ -105,6 +105,15 @@ static void Basename(const wchar_t* path, wchar_t* out, size_t cch)
     if (sl) memmove(out, sl + 1, (wcslen(sl + 1) + 1) * sizeof(wchar_t));
 }
 
+static bool ContainsI(const wchar_t* hay, const wchar_t* needle)
+{
+    size_t nl = wcslen(needle);
+    for (const wchar_t* p = hay; *p; p++) {
+        if (_wcsnicmp(p, needle, nl) == 0) return true;
+    }
+    return false;
+}
+
 // read log content appended after `off`; returns true if needle found
 static bool LogHasNew(const wchar_t* path, DWORDLONG off, const char* needle,
                       DWORDLONG* newOff)
@@ -181,6 +190,21 @@ static void DoInject(HWND hwnd)
                                               L"Fast Step", MB_ICONERROR); return; }
     if (!FileExistsW2(gKmin))   { MessageBoxW(hwnd, L"kminject.exe not found next to the launcher\n(build first: internal\\build_internal.bat)",
                                               L"Fast Step", MB_ICONERROR); return; }
+
+    // guard: the DLL must load into the GAME (zula.exe), never its launcher
+    {
+        wchar_t gbase[MAX_PATH];
+        Basename(gGame, gbase, MAX_PATH);
+        if (ContainsI(gbase, L"launcher")) {
+            MessageBoxW(hwnd,
+                L"You selected the game LAUNCHER, not the game itself.\n\n"
+                L"Pick the real game exe, for example:\n"
+                L"  F:\\Zula\\Game\\zula.exe\n\n"
+                L"The cheat DLL must load into zula.exe.",
+                L"Fast Step - wrong exe", MB_ICONWARNING | MB_OK);
+            return;
+        }
+    }
 
     IniWrite(L"game", gGame);
     IniWrite(L"dll", gDll);
