@@ -36,8 +36,9 @@ if ($src -match "g_noCleanup" -and $main -match "g_noCleanup") {
 
 $nl = "`r`n"
 
-# first occurrence only (for declarations/definitions - duplicates would break the build)
-function Insert-Once([string]$text, [string]$anchor, [string]$insert, [string]$what, [bool]$required) {
+# first occurrence only; $where = 'before' | 'after' the anchor text
+# (anchor itself is NEVER duplicated - dry-run caught that bug)
+function Insert-Once([string]$text, [string]$anchor, [string]$insert, [string]$what, [bool]$required, [string]$where = "after") {
     $idx = $text.IndexOf($anchor)
     if ($idx -lt 0) {
         if ($required) { throw "anchor NOT FOUND: $what" }
@@ -45,7 +46,8 @@ function Insert-Once([string]$text, [string]$anchor, [string]$insert, [string]$w
         return $text
     }
     Write-Host "  [ok] $what"
-    return $text.Insert($idx, $insert)
+    if ($where -eq "before") { return $text.Insert($idx, $insert) }
+    return $text.Insert($idx + $anchor.Length, $insert)
 }
 
 # replace EVERY occurrence (for call sites - #ifdef variants may repeat)
@@ -63,13 +65,13 @@ function Replace-All([string]$text, [string]$old, [string]$new, [string]$what, [
 Write-Host "Patching $ip ..."
 # extern declaration after the last stable include (file scope)
 $src = Insert-Once $src '#include "portable_executable.hpp"' `
-    ('#include "portable_executable.hpp"' + $nl + $nl + 'extern bool g_noCleanup;') `
-    "intel_driver.cpp: extern decl (after portable_executable.hpp)" $false
+    ($nl + $nl + 'extern bool g_noCleanup;') `
+    "intel_driver.cpp: extern decl (after portable_executable.hpp)" $false "after"
 if ($src -notmatch 'extern bool g_noCleanup;') {
     # fallback anchor for older trees
     $src = Insert-Once $src '#include "service.hpp"' `
-        ('#include "service.hpp"' + $nl + $nl + 'extern bool g_noCleanup;') `
-        "intel_driver.cpp: extern decl (after service.hpp)" $true
+        ($nl + $nl + 'extern bool g_noCleanup;') `
+        "intel_driver.cpp: extern decl (after service.hpp)" $true "after"
 }
 
 # gate all four cleanup call sites (qualified spelling first, then bare)
@@ -94,17 +96,17 @@ Write-Host "  [ok] gated $patched/4 cleanup call sites"
 Write-Host "Patching $mp ..."
 # definition (file scope) + flag parsing + help text
 $main = Insert-Once $main "int wmain(const int argc, wchar_t** argv) {" `
-    ("bool g_noCleanup = false;" + $nl + $nl + "int wmain(const int argc, wchar_t** argv) {") `
-    "main.cpp: g_noCleanup definition before wmain" $true
+    ("bool g_noCleanup = false;" + $nl + $nl) `
+    "main.cpp: g_noCleanup definition before wmain" $true "before"
 
 $flagAnchor = "`tbool copyHeader = paramExists(argc, argv, L`"copy-header`") > 0;"
-$flagBlock = ($flagAnchor + $nl +
+$flagInsert = ($nl +
     "`tbool noCleanup = paramExists(argc, argv, L`"no-cleanup`") > 0;" + $nl +
     "`tif (noCleanup) {" + $nl +
     "`t`tg_noCleanup = true;" + $nl +
     "`t`tkdmLog(L`"[+] Kernel list cleanup DISABLED (--no-cleanup)`" << std::endl);" + $nl +
     "`t}")
-$main = Insert-Once $main $flagAnchor $flagBlock "main.cpp: --no-cleanup flag parse" $true
+$main = Insert-Once $main $flagAnchor $flagInsert "main.cpp: --no-cleanup flag parse" $true "after"
 
 $main = Replace-All $main `
     "[--free][--indPages][--PassAllocationPtr][--copy-header]" `
