@@ -93,6 +93,25 @@ typedef struct _mb {
 	WCHAR name[64];     // ورودی: مثل L"kernel32.dll"
 } mb, * pmb;
 
+// ---- anti-BSOD validation ------------------------------------------------
+// الگو از: UC thread "Determining if a memory location in a process is valid"
+// (unknowncheats t=415565) + juniorjacob/readwrite-kernel-stable:
+// هر اشاره‌گری که از کاربر می‌آید باید قبل از دست زدن داخل نیمهٔ user
+// فضای آدرس باشد. آدرس kernel → PAGE_FAULT_IN_NONPAGED_AREA، آدرس null →
+// نوشتن روی صفحهٔ صفر، overflow → مرز نامعتبر. MmHighestUserAddress
+// (مقدار 0x00007FFFFFFEFFFF روی x64) مرز رسمی نیمهٔ کاربری است.
+static BOOLEAN user_range_ok(ULONG64 addr, SIZE_T size) {
+	if (!size)
+		return FALSE;
+	if (addr < 0x10000ull)
+		return FALSE;
+	if ((addr + (ULONG64)size) < addr)
+		return FALSE;
+	if ((addr + (ULONG64)size - 1) > (ULONG64)(ULONG_PTR)MmHighestUserAddress)
+		return FALSE;
+	return TRUE;
+}
+
 NTSTATUS read(PVOID target_address, PVOID buffer, SIZE_T size, SIZE_T* bytes_read) {
 	MM_COPY_ADDRESS to_read = { 0 };
 	to_read.PhysicalAddress.QuadPart = (LONGLONG)target_address;
@@ -236,6 +255,14 @@ NTSTATUS frw(prw x) {
 			return STATUS_INVALID_PARAMETER;
 		}
 
+		// هدف و منبع هر دو باید کاربری باشند — هدف kernel با CR0.WP خاموش
+		// = خرابی بی‌صدای حافظهٔ کرنل (بدون fault، بدون __except)
+		if (!user_range_ok(x->address, (SIZE_T)x->size) ||
+			!user_range_ok(x->buffer, (SIZE_T)x->size)) {
+			ObDereferenceObject(process);
+			return STATUS_INVALID_ADDRESS;
+		}
+
 		PVOID tmp = ExAllocatePool2(POOL_FLAG_NON_PAGED, x->size, 'wirF');
 		if (!tmp) {
 			ObDereferenceObject(process);
@@ -278,6 +305,11 @@ NTSTATUS frw(prw x) {
 	}
 
 	// خواندن: روش تست‌شدهٔ اکسترنال — ترجمهٔ صفحه + MmCopyMemory فیزیکال
+	if (!user_range_ok(x->address, (SIZE_T)(x->size ? x->size : 1)) ||
+		!user_range_ok(x->buffer, (SIZE_T)(x->size ? x->size : 1))) {
+		ObDereferenceObject(process);
+		return STATUS_INVALID_ADDRESS;
+	}
 	ULONGLONG process_base = get_process_cr3(process);
 	ObDereferenceObject(process);
 
@@ -291,7 +323,12 @@ NTSTATUS frw(prw x) {
 	ULONG64 final_size = find_min(PAGE_SIZE - (physical_address & 0xFFF), total_size);
 	SIZE_T bytes_trough = NULL;
 
-	read(PVOID(physical_address), (PVOID)((ULONG64)x->buffer + this_offset), final_size, &bytes_trough);
+	__try {
+		read(PVOID(physical_address), (PVOID)((ULONG64)x->buffer + this_offset), final_size, &bytes_trough);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return STATUS_ACCESS_VIOLATION;
+	}
 
 	return STATUS_SUCCESS;
 }
@@ -308,11 +345,26 @@ NTSTATUS fba(pba x) {
 	if (!process)
 		return STATUS_UNSUCCESSFUL;
 
-	ULONGLONG image_base = (ULONGLONG)PsGetProcessSectionBaseAddress(process);
-	if (!image_base)
-		return STATUS_UNSUCCESSFUL;
+	// خروجی باید اشاره‌گر معتبر کاربری کلاینت باشد (قبلاً RtlCopyMemory
+	// روی هرچه کلاینت فرستاده بود = کرش کرنل روی اشاره‌گر خراب)
+	if (!user_range_ok((ULONG64)(ULONG_PTR)x->address, sizeof(ULONGLONG))) {
+		ObDereferenceObject(process);
+		return STATUS_INVALID_ADDRESS;
+	}
 
-	RtlCopyMemory(x->address, &image_base, sizeof(image_base));
+	ULONGLONG image_base = (ULONGLONG)PsGetProcessSectionBaseAddress(process);
+	if (!image_base) {
+		ObDereferenceObject(process); // refcount leak fix
+		return STATUS_UNSUCCESSFUL;
+	}
+
+	__try {
+		RtlCopyMemory(x->address, &image_base, sizeof(image_base));
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		ObDereferenceObject(process);
+		return STATUS_ACCESS_VIOLATION;
+	}
 	ObDereferenceObject(process);
 
 	return STATUS_SUCCESS;
@@ -484,6 +536,11 @@ NTSTATUS fexec(pexec x) {
 
 	if (!x->process_id || !x->start)
 		return STATUS_UNSUCCESSFUL;
+
+	// start = RIP ترد جدید در بازی — باید آدرس کاربری بازی باشد؛
+	// آدرس کهربایی = ترد با RIP خراب → کرش بی‌جهت بازی
+	if (!user_range_ok(x->start, 1))
+		return STATUS_INVALID_ADDRESS;
 
 	NTSTATUS rst = resolve_create_thread_ex();
 	if (!NT_SUCCESS(rst))
