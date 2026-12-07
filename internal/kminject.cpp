@@ -257,8 +257,8 @@ static bool EnsureDriver()
         return false;
     }
 
-    wchar_t cmd[MAX_PATH * 2 + 16];
-    swprintf_s(cmd, L"\"%s\" \"%s\"", km, drv);
+    wchar_t cmd[MAX_PATH * 2 + 48];
+    swprintf_s(cmd, L"\"%s\" --no-cleanup \"%s\"", km, drv);
     wchar_t wmsg[MAX_PATH * 2 + 32];
     swprintf_s(wmsg, L"running: %s", cmd);
     JLogw(wmsg);
