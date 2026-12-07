@@ -16,11 +16,12 @@
 // ============================================================================
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <comdlg32.h>
+#include <commdlg.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #define ID_GAME     100
 #define ID_GBROWSE  101
@@ -295,7 +296,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow)
 {
     // run elevated: kminject + kdmapper + the driver device all want admin
-    if (!IsUserAnAdmin()) {
+    // (TokenElevation via OpenProcessToken - no IsUserAnAdmin header risks)
+    bool elevated = false;
+    {
+        HANDLE tok = NULL;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+            TOKEN_ELEVATION te;
+            DWORD sz = 0;
+            if (GetTokenInformation(tok, TokenElevation, &te, sizeof(te), &sz))
+                elevated = te.TokenIsElevated != 0;
+            CloseHandle(tok);
+        }
+    }
+    if (!elevated) {
         wchar_t me[MAX_PATH];
         GetModuleFileNameW(NULL, me, MAX_PATH);
         SHELLEXECUTEINFOW sei;
