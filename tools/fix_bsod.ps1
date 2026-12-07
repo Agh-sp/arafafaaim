@@ -173,7 +173,8 @@ if ($Mode -eq "fix") {
     }
 
     STEP "6) build kminject (passes --no-cleanup to kdmapper)"
-    & cmd /c "`"`"$Repo\internal\build_internal.bat`"`"
+    $buildBat = Join-Path $Repo "internal\build_internal.bat"
+    & $buildBat
     if (Test-Path $KminExe) { OK "kminject.exe exists: $KminExe" }
     else { BAD "kminject.exe not produced"; exit 1 }
     if (Test-ExeString $KminExe "--no-cleanup") { OK "kminject will pass --no-cleanup" }
