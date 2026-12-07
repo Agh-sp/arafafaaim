@@ -361,7 +361,9 @@ NTSTATUS falloc(palloc x) {
 
 // آیا us به suffix ختم می‌شده؟ (بدون در نظر گرفتن حروف بزرگ/کوچک + مرز "\")
 static BOOLEAN ends_with_i(PUNICODE_STRING us, PUNICODE_STRING suffix) {
-	if (us->Length < suffix->Length || !us->Buffer)
+	// رشتهٔ خراب از کوئری: طول زوج/بزرگ‌تر از حد اسم فایل رد می‌شود
+	if (!us || !us->Buffer || us->Length < suffix->Length ||
+		us->Length > 1024 || (us->Length & 1))
 		return FALSE;
 
 	USHORT off = us->Length - suffix->Length;
@@ -389,6 +391,13 @@ NTSTATUS fmb(pmb x) {
 	NTSTATUS pst = PsLookupProcessByProcessId((HANDLE)x->process_id, &process);
 	if (!NT_SUCCESS(pst) || !process)
 		return STATUS_UNSUCCESSFUL;
+
+	// پروسهٔ تازه‌زاده/در حال مرگ: آدرس‌بندی هنوز ساخته نشده → attach + راه رفتن
+	// لیست، اشاره‌گر خراب می‌خواند و BSOD0x0A می‌داد (param1=0x00007fffffff0000)
+	if (!PsGetProcessSectionBaseAddress(process)) {
+		ObDereferenceObject(process);
+		return STATUS_UNSUCCESSFUL;
+	}
 
 	UNICODE_STRING want;
 	RtlInitUnicodeString(&want, x->name);
@@ -418,7 +427,12 @@ NTSTATUS fmb(pmb x) {
 			if (NT_SUCCESS(ZwQueryVirtualMemory(NtCurrentProcess(), mbi.AllocationBase,
 				(MEMORY_INFORMATION_CLASS)2, fnbuf, sizeof(fnbuf) - sizeof(WCHAR), &flen))) {
 				PUNICODE_STRING fname = (PUNICODE_STRING)fnbuf;
-				if (ends_with_i(fname, &want)) {
+				// فقط رشته‌ای معتبر است که داخل بافر خودِ ماست؛ نتیجهٔ خراب
+				// ممکن است Buffer معیوب (مثل0x00007fffffff0000) بدهد → خواندنش BSOD
+				if (fname->Buffer >= (PWCHAR)fnbuf &&
+					fname->Buffer < (PWCHAR)(fnbuf + sizeof(fnbuf)) &&
+					fname->Length <= (USHORT)(sizeof(fnbuf) - sizeof(UNICODE_STRING) - sizeof(WCHAR)) &&
+					ends_with_i(fname, &want)) {
 					found = (ULONGLONG)mbi.AllocationBase;
 					break;
 				}
