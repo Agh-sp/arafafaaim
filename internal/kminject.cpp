@@ -14,6 +14,7 @@
 //   kminject.exe <process.exe> <file.dll>   explicit both (legacy)
 // ============================================================================
 #include <windows.h>
+#include <shellapi.h>   // ShellExecuteExW (retry kdmapper elevated on GLE=740)
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -266,12 +267,36 @@ static bool EnsureDriver()
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = { 0 };
     if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
-        JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", GetLastError());
-        return false;
+        DWORD gle = GetLastError();
+        JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", gle);
+        if (gle != ERROR_ELEVATION_REQUIRED)
+            return false;
+        // GLE=740 ERROR_ELEVATION_REQUIRED: kdmapper has a requireAdministrator
+        // manifest -> retry once through the UAC prompt (runas)
+        JLog("[1/7] kdmapper needs Administrator - accept the UAC prompt...");
+        wchar_t params[MAX_PATH * 2 + 8];
+        swprintf_s(params, L"\"%s\"", drv);
+        SHELLEXECUTEINFOW sh = { sizeof(sh) };
+        sh.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sh.lpVerb = L"runas";
+        sh.lpFile = km;
+        sh.lpParameters = params;
+        sh.nShow = SW_SHOWNORMAL;
+        if (!ShellExecuteExW(&sh)) {
+            DWORD gle2 = GetLastError();
+            if (gle2 == ERROR_CANCELLED)
+                JLog("[FAIL] UAC cancelled - right-click -> Run this terminal as Administrator");
+            else
+                JLogf("[FAIL] ShellExecute(runas) GLE=%lu", gle2);
+            return false;
+        }
+        WaitForSingleObject(sh.hProcess, 20000);
+        CloseHandle(sh.hProcess);
+    } else {
+        WaitForSingleObject(pi.hProcess, 20000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
     }
-    WaitForSingleObject(pi.hProcess, 20000);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
 
     if (!driver::find_driver()) {
         JLog("[FAIL] driver still not loaded after kdmapper (check its console output / run as Admin)");
