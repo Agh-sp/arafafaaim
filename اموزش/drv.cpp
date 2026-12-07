@@ -408,6 +408,10 @@ NTSTATUS fmb(pmb x) {
 	ULONGLONG found = 0;
 	ULONG_PTR lastBase = 0;
 
+	// SEH: هر اشاره‌گر خرابِ خوانده‌شده از ZwQueryVirtualMemory نیمه‌کاره (بازی
+	// در حال لودینگ) به‌جای BSOD0x0A (param1=0x00007fffffff0000) گرفته می‌شود
+	// → NOT_FOUND بی‌خطر. (درس UC: چک اعتبار + حالا محافظ SEH)
+	__try {
 	for (ULONG_PTR va = 0x10000; va < 0x7FFE0000; ) {
 		MEMORY_BASIC_INFORMATION mbi;
 		SIZE_T retLen = 0;
@@ -443,6 +447,10 @@ NTSTATUS fmb(pmb x) {
 		if (next <= va)
 			break;
 		va = next;
+	}
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		found = 0;
 	}
 
 	KeUnstackDetachProcess(&apc);

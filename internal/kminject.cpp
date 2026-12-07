@@ -736,6 +736,32 @@ static void LogModulePaths(uint32_t pid, const wchar_t* modName)
     CloseHandle(snap);
 }
 
+// چک وجود ماژول در پروسهٔ هدف — کاملاً USERMODE (Toolhelp)، صفر فراخوانی کرنل.
+// برای GATE آمادگی موتور بازی: کرش‌های0x0A دقیقاً لحظهٔ اولین module_base
+// کرنلی روی بازیِ در حال لودینگ می‌افتاد (بازی بدون اینجکتور سالم است).
+static bool TargetHasModuleU(uint32_t pid, const wchar_t* name)
+{
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+    if (snap == INVALID_HANDLE_VALUE) {
+        static bool loggedFail = false;
+        if (!loggedFail) {
+            JLogf("[gate] module snapshot failed GLE=%lu (will keep checking)", GetLastError());
+            loggedFail = true;
+        }
+        return false;
+    }
+    MODULEENTRY32W me;
+    me.dwSize = sizeof(me);
+    bool any = false;
+    if (Module32FirstW(snap, &me)) {
+        do {
+            if (_wcsicmp(me.szModule, name) == 0) { any = true; break; }
+        } while (Module32NextW(snap, &me));
+    }
+    CloseHandle(snap);
+    return any;
+}
+
 // =====================================================================
 // manual map (روش charliewolfe / Stealthy-Kernelmode-Injector420★)
 // LoadLibrary اینجا اصلاً استفاده نمی‌شه → نه برخورد اسمی SysWOW64،
@@ -1343,13 +1369,13 @@ int wmain(int argc, wchar_t** argv)
             DWORD el = GetTickCount() - t0;
             bool win = g_hook_tid != 0;
             bool holdDone = win && el >= HOLD_MS; // پنجره اومد +30 ثانیه گذشت
-            // module_base در کرنل لیست ماژول هدف را راه می‌رود (fmb) — فقط
-            // بعد از پنجره + مهلت30s (پروسه کاملاً بالغ) به کرنل دست می‌زنیم
+                        // پروب‌های BE/d3d9 حالا کاملاً USERMODE (Toolhelp) هستند — صفر IOCTL:
+            // کرش0x0A دقیقاً لحظهٔ اولین فراخوانی کرنلی روی بازیِ نیمه‌لود می‌افتاد
             bool be = false, d3 = false;
             if (holdDone) {
-                be = driver::module_base(pid, L"BEClient.dll") != 0 ||
-                     driver::module_base(pid, L"BattleEye_Client.dll") != 0;
-                d3 = driver::module_base(pid, L"d3d9.dll") != 0;
+                be = TargetHasModuleU(pid, L"BEClient.dll") ||
+                     TargetHasModuleU(pid, L"BattleEye_Client.dll");
+                d3 = TargetHasModuleU(pid, L"d3d9.dll");
             }
             int mask = (holdDone ? 8 : 0) | (win ? 4 : 0) | (be ? 2 : 0) | (d3 ? 1 : 0);
             if (mask != lastMask) {
@@ -1369,6 +1395,35 @@ int wmain(int argc, wchar_t** argv)
             JLogf("[time] hold done (thread %u) -> injection starting", g_hook_tid);
         else
             JLog("[time] no window after60s - proceeding anyway (process is old enough)");
+
+        // ===== GATE آمادگی موتور (USERMODE — صفر فراخوانی کرنل) =====
+        // تمام کرش‌های0x0A (param1=0x00007fffffff0000) ~30 ثانیه بعد از پیدا
+        // شدن بازی، سرِ اولین module_base کرنلی می‌افتاد = راه رفتن لیست روی
+        // بازیِ در حال لودینگ. بازی بدون اینجکتور سالم است → صبر می‌کنیم تا
+        // موتور بالا بیاید (d3d9.dll داخل لیست ماژول هدف، چک USERMODE) بعد تازه
+        // به کرنل دست می‌زنیم.
+        {
+            DWORD gate0 = GetTickCount();
+            DWORD gateLog = gate0;
+            bool engineUp = false;
+            for (;;) {
+                engineUp = TargetHasModuleU(pid, L"d3d9.dll");
+                if (engineUp) break;
+                DWORD gel = GetTickCount() - gate0;
+                if (gel >= 180000) break;
+                if (GetTickCount() - gateLog >= 5000) {
+                    JLogf("[wait] game loading... engine(d3d9) not up yet %lus/180s (usermode check, zero kernel)",
+                        (unsigned long)(gel / 1000));
+                    gateLog = GetTickCount();
+                }
+                Sleep(500);
+            }
+            if (engineUp)
+                JLogf("[time] engine ready (d3d9 loaded) after %lus - first kernel call now",
+                    (unsigned long)((GetTickCount() - gate0) / 1000));
+            else
+                JLog("[WARN] engine not ready after180s - proceeding anyway (old behavior)");
+        }
 
         // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
         // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
