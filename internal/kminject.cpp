@@ -342,6 +342,23 @@ static bool AttachEventExists()
     return false;
 }
 
+// Base of a SYSTEM image in this x86 process == its base in the x86 game:
+// ASLR randomizes per image per boot, and both processes map the same file
+// (System32/SysWOW64). Never walks the target - walking crashed the kernel.
+static uintptr_t SysBase(const wchar_t* name)
+{
+    HMODULE h = GetModuleHandleW(name);
+    if (!h) h = LoadLibraryExW(name, NULL, DONT_RESOLVE_DLL_REFERENCES);
+    if (!h) return 0;
+    wchar_t path[MAX_PATH] = { 0 };
+    GetModuleFileNameW(h, path, MAX_PATH);
+    wchar_t windir[MAX_PATH] = { 0 };
+    GetWindowsDirectoryW(windir, MAX_PATH);
+    size_t wl = wcslen(windir);
+    if (wl == 0 || _wcsnicmp(path, windir, wl) != 0) return 0; // system images only
+    return (uintptr_t)h;
+}
+
 // pid=process, targetLLW/GMH/FL = آدرس‌ها در بازی، remotePath = بافر مسیر DLL
 // شل‌کد یک‌بار: اگه d3dref9 از قبل لوده (نسخهٔ سیستمی) FreeLibrary می‌زنه،
 // بعد LoadLibraryW مسیر خودِ ما رو صدا می‌زنه
@@ -605,9 +622,9 @@ static bool IatHookExec(uint32_t pid, uintptr_t targetLLW, uintptr_t remotePath)
     }
     JLog("[hook] IAT patched - waiting for the game to call it...");
 
-    for (int i = 0; i < 30 && !driver::module_base(pid, L"d3dref9.dll"); i++)
+    for (int i = 0; i < 30 && !AttachEventExists(); i++)
         Sleep(500);
-    return driver::module_base(pid, L"d3dref9.dll") != 0;
+    return AttachEventExists();
 }
 
 // نمایش مسیر کامل ماژول(ها) با اسم داده‌شده داخل پروسهٔ هدف —
@@ -671,7 +688,7 @@ static bool ResolveViaHosts(uint32_t pid, const char* fn, uint16_t ordinal, bool
         L"user32.dll", L"shcore.dll", L"ws2_32.dll", L"advapi32.dll", L"ole32.dll"
     };
     for (auto h : kHosts) {
-        uintptr_t hb = driver::module_base(pid, h);
+        uintptr_t hb = SysBase(h);
         if (!hb) continue;
         uintptr_t r = 0;
         if (ResolveRemoteExport(pid, hb, fn, ordinal, byOrd, &r, depth)) {
@@ -696,17 +713,14 @@ static bool ResolveLocalThenRemote(uint32_t pid, const char* modA, const char* f
                       : (fn ? GetProcAddress(local, fn) : nullptr);
     if (!p) { FreeLibrary(local); return false; }
     uintptr_t offset = (uintptr_t)p - (uintptr_t)local;
-    char pathA[MAX_PATH] = { 0 };
-    GetModuleFileNameA(local, pathA, MAX_PATH);
+    wchar_t wpath[MAX_PATH] = { 0 };
+    GetModuleFileNameW(local, wpath, MAX_PATH);
     FreeLibrary(local);
-    const char* slash = strrchr(pathA, '\\');
-    const char* baseA = slash ? slash + 1 : pathA;
-    if (!baseA[0]) return false;
-    wchar_t wbase[MAX_PATH] = { 0 };
-    MultiByteToWideChar(CP_ACP, 0, baseA, -1, wbase, MAX_PATH);
-    uintptr_t remoteMod = driver::module_base(pid, wbase);
-    if (!remoteMod) return false;
-    *out = remoteMod + offset;
+    // system image only: same file + same boot => same base in the game
+    wchar_t windir[MAX_PATH] = { 0 };
+    GetWindowsDirectoryW(windir, MAX_PATH);
+    if (!windir[0] || _wcsnicmp(wpath, windir, wcslen(windir)) != 0) return false;
+    *out = (uintptr_t)local + offset;
     return true;
 }
 
@@ -771,7 +785,7 @@ static bool ResolveRemoteExport(uint32_t pid, uintptr_t mod, const char* fn,
         size_t wl = wcslen(wmod);
         if (wl < 4 || _wcsicmp(wmod + wl - 4, L".dll") != 0)
             wcscat_s(wmod, L".dll");
-        uintptr_t om = driver::module_base(pid, wmod);
+        uintptr_t om = SysBase(wmod);
         bool subByOrd = (sub[0] == '#');
         uint16_t subOrd = 0;
         if (subByOrd) {
@@ -919,7 +933,7 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
             }
             wchar_t modNameW[MAX_PATH] = { 0 };
             MultiByteToWideChar(CP_ACP, 0, modNameA, -1, modNameW, MAX_PATH);
-            uintptr_t modBase = driver::module_base(pid, modNameW);
+            uintptr_t modBase = SysBase(modNameW);
             bool apiSet = false;
             if (!modBase) {
                 if (_wcsnicmp(modNameW, L"api-ms-", 8) == 0 ||
@@ -1293,7 +1307,7 @@ int wmain(int argc, wchar_t** argv)
 
     if (!injected) {
     // ---- target kernel32 + LoadLibraryW -----------------------------------
-    uintptr_t tK32 = driver::module_base(pid, L"kernel32.dll");
+    uintptr_t tK32 = SysBase(L"kernel32.dll");
     if (!tK32) {
         DWORD gle = GetLastError();
         if (gle == KMI_ERROR_OLD_DRIVER)
@@ -1384,9 +1398,7 @@ int wmain(int argc, wchar_t** argv)
         if (!ours) Sleep(500);
     }
     if (ours) {
-        uintptr_t vb = driver::module_base(pid, L"d3dref9.dll");
-        JLogf("[6/7] VERIFY OK: OUR d3dref9.dll loaded @ 0x%llX (TimeDateStamp match)",
-            (unsigned long long)vb);
+        JLog("[6/7] VERIFY OK: OUR d3dref9.dll loaded (DllMain event present)");
     } else {
         uintptr_t vb = driver::module_base(pid, L"d3dref9.dll");
         if (!vb) {
@@ -1405,13 +1417,7 @@ int wmain(int argc, wchar_t** argv)
     if (!ours) return 1;
     LogModulePaths(pid, L"d3dref9.dll"); // مسیر کامل: مال ماست یا جای دیگه؟
     // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
-    JLogf("[diag] d3d9=%s dxgi=%s opengl32=%s d3dx9_42=%s d3dx9_43=%s acknex=%s",
-        driver::module_base(pid, L"d3d9.dll") ? "Y" : "N",
-        driver::module_base(pid, L"dxgi.dll") ? "Y" : "N",
-        driver::module_base(pid, L"opengl32.dll") ? "Y" : "N",
-        driver::module_base(pid, L"d3dx9_42.dll") ? "Y" : "N",
-        driver::module_base(pid, L"d3dx9_43.dll") ? "Y" : "N",
-        driver::module_base(pid, L"acknex.dll") ? "Y" : "N");
+    JLog("[diag] module scan disabled (walk-free kernel) - engine signal = DllMain event");
 
     JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
     printf("\n>>> SUCCESS - menu key: INSERT\n");
