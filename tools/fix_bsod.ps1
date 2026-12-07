@@ -1,7 +1,7 @@
 # fix_bsod.ps1 - one-shot BSOD repair / verify / diagnostics for Fast Step
 # modes:
-#   fix.bat         -> repair: patch kdmapper, rebuild, copy exe, verify flags, harden env
-#   fix.bat test    -> after reboot: launch session log, then start the game
+#   fix.bat         -> repair: rebuild kdmapper/kminject/drv, verify, harden env
+#   fix.bat test    -> pre-flight checks + session log window, then stock #56 runbook
 #   fix.bat diag    -> package minidump + logs into a zip on the Desktop
 param([ValidateSet("fix","test","diag")][string]$Mode = "fix")
 
@@ -35,6 +35,16 @@ function Test-ExeString([string]$path, [string]$needle) {
         $uni    = [Text.Encoding]::Unicode.GetString($bytes)
         return ($ascii.Contains($needle) -or $uni.Contains($needle))
     } catch { return $false }
+}
+
+# drv path without any non-ASCII literal in THIS file (PS5.1 reads no-BOM
+# scripts as ANSI) - resolved at runtime from the directory that has the build
+function Get-DrvArg {
+    $d = Get-ChildItem -LiteralPath $Repo -Directory -ErrorAction SilentlyContinue |
+         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "x64\Release\drv.sys") } |
+         Select-Object -First 1
+    if ($d) { return (".\" + $d.Name + "\x64\Release\drv.sys") }
+    return ".\<repo-dir>\x64\Release\drv.sys"
 }
 
 function Get-NewDumps {
@@ -129,7 +139,7 @@ if ($Mode -eq "fix") {
         OK "repo updated"
     } catch { WARN "git pull failed - continuing with local files" }
 
-    STEP "2) patch kdmapper source (--no-cleanup)"
+    STEP "2) kdmapper source (optional --no-cleanup flag - NEVER passed at runtime)"
     if (-not (Test-Path $KdmSln)) { BAD "kdmapper not found: $KdmSln"; exit 1 }
     try {
         $global:LASTEXITCODE = 0
@@ -162,12 +172,12 @@ if ($Mode -eq "fix") {
         } catch { BAD "copy failed -> $t : $($_.Exception.Message)" }
     }
 
-    STEP "5) VERIFY --no-cleanup is really inside the exes"
+    STEP "5) VERIFY kdmapper exe is fresh (flag optional - we never pass it)"
     $kdmOk = $false
     foreach ($t in $Targets) { if (Test-ExeString $t "no-cleanup") { $kdmOk = $true } }
-    if ($kdmOk) { OK "kdmapper exe contains the --no-cleanup flag" }
+    if ($kdmOk) { OK "kdmapper exe built (cleanup stays ON - invoked WITHOUT flags, #56)" }
     else {
-        BAD "kdmapper exe does NOT contain --no-cleanup (old exe?)"
+        BAD "kdmapper exe looks wrong (old exe?)"
         W "       Re-run fix.bat; if it persists, check steps 2-3 output."
         exit 1
     }
@@ -203,7 +213,7 @@ if ($Mode -eq "fix") {
         if ($be.Status -eq "Running") {
             W "" 
             BAD "BEDaisy (BattlEye) is RUNNING - kdmapper will get 0xc0000022"
-            W "       Fix: REBOOT, then run 'fix.bat test' BEFORE starting the game." Yellow
+            W "       Fix: close game + launcher (or reboot), then kdmapper BEFORE the game - see NEXT STEPS." Yellow
         } else { OK "BEDaisy not running" }
     } catch { OK "BEDaisy not installed/visible" }
 
@@ -212,14 +222,19 @@ if ($Mode -eq "fix") {
     OK "marker: $Marker"
 
     W ""
-    W "############ NEXT STEPS ############" Cyan
-    W "  1. REBOOT now (clears BattlEye + any corrupted list state)"
-    W "  2. After reboot, game CLOSED, run:  fix.bat test"
-    W "  3. Start the game in a second window:"
+    $drvArg = Get-DrvArg
+    W "############ NEXT STEPS (stock #56 order - reboot NOT needed while BEDaisy is stopped) ############" Cyan
+    W "  1. game CLOSED + this PowerShell as Administrator, at the repo root - kdmapper FIRST:"
+    W "       & `"C:\Users\Aftab shargh\Downloads\KDMapper-master\kdmapper\x64\Release\kdmapper_Release.exe`" `"$drvArg`" *> .\kdmapper_out.txt"
+    W "       checkpoint:  Get-Content .\kdmapper_out.txt -Tail 25   -> must contain 'success'"
+    W "  2. start the game and wait for the FULL MENU:"
     W "       & `"$Game`""
-    W "  4. Watch for: [wait] t=5s /30s ... -> hold done -> INSERT -> [7/7] DONE"
-    W "  5. kdmapper output must NOT contain 'cleanup DISABLED' - stock cleanup ON (#56)"
-    W "  6. If it blue-screens again: run  fix.bat diag  and send the zip + BSView stack screenshot"
+    W "  3. inject:"
+    W "       .\internal\kminject.exe"
+    W "       checkpoints: [1/7] driver: loaded  ->  [7/7] DONE"
+    W "  4. in-game key: INSERT (Fast Step menu)"
+    W "  5. kdmapper runs WITHOUT flags (stock #56) - output must NOT contain 'cleanup DISABLED'"
+    W "  6. if it blue-screens:  .\full_diag.bat  -> paste faststep_diag.txt (+ the diag zip)"
     W ""
 }
 
@@ -232,11 +247,11 @@ if ($Mode -eq "test") {
     if ($gameProc) { BAD "zula.exe is RUNNING - close the game first"; exit 1 }
     OK "game is closed"
 
-    if (-not (Test-ExeString $Targets[0] "no-cleanup") -and -not (Test-ExeString $Targets[1] "no-cleanup")) {
-        BAD "kdmapper exe has no --no-cleanup - run 'fix.bat' first"; exit 1
-    }
-    OK "kdmapper has --no-cleanup"
-    OK "kminject = stock #56 kdmapper invocation"
+    $km = $Targets | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $km) { BAD "kdmapper_Release.exe not found - run 'fix.bat' first"; exit 1 }
+    if (-not (Test-Path -LiteralPath $KminExe)) { BAD "kminject.exe missing - run 'fix.bat' first"; exit 1 }
+    OK "kdmapper present (will be invoked WITHOUT flags - #56)"
+    OK "kminject present (stock #56 invocation)"
 
     try {
         $be = Get-Service BEDaisy -ErrorAction Stop
@@ -250,13 +265,16 @@ if ($Mode -eq "test") {
     OK "session log window opened: $LogScript"
 
     W ""
-    W "############ NOW ############" Cyan
-    W "  1. Wait for 'driver: loaded OK' in the log window"
-    W "  2. Confirm: [+] Kernel list cleanup DISABLED (--no-cleanup)"
-    W "  3. Start the game:"
+    $drvArg = Get-DrvArg
+    W "############ NOW (stock #56 order) ############" Cyan
+    W "  1. kdmapper FIRST (Admin shell, game closed):"
+    W "       & `"C:\Users\Aftab shargh\Downloads\KDMapper-master\kdmapper\x64\Release\kdmapper_Release.exe`" `"$drvArg`" *> .\kdmapper_out.txt"
+    W "       checkpoint: 'success' in kdmapper_out.txt (NO 'cleanup DISABLED' line)"
+    W "  2. start the game -> wait for FULL MENU:"
     W "       & `"$Game`""
-    W "  4. Watch: [wait] t=5s /30s ... -> hold done -> INSERT -> [7/7] DONE"
-    W "  5. If it blue-screens: after reboot run  fix.bat diag"
+    W "  3. .\internal\kminject.exe   -> [1/7] driver: loaded  ->  [7/7] DONE"
+    W "  4. in-game: INSERT"
+    W "  5. if it blue-screens:  .\full_diag.bat  -> paste faststep_diag.txt"
     W ""
 }
 
