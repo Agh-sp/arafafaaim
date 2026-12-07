@@ -47,11 +47,11 @@ static HWND  hGame, hDll, hChk, hStatus;
 static HWND Mk(HWND p, const wchar_t* cls, const wchar_t* txt,
                DWORD style, int x, int y, int w, int h, int id)
 {
-    HWND h = CreateWindowExW(0, cls, txt,
+    HWND hwnd = CreateWindowExW(0, cls, txt,
         WS_CHILD | WS_VISIBLE | style, x, y, w, h,
         p, (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
-    SendMessageW(h, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
-    return h;
+    SendMessageW(hwnd, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
+    return hwnd;
 }
 
 static void SetStatus(const wchar_t* s)
