@@ -1272,15 +1272,23 @@ int wmain(int argc, wchar_t** argv)
     wchar_t dllPath[MAX_PATH] = { 0 };
     wchar_t defDll[MAX_PATH];
 
-    if (argc == 2) {
-        if (EndsWithI(argv[1], L".dll")) {
-            wcsncpy_s(dllPath, argv[1], _TRUNCATE);
+    // flags (order-independent); everything else is positional
+    bool driverOnly = false;
+    const wchar_t* pos[4]; int npos = 0;
+    for (int i = 1; i < argc; i++) {
+        if (wcscmp(argv[i], L"--driver-only") == 0) { driverOnly = true; continue; }
+        if (wcsncmp(argv[i], L"--", 2) != 0 && npos < 4) pos[npos++] = argv[i];
+    }
+
+    if (npos == 1) {
+        if (EndsWithI(pos[0], L".dll")) {
+            wcsncpy_s(dllPath, pos[0], _TRUNCATE);
         } else {
-            procName = argv[1];
+            procName = pos[0];
         }
-    } else if (argc >= 3) {
-        procName = argv[1];
-        wcsncpy_s(dllPath, argv[2], _TRUNCATE);
+    } else if (npos >= 2) {
+        procName = pos[0];
+        wcsncpy_s(dllPath, pos[1], _TRUNCATE);
     }
 
     // full-path support: process matching uses the BASENAME only
@@ -1291,6 +1299,14 @@ int wmain(int argc, wchar_t** argv)
         wchar_t* sl = wcsrchr(procBase, L'\\');
         if (!sl) sl = wcsrchr(procBase, L'/');
         procName = sl ? sl + 1 : procBase;
+    }
+
+    // --driver-only: map the driver (game must be CLOSED) and exit.
+    // The launcher runs this at startup so the driver is ready before the game.
+    if (driverOnly) {
+        if (!EnsureDriver()) return 1;
+        JLog("[driver-only] driver ready - exiting");
+        return 0;
     }
 
     if (!dllPath[0]) {
@@ -1359,16 +1375,26 @@ int wmain(int argc, wchar_t** argv)
         // امروز داخل ثانیه‌های اول لانچ افتاد → تا این مهلت فقط EnumWindows
         // (کاربری) اجرا می‌شود؛ صفر IOCTL به درایور. بعد از30 ثانیه تازه
         // لیست ماژول از کرنل خوانده می‌شود و تزریق شروع می‌شود.
-        const DWORD HOLD_MS = 30000;
+        const DWORD HOLD_MS = 60000;
+        // INJECT NOW: launcher button sets this event -> skip the remaining hold
+        HANDLE injectNow = CreateEventW(NULL, FALSE, FALSE, L"Local\\FastStepInjectNow");
+        // game already mature at attach (d3d9 present) -> hold is pointless, go now
+        bool matureAtStart = TargetHasModuleU(pid, L"d3d9.dll");
+        if (matureAtStart)
+            JLog("[time] game already mature (d3d9 present) - hold skipped, injecting now");
         DWORD t0 = GetTickCount();
         int lastMask = -1;
         DWORD lastWaitLog = t0;
-        for (int i = 0; i < 120; i++) { // حداکثر60 ثانیه کل فاز
+        for (int i = 0; i < 400; i++) { // up to200s total (hold60s + window wait)
             g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
             EnumWindows(EnumWndForTid, 0);
             DWORD el = GetTickCount() - t0;
             bool win = g_hook_tid != 0;
-            bool holdDone = win && el >= HOLD_MS; // پنجره اومد +30 ثانیه گذشت
+            if (win && injectNow && WaitForSingleObject(injectNow, 0) == WAIT_OBJECT_0) {
+                JLog("[time] INJECT NOW pressed - skipping the remaining hold (engine gate still applies)");
+                break;
+            }
+            bool holdDone = win && (matureAtStart || el >= HOLD_MS); // window found AND (mature at attach OR >=60s)
                         // پروب‌های BE/d3d9 حالا کاملاً USERMODE (Toolhelp) هستند — صفر IOCTL:
             // کرش0x0A دقیقاً لحظهٔ اولین فراخوانی کرنلی روی بازیِ نیمه‌لود می‌افتاد
             bool be = false, d3 = false;
@@ -1384,7 +1410,7 @@ int wmain(int argc, wchar_t** argv)
                     holdDone ? "done" : "wait", be ? "Y" : "N", d3 ? "Y" : "N");
                 lastMask = mask;
             } else if (!holdDone && (GetTickCount() - lastWaitLog) >= 5000) {
-                JLogf("[wait] t=%lus /30s - launch hold, no kernel calls yet",
+                JLogf("[wait] t=%lus /60s - launch hold, no kernel calls yet",
                     (unsigned long)(el / 1000));
                 lastWaitLog = GetTickCount();
             }
@@ -1394,7 +1420,7 @@ int wmain(int argc, wchar_t** argv)
         if (g_hook_tid)
             JLogf("[time] hold done (thread %u) -> injection starting", g_hook_tid);
         else
-            JLog("[time] no window after60s - proceeding anyway (process is old enough)");
+            JLog("[time] no window yet (200s) - proceeding anyway (process is old enough)");
 
         // ===== GATE آمادگی موتور (USERMODE — صفر فراخوانی کرنل) =====
         // تمام کرش‌های0x0A (param1=0x00007fffffff0000) ~30 ثانیه بعد از پیدا
