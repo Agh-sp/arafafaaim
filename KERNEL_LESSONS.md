@@ -1,0 +1,236 @@
+# KERNEL LESSONS — همهٔ اشتباهات کرنلی/اینجکت این پروژه (هرگز تکرار نشود)
+
+> **Read this file FIRST if you are an AI or developer touching `اموزش/drv.cpp`,
+> `internal/kminject.cpp`, `tools/fix_bsod.ps1`, or anything kdmapper/driver related.**
+> It is the single consolidated record of every crash, wrong theory, and process
+> mistake this project made. The goal: **zero new bugchecks.**
+
+---
+
+## 0. Our stack (30 seconds)
+
+| Piece | File | Role |
+|---|---|---|
+| Kernel driver | `اموزش/drv.cpp` (built by `fix.bat` step7 → `drv.sys`) | IOCTLs: `code_rw`=frw (read/write), `code_ba`=fba (base), `code_alloc`=falloc, `code_mb`=fmb (module base), `code_exec`=fexec (thread). Loaded by **stock kdmapper, no flags**. |
+| Injector | `internal/kminject.exe` (`internal/kminject.cpp`) | Finds game → loads driver → `SysBase` (same-boot system bases) → manual map / shellcode / IAT / LoadLibrary fallbacks → verify via DllMain event. |
+| Launcher | `internal/launcher.cpp` | Runs kminject for `F:\Zula\Game\zula.exe`. |
+| Evidence tool | `full_diag.bat` → `faststep_diag.txt` + Desktop zip | Dumps, BugCheck 1001 events, `!analyze -v`, BlueScreenView, logs, fingerprint. **Run this before theorizing.** |
+| Repair script | `fix.bat` / `tools/fix_bsod.ps1` | Rebuild + verify (game must be CLOSED). |
+
+---
+
+## 1. Crash ledger — every bugcheck / latent kernel bug we had
+
+### C1 — THE fmb walk BSOD (the big one, 7 evented crashes)
+
+- **Signature (all 7, from user's `faststep_diag.txt`):**
+  `BugCheck 0x0A (IRQL_NOT_LESS_OR_EQUAL)`, param1 = `0x00007fffffff0000`,
+  param2 = `0xff`, param3 ∈ {`0x20`,`0x40`,`0x80`,`0xc0`},
+  **param4 = ntoskrnl_base + `0x230919` = `fmb+0x919`** (ntoskrnl 10.0.22621.5037).
+- **Timing correlation (7/7):** every crash immediately after kminject's
+  `[2/7] game: pid=…` + `[time] t=0s` lines, log then silent → crash was the
+  **first `module_base()` (VA walk) against a loading/half-built game**.
+- **Root cause:** `fmb` did `KeStackAttachProcess` + `ZwQueryVirtualMemory`
+  walk `0x10000 → 0x7FFE0000` + filename query on each `MEM_IMAGE` region.
+  On a loading / BattlEye-protected game the query **faults inside ntoskrnl
+  itself** (page not ready / kernel-side access) → uncatchable from our side.
+- **Wrong attempts (DO NOT RETRY):**
+  - #66 walk guards (`if (va < 0x10000)`, lastBase, `try` wrappers) → still crashed.
+  - #80 SEH (`__try/__except` around the walk) → still crashed: you cannot
+    catch a fault raised *inside* `ZwQueryVirtualMemory`'s own kernel path.
+  - `--no-cleanup` kdmapper theory → **disproven** (cleanup-ON runs crashed
+    identically; the flag is banned anyway — see rules).
+  - Toolhelp / `CreateToolhelp32Snapshot` "maturity probe" gates → useless
+    (BE blocks: kernel-thread probe `GLE=127`, IAT hook `GLE=5`).
+- **Fix (PR #86, main `c91b10f`):** **walk-free `fmb`** —
+  `PsGetProcessSectionBaseAddress(process)` + `PsGetProcessImageFileName`
+  (resolved once via `MmGetSystemRoutineAddress`), case-insensitive compare,
+  `STATUS_NOT_FOUND` otherwise. No attach, no scan, no user-memory reads.
+  kminject side: `SysBase()` = local handle of the system image
+  (`GetModuleHandleW` else `LoadLibraryExW(DONT_RESOLVE_DLL_REFERENCES)`,
+  `%windir%` path check) — same file + same boot + same x86 arch ⇒ same base
+  in every process. d3dref9 signal = **DllMain attach event**, not a scan.
+  `zula.exe` base keeps the kernel fast-path (walk-free).
+
+### C2 — frw write: silent kernel-memory corruption (latent, fixed #88)
+
+- `frw` write toggles **CR0.WP off** then `RtlCopyMemory` to `x->address`.
+  The target was **never range-validated**: an unmapped user address faults →
+  caught by `__try` (OK), but a **kernel-half address that is a *valid* kernel
+  mapping does NOT fault** → writes kernel memory with **no exception = no
+  `__except` = silent corruption → random later BSOD**.
+- **Fix (PR #88):** `user_range_ok(addr, size)` (null-page `0x10000`, overflow,
+  `> MmHighestUserAddress`) applied to **target and source** before the CR0 dance.
+
+### C3 — fba: unguarded write to an arbitrary client pointer (latent, fixed #88)
+
+- `fba` did `RtlCopyMemory(x->address, &image_base, 8)` on whatever pointer
+  the client sent, with **no `__try`** → a bad pointer = uncaught kernel fault.
+- Also **refcount leak**: `if (!image_base) return …` without
+  `ObDereferenceObject(process)`.
+- **Fix (PR #88):** range check + `__try/__except` + deref on every path.
+
+### C4 — frw read dest / fexec RIP (latent, fixed #88)
+
+- frw read: destination `x->buffer` unvalidated/unguarded around the physical
+  `MmCopyMemory` → now range-checked + `__try`.
+- fexec: thread start RIP (`x->start`) unvalidated → garbage RIP = pointless
+  game crash → now `user_range_ok(x->start, 1)`.
+
+### C5 — auto-kdmapper errors were invisible (fixed #87)
+
+- kminject spawned kdmapper with `CREATE_NEW_CONSOLE`: the error window flashed
+  by and **never reached `kminject.log`**, so failures looked silent.
+- **Fix (PR #87):** stdout/stderr → `kdmapper_auto_out.txt` next to the exe;
+  its tail is appended to `kminject.log` on success AND failure; failure text
+  now lists the real checklist (admin / close game first / manual order).
+
+### Operational failures (not bugchecks, but blocked us)
+
+| Symptom | Meaning | Fix |
+|---|---|---|
+| kdmapper `NtLoadDriver 0xc0000022` "Access Denied" | one of: PowerShell not admin; **game/BE running (blocks loader)**; Windows vulnerable-driver blocklist (`VulnerableDriverBlocklistEnable=1`) | run as Admin → close game+launcher → else `reg add "HKLM\SYSTEM\CurrentControlSet\Control\CI\Config" /v VulnerableDriverBlocklistEnable /t REG_DWORD /d 0 /f` + reboot |
+| kminject `[FAIL] driver still not loaded after kdmapper` | see `kdmapper_auto_out.txt` / `kminject.log` tail (PR #87 makes this visible) | same decision tree as above |
+| kminject `GLE=31` | first write failed pre-#56-era (fixed by falloc fault-in) | already fixed — don't reintroduce |
+| kminject `GLE=5` / `GLE=127` on Toolhelp/IAT probes | **BE blocks** those APIs | never gate logic on them |
+| `kminject.log` ended 13:36:49 but dump at 19:24:57 with **no BugCheck 1001 event** | log-reset wrapper or event-log gap — crash #5 still unverified | if "BSOD with kminject absent" recurs → `full_diag.bat` + game-alone test **before** any theory |
+
+---
+
+## 2. HARD RULES — never repeat
+
+1. **NEVER walk the target's VA space** (`ZwQueryVirtualMemory` loops, filename
+   queries per region, PEB walks) for ANY purpose — module enum, maturity
+   probe, anything. Use `PsGetProcessSectionBaseAddress`,
+   `PsGetProcessImageFileName`, `SysBase()`, or the DllMain attach event.
+2. **NEVER touch a pointer that came from usermode** before `user_range_ok()`
+   (null-page, overflow, `> MmHighestUserAddress`). This includes *output*
+   pointers (`fba`) and *RIP* values (`fexec`).
+3. **EVERY `PsLookupProcessByProcessId` is paired with
+   `ObDereferenceObject` on EVERY return path** — including error branches.
+4. **NEVER write through a kernel-half address** even with CR0.WP off —
+   valid kernel pages do not fault, so `__except` never fires (silent
+   corruption). Range-check first, always.
+5. If you toggle CR0/ interrupts, restore them in **`__finally`**, not after
+   the `__try` (an exception in between would leave WP off = instant death).
+6. **NEVER gate logic on `CreateToolhelp32Snapshot` module lists** — BE
+   returns `GLE=5`; at most log them (info-only, failure tolerated).
+7. **NEVER spawn diagnostic children with `CREATE_NEW_CONSOLE`** — redirect
+   stdout/stderr to a file and append the tail into `kminject.log` so
+   `full_diag` can see it.
+8. Prefer **documented exports** resolved via `MmGetSystemRoutineAddress`
+   (`PsGetProcessImageFileName`, `ZwCreateThreadEx`/`NtCreateThreadEx`, …)
+   over hardcoded structure offsets; if an offset is unavoidable it needs a
+   version table (`get_winver()`) and must fail soft, never fault.
+9. **Do not refactor proven-working primitives** — harden, don't rewrite.
+   The CR0 write path and the physical-translate read are battle-tested;
+   replacing them with `MmCopyVirtualMemory`/MDL mid-debugging trades a known
+   behavior for unknown regressions. (Future improvement, NOT during a crash
+   investigation: MDL-based write à la UC's Estamaloka123 advice.)
+10. **x86↔x86 same boot: a system image has ONE base in every process.**
+    Get it locally (`SysBase`) — never re-derive system DLL bases in the
+    target. Game-specific DLLs fall back to the proven LoadLibrary chain.
+11. **kdmapper stays stock, NO flags.** `--no-cleanup` is banned (disproven
+    as a crash cause AND it was a scope distraction). Never re-add it.
+12. **Evidence over theory.** Before proposing a cause: run
+    `.\full_diag.bat`, build the crash table (bugcheck code + param1 +
+    param4), correlate with `kminject.log` timestamps.
+    `param4 − known_offset` = module base → identifies the *exact* function.
+    We found `fmb+0x919` this way after two wrong theories.
+13. **Order of operations (BE exists):** build with game CLOSED →
+    `fix.bat` (checkpoint `drv.sys built`) → kdmapper (admin, **before** the
+    game) → game to full **MENU** → kminject (`[1/7] driver: loaded` →
+    `[7/7] DONE`) → INSERT. Injecting into a loading game was the C1 trigger.
+14. **`drv.cpp` changed ⇒ rebuild is mandatory** — say it explicitly in the
+    runbook; an unbuilt fix looks like "the fix didn't work".
+15. Log **what and why**, not just success — extensive logging is a standing
+    requirement (single `internal\kminject.log`, line meanings documented).
+
+---
+
+## 3. Failure decision trees (copy-paste ops)
+
+```text
+kdmapper → 0xc0000022 ?
+  ├─ PowerShell running as Administrator? (no → reopen as admin)
+  ├─ game / launcher / BEClient running? (yes → close all, wait 10s)
+  └─ still failing → reg add "HKLM\SYSTEM\CurrentControlSet\Control\CI\Config"
+        /v VulnerableDriverBlocklistEnable /t REG_DWORD /d 0 /f  → reboot → retry
+
+kminject → [FAIL] driver still not loaded ?
+  └─ Get-Content .\kdmapper_auto_out.txt -Tail 25   (or kminject.log tail)
+      → apply the tree above
+
+BSOD (any) ?
+  └─ .\full_diag.bat  → paste faststep_diag.txt
+      → read: BugCheck code, param1, param4 (param4 − 0x230919 was fmb),
+        newest dump vs kminject.log last lines, when it happened (inject? menu?)
+```
+
+---
+
+## 4. Known unknowns (do not "fix" blindly)
+
+- Dump `120726-11531-02.dmp` (crash at 19:24:57) has **no matching BugCheck
+  1001 event** and `kminject.log` ended at 13:36:49 — either a log-reset by
+  the wrapper or an event-log gap. Crash #5 ("no kminject running") remains
+  unverified; before blaming kminject for a non-inject crash, run
+  `full_diag.bat` + a game-alone test.
+- `PsGetProcessImageFileName` returns max 15 ANSI chars — names longer than
+  that cannot be matched (only affects exotic requests; exe names we use are
+  short: `zula.exe`).
+
+---
+
+## 5. Process & tooling mistakes (repo/patching — for future agents)
+
+- **`gh pr create` after pushing straight to `main`** → GraphQL
+  "No commits between main and branch". Push the **branch ref** first
+  (`git push origin <branch>`), or create the PR before merging; if main was
+  already advanced, force it back (`git push origin +<old>:main`) then PR.
+- **Parallel `edit_file` calls race** — apply all edits in ONE atomic Python
+  patch with anchor `assert count == 1` per replacement.
+- **Balance checks must strip strings and comments** — numbered hint lines
+  like `"1) do this"` broke naive paren counts (and an unclosed `(` in a
+  comment broke one too). Count after `re.sub` of literals/`//`.
+- `sed -n "$(grep …)"` with a bad expression fails silently/wrong — use
+  `grep -A` / `awk` / Python slicing instead.
+- PowerShell: `cd /d` does not exist; quote **every** path with spaces or
+  Persian characters; runbook comment lines must never share a line with a
+  command (copy-paste safety).
+- **Scope creep during a BSOD investigation gets reverted** (#82 removed
+  features added in #81; #83 was reverted) — the inject baseline is PR #56;
+  fix the crash first, features later, one concern per PR.
+- User constraints that stay: kdmapper + kernel driver **stay** (no
+  usermode-only pivot); DLL stays `d3dref9.dll`; no Secure Boot tricks; no
+  fake certs; no license/server checks; `git fetch origin; git reset --hard
+  origin/main` to sync; text diagnostics over binary dumps; exact
+  copy-pasteable commands only.
+
+---
+
+## 6. Research sources behind these rules
+
+- UC thread `t=415565` "Determining if a memory location in a process is
+  valid" — user-boundary check (`<= MmHighestUserAddress`) + attach + `__try`;
+  the kernel-pointer edge case is the documented BSOD source.
+- `github.com/juniorjacob/readwrite-kernel-stable` — `ZwQueryVirtualMemory`
+  MBI pre-checks (`MEM_COMMIT`, reject `PAGE_GUARD|PAGE_NOACCESS`),
+  `MmSecureVirtualMemory`, `__try` around every copy (anti
+  `PAGE_FAULT_IN_NONPAGED_AREA`).
+- `github.com/Zer0Mem0ry/KernelBhop` + StackOverflow 50654093 —
+  `PsLookupProcessByProcessId` → copy → `ObfDereferenceObject` pairing;
+  `__try` for usermode memory.
+- patchi.fyi "Medusa" writeup — `PreviousMode` semantics of
+  `MmCopyVirtualMemory`; lookup/deref lifecycle.
+- UC "Kernel Driver V2" thread (CNi0h) — address-too-small/too-large
+  validation before any copy; its critics' point: hardcoded named objects =
+  detection surface (we have none).
+- UC KEVLAR thread — emulator-class tooling (Unicorn) for *analyzing* AC
+  drivers; not needed for our stability, but its lesson applies: **detailed
+  logs are how you reconstruct behavior** (we keep `kminject.log` + full_diag).
+
+---
+
+*Last updated: PR #88 (user_range_ok hardening), PR #87 (kdmapper output
+capture), PR #86 (walk-free fmb). Main = `295fe7f` or later.*
