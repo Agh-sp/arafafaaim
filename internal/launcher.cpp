@@ -1,16 +1,17 @@
 // ============================================================================
 // launcher.cpp - Fast Step one-click launcher (GUI)
 //
-//   [Game EXE ....] [ ... ]   <- browse to the game executable (saved)
-//   [DLL ........] [ ... ]    <- defaults to d3dref9.dll NEXT TO this exe
-//   [x] start game when driver is ready
-//   [              INJECT              ]
+//   [Inject into: ....] [ ... ]   <- the GAME process  (F:\Zula\Game\zula.exe)
+//   [Start via:   ....] [ ... ]   <- the game LAUNCHER (F:\Zula\zula_launcher.exe)
+//   [DLL .............] [ ... ]   <- defaults to d3dref9.dll NEXT TO this exe
+//   [x] auto-start the game when driver is ready
+//   [                 INJECT                 ]
 //
 // INJECT:
 //   1. runs kminject.exe "<game>" "<dll>" in its own console window
 //   2. polls internal\kminject.log for "driver: loaded"
-//   3. when the driver is ready: starts the game (checkbox on)
-//   4. kminject does the 30s launch-hold + injection itself
+//   3. when the driver is ready: starts the LAUNCHER (which spawns the game)
+//   4. kminject waits for the GAME process, does the30s hold + injection
 //
 // Build: internal\build_internal.bat (step 5/5), output = internal\launcher.exe
 // ============================================================================
@@ -30,18 +31,21 @@
 #define ID_AUTO     104
 #define ID_INJECT   105
 #define ID_STATUS   106
+#define ID_RUN      107
+#define ID_RBROWSE  108
 #define TIMER_ID    1
 #define LOG_NEEDLE  "driver: loaded"
 
 static wchar_t gDir[MAX_PATH];    // dir of this exe (= internal\)
-static wchar_t gGame[MAX_PATH];
+static wchar_t gGame[MAX_PATH];   // inject into this process (zula.exe)
+static wchar_t gRun[MAX_PATH];    // start this to bring the game up (launcher)
 static wchar_t gDll[MAX_PATH];
 static wchar_t gKmin[MAX_PATH];   // internal\kminject.exe
 static wchar_t gLog[MAX_PATH];    // internal\kminject.log
 static DWORDLONG g_off = 0;       // log size when INJECT was pressed
 static int   g_tick = 0;
 static HANDLE g_kh = NULL;        // kminject process handle
-static HWND  hGame, hDll, hChk, hStatus;
+static HWND  hGame, hRun, hDll, hChk, hStatus;
 
 // ------------------------------------------------------------------ helpers
 static HWND Mk(HWND p, const wchar_t* cls, const wchar_t* txt,
@@ -154,8 +158,19 @@ static void StartGameNow()
         SetStatus(L"driver ready - game already running, watch kminject window");
         return;
     }
-    ShellExecuteW(NULL, L"open", gGame, NULL, NULL, SW_SHOWNORMAL);
-    SetStatus(L"DRIVER READY - game started! watch kminject for [wait] lines");
+    // prefer the configured launcher (zula_launcher.exe spawns zula.exe);
+    // fall back to starting the game exe directly when the field is empty
+    const wchar_t* target = gRun[0] ? gRun : gGame;
+    wchar_t dir[MAX_PATH];
+    wcsncpy_s(dir, target, _TRUNCATE);
+    wchar_t* sl = wcsrchr(dir, L'\\');
+    LPCWSTR cwd = NULL;
+    if (sl) { *sl = 0; cwd = dir; }
+    ShellExecuteW(NULL, L"open", target, NULL, cwd, SW_SHOWNORMAL);
+    if (gRun[0])
+        SetStatus(L"DRIVER READY - launcher started! watch kminject for [wait] lines");
+    else
+        SetStatus(L"DRIVER READY - game started! watch kminject for [wait] lines");
 }
 
 // ------------------------------------------------------------------ browse
@@ -182,10 +197,15 @@ static bool Browse(HWND owner, wchar_t* out, DWORD cch,
 static void DoInject(HWND hwnd)
 {
     GetWindowTextW(hGame, gGame, MAX_PATH);
-    GetWindowTextW(hDll, gDll, MAX_PATH);
+    GetWindowTextW(hRun,  gRun,  MAX_PATH);
+    GetWindowTextW(hDll,  gDll,  MAX_PATH);
 
     if (!FileExistsW2(gGame))   { MessageBoxW(hwnd, L"Game exe not found:\n(set the path with the ... button)",
                                               L"Fast Step", MB_ICONERROR); return; }
+    if (gRun[0] && !FileExistsW2(gRun)) {
+        MessageBoxW(hwnd, L"Start-via path not found:\n(check the 'Start via' field, or clear it to start the game directly)",
+                    L"Fast Step", MB_ICONERROR); return;
+    }
     if (!FileExistsW2(gDll))    { MessageBoxW(hwnd, L"DLL not found:\n(build first: internal\\build_internal.bat)",
                                               L"Fast Step", MB_ICONERROR); return; }
     if (!FileExistsW2(gKmin))   { MessageBoxW(hwnd, L"kminject.exe not found next to the launcher\n(build first: internal\\build_internal.bat)",
@@ -197,9 +217,10 @@ static void DoInject(HWND hwnd)
         Basename(gGame, gbase, MAX_PATH);
         if (ContainsI(gbase, L"launcher")) {
             MessageBoxW(hwnd,
-                L"You selected the game LAUNCHER, not the game itself.\n\n"
-                L"Pick the real game exe, for example:\n"
-                L"  F:\\Zula\\Game\\zula.exe\n\n"
+                L"'Inject into' must be the GAME, not the launcher.\n\n"
+                L"Pick for example:\n"
+                L"  Inject into:  F:\\Zula\\Game\\zula.exe\n"
+                L"  Start via:    F:\\Zula\\zula_launcher.exe\n\n"
                 L"The cheat DLL must load into zula.exe.",
                 L"Fast Step - wrong exe", MB_ICONWARNING | MB_OK);
             return;
@@ -207,7 +228,8 @@ static void DoInject(HWND hwnd)
     }
 
     IniWrite(L"game", gGame);
-    IniWrite(L"dll", gDll);
+    IniWrite(L"run",  gRun);
+    IniWrite(L"dll",  gDll);
     IniWrite(L"autostart",
              (SendMessageW(hChk, BM_GETCHECK, 0, 0) == BST_CHECKED) ? L"1" : L"0");
 
@@ -245,8 +267,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case ID_GBROWSE:
             if (Browse(hwnd, gGame, MAX_PATH,
                        L"Game executable (*.exe)\0*.exe\0All files (*.*)\0*.*\0",
-                       L"Select the game executable")) {
+                       L"Select the GAME exe (inject into this)")) {
                 SetWindowTextW(hGame, gGame);
+            }
+            return 0;
+        case ID_RBROWSE:
+            if (Browse(hwnd, gRun, MAX_PATH,
+                       L"Game launcher (*.exe)\0*.exe\0All files (*.*)\0*.*\0",
+                       L"Select the game launcher (starts the game)")) {
+                SetWindowTextW(hRun, gRun);
             }
             return 0;
         case ID_DBROWSE:
@@ -306,9 +335,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_DESTROY:
         GetWindowTextW(hGame, gGame, MAX_PATH);
-        GetWindowTextW(hDll, gDll, MAX_PATH);
+        GetWindowTextW(hRun,  gRun,  MAX_PATH);
+        GetWindowTextW(hDll,  gDll,  MAX_PATH);
         IniWrite(L"game", gGame);
-        IniWrite(L"dll", gDll);
+        IniWrite(L"run",  gRun);
+        IniWrite(L"dll",  gDll);
         if (g_kh) { CloseHandle(g_kh); g_kh = NULL; }
         PostQuitMessage(0);
         return 0;
@@ -355,6 +386,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow)
     wchar_t defDll[MAX_PATH];
     swprintf_s(defDll, MAX_PATH, L"%s\\d3dref9.dll", gDir);
     IniRead(L"game", gGame, MAX_PATH, L"F:\\Zula\\Game\\zula.exe");
+    IniRead(L"run",  gRun,  MAX_PATH, L"F:\\Zula\\zula_launcher.exe");
     IniRead(L"dll",  gDll,  MAX_PATH, defDll);
     wchar_t autoBuf[8] = L"1";
     IniRead(L"autostart", autoBuf, 8, L"1");
@@ -370,31 +402,36 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow)
 
     HWND hwnd = CreateWindowExW(0, L"FastStepLauncher", L"Fast Step Launcher",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 540, 300,
+        CW_USEDEFAULT, CW_USEDEFAULT, 545, 345,
         NULL, NULL, hInst, NULL);
 
-    Mk(hwnd, L"STATIC", L"Game EXE:", SS_LEFT, 12, 18, 70, 18, 0);
+    Mk(hwnd, L"STATIC", L"Inject into:", SS_LEFT, 12, 18, 74, 18, 0);
     hGame = Mk(hwnd, L"EDIT", gGame,
-               WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 88, 14, 370, 22, ID_GAME);
+               WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 90, 14, 368, 22, ID_GAME);
     Mk(hwnd, L"BUTTON", L"...", BS_PUSHBUTTON | WS_TABSTOP, 464, 13, 48, 24, ID_GBROWSE);
 
-    Mk(hwnd, L"STATIC", L"DLL:", SS_LEFT, 12, 52, 70, 18, 0);
-    hDll = Mk(hwnd, L"EDIT", gDll,
-              WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 88, 48, 370, 22, ID_DLL);
-    Mk(hwnd, L"BUTTON", L"...", BS_PUSHBUTTON | WS_TABSTOP, 464, 47, 48, 24, ID_DBROWSE);
+    Mk(hwnd, L"STATIC", L"Start via:", SS_LEFT, 12, 52, 74, 18, 0);
+    hRun = Mk(hwnd, L"EDIT", gRun,
+              WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 90, 48, 368, 22, ID_RUN);
+    Mk(hwnd, L"BUTTON", L"...", BS_PUSHBUTTON | WS_TABSTOP, 464, 47, 48, 24, ID_RBROWSE);
 
-    hChk = Mk(hwnd, L"BUTTON", L"start game when driver is ready",
-              BS_AUTOCHECKBOX | WS_TABSTOP, 12, 84, 340, 20, ID_AUTO);
+    Mk(hwnd, L"STATIC", L"DLL:", SS_LEFT, 12, 86, 74, 18, 0);
+    hDll = Mk(hwnd, L"EDIT", gDll,
+              WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 90, 82, 368, 22, ID_DLL);
+    Mk(hwnd, L"BUTTON", L"...", BS_PUSHBUTTON | WS_TABSTOP, 464, 81, 48, 24, ID_DBROWSE);
+
+    hChk = Mk(hwnd, L"BUTTON", L"auto-start the game when driver is ready",
+              BS_AUTOCHECKBOX | WS_TABSTOP, 12, 118, 380, 20, ID_AUTO);
     SendMessageW(hChk, BM_SETCHECK,
                  (wcscmp(autoBuf, L"1") == 0) ? BST_CHECKED : BST_UNCHECKED, 0);
 
     Mk(hwnd, L"BUTTON", L"I N J E C T", BS_DEFPUSHBUTTON | WS_TABSTOP,
-       12, 114, 500, 44, ID_INJECT);
+       12, 150, 500, 44, ID_INJECT);
 
     hStatus = Mk(hwnd, L"STATIC",
-                 L"Ready - set the game path, then press INJECT.\r\n"
-                 L"kminject runs with its own console log window.",
-                 SS_LEFT, 12, 170, 500, 60, ID_STATUS);
+                 L"Ready. Inject into = the GAME (zula.exe), Start via = its launcher.\r\n"
+                 L"INJECT opens kminject with its own console log window.",
+                 SS_LEFT, 12, 204, 500, 60, ID_STATUS);
 
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);
