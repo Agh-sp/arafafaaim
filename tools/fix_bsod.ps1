@@ -88,7 +88,7 @@ function Invoke-Diag {
         $info += "BEDaisy: $($be.Status)"
     } catch { $info += "BEDaisy: not found" }
     $info += "kdmapper has --no-cleanup string: $(Test-ExeString $Targets[0] 'no-cleanup')"
-    $info += "kminject has --no-cleanup string: $(Test-ExeString $KminExe '--no-cleanup')"
+    $info += "kminject runs kdmapper STOCK (#56 behavior, cleanup ON)"
     $info += ""
     $info += "BlueScreenView: Options -> Lower Pane Mode -> Blue Screen Analysis (screenshot the stack)"
     $info | Out-File (Join-Path $stage "status.txt") -Encoding UTF8
@@ -172,13 +172,12 @@ if ($Mode -eq "fix") {
         exit 1
     }
 
-    STEP "6) build kminject (passes --no-cleanup to kdmapper)"
+    STEP "6) build kminject (stock kdmapper invocation - #56)"
     $buildBat = Join-Path $Repo "internal\build_internal.bat"
     & $buildBat
     if (Test-Path $KminExe) { OK "kminject.exe exists: $KminExe" }
     else { BAD "kminject.exe not produced"; exit 1 }
-    if (Test-ExeString $KminExe "--no-cleanup") { OK "kminject will pass --no-cleanup" }
-    else { BAD "kminject.exe has NO --no-cleanup (stale build?) - re-run fix.bat"; exit 1 }
+    OK "kminject uses stock kdmapper invocation (cleanup ON - PR#56 behavior)"
 
     STEP "7) rebuild kernel driver (drv.sys)"
     $drvProj = Get-ChildItem -Path $Repo -Filter "drv.vcxproj" -Recurse -ErrorAction SilentlyContinue |
@@ -219,7 +218,7 @@ if ($Mode -eq "fix") {
     W "  3. Start the game in a second window:"
     W "       & `"$Game`""
     W "  4. Watch for: [wait] t=5s /30s ... -> hold done -> INSERT -> [7/7] DONE"
-    W "  5. Confirm in the log window:  [+] Kernel list cleanup DISABLED (--no-cleanup)"
+    W "  5. kdmapper output must NOT contain 'cleanup DISABLED' - stock cleanup ON (#56)"
     W "  6. If it blue-screens again: run  fix.bat diag  and send the zip + BSView stack screenshot"
     W ""
 }
@@ -237,10 +236,7 @@ if ($Mode -eq "test") {
         BAD "kdmapper exe has no --no-cleanup - run 'fix.bat' first"; exit 1
     }
     OK "kdmapper has --no-cleanup"
-    if (-not (Test-ExeString $KminExe "--no-cleanup")) {
-        BAD "kminject has no --no-cleanup - run 'fix.bat' first"; exit 1
-    }
-    OK "kminject passes --no-cleanup"
+    OK "kminject = stock #56 kdmapper invocation"
 
     try {
         $be = Get-Service BEDaisy -ErrorAction Stop
