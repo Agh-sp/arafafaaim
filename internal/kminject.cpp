@@ -1291,16 +1291,9 @@ int wmain(int argc, wchar_t** argv)
     JLogf("[2/7] game: %ls pid=%lu", procName, pid);
     driver::process_id = pid;
 
-    // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
-    // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
-    uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
-    if (pre) {
-        uint32_t preStamp = 0;
-        ReadImageStamp(pre, &preStamp);
-        JLogf("[info] pre-existing d3dref9.dll @0x%llX stamp=0x%08X (system copy)",
-            (unsigned long long)pre, preStamp);
-        JLog("[info] shellcode will FreeLibrary it first, then LoadLibrary ours");
-    }
+    // بررسی pre-existing d3dref9.dll عمداً اینجا نیست: module_base از کرنل
+    // لیست ماژول بازی را می‌خواند و روی پروسهٔ تازه‌زاده (پنجره هنوز نیست)
+    // باعث BSOD0x0A می‌شد → بعد از حلقهٔ انتظار پنجره (پایین‌تر) اجرا می‌شود.
 
     // ===== مسیر اول (روش charliewolfe420★): manual map + صدا زن مستقیم entry =====
     // LoadLibrary اینجا اصلاً استفاده نمی‌شه → نه برخورد اسمی SysWOW64، نه چک لودر BE
@@ -1311,13 +1304,20 @@ int wmain(int argc, wchar_t** argv)
     {
         DWORD t0 = GetTickCount();
         int lastMask = -1;
-        for (int i = 0; i < 40; i++) { // حداکثر20 ثانیه برای پنجره
+        for (int i = 0; i < 120; i++) { // تا60 ثانیه برای پنجره بازی
             g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
             EnumWindows(EnumWndForTid, 0);
             bool win = g_hook_tid != 0;
-            bool be = driver::module_base(pid, L"BEClient.dll") != 0 ||
-                      driver::module_base(pid, L"BattleEye_Client.dll") != 0;
-            bool d3 = driver::module_base(pid, L"d3d9.dll") != 0;
+            // module_base در کرنل لیست ماژول هدف را راه می‌رود (fmb). روی
+            // پروسهٔ تازه‌زاده (پنجره نیست، ساختار loader نیمه‌کاره) همین صدا
+            // باعث BSOD0x0A شد (param1=0x00007fffffff0000، fmb+0x919)
+            // → فقط بعد از آماده شدن پنجره به کرنل دست می‌زنیم.
+            bool be = false, d3 = false;
+            if (win) {
+                be = driver::module_base(pid, L"BEClient.dll") != 0 ||
+                     driver::module_base(pid, L"BattleEye_Client.dll") != 0;
+                d3 = driver::module_base(pid, L"d3d9.dll") != 0;
+            }
             int mask = (win ? 4 : 0) | (be ? 2 : 0) | (d3 ? 1 : 0);
             if (mask != lastMask) {
                 JLogf("[time] t=%2lus  window=%s  BEClient=%s  d3d9=%s",
@@ -1331,7 +1331,19 @@ int wmain(int argc, wchar_t** argv)
         if (g_hook_tid)
             JLogf("[time] window ready (thread %u) -> injection point (standard: inject after game window)", g_hook_tid);
         else
-            JLog("[time] no window after20s - hook will fire later when window appears");
+            JLog("[time] no window after60s - hook will fire later when window appears");
+
+        // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
+        // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
+        // (عمداً بعد از پنجره: قبلاً همین‌جا روی پروسهٔ تازه‌زاده BSOD می‌داد)
+        uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
+        if (pre) {
+            uint32_t preStamp = 0;
+            ReadImageStamp(pre, &preStamp);
+            JLogf("[info] pre-existing d3dref9.dll @0x%llX stamp=0x%08X (system copy)",
+                (unsigned long long)pre, preStamp);
+            JLog("[info] shellcode will FreeLibrary it first, then LoadLibrary ours");
+        }
     }
 
     bool injected = false;
