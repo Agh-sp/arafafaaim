@@ -2,9 +2,8 @@
 // kminject.exe — unified internal loader (professional edition)
 //   * kernel path via livaexternal.sys (KDMapper) — bypasses BE's usermode
 //     VirtualAllocEx block (gle=5) by allocating inside the target from kernel
-//   * zero-arg full auto: maps the driver FIRST (game closed = safe window,
-//     the order that never BSODed), THEN waits for the game and injects the
-//     DLL that sits next to this exe. Never re-maps a loaded driver.
+//   * zero-arg full auto: waits for the game, auto-starts kdmapper if the
+//     driver is not loaded, injects the DLL that sits next to this exe
 //   * every step prints [..]/[OK]/[FAIL] and appends to
 //     C:\Users\Public\che2323at.log
 //
@@ -15,14 +14,11 @@
 //   kminject.exe <process.exe> <file.dll>   explicit both (legacy)
 // ============================================================================
 #include <windows.h>
-#include <shellapi.h>   // ShellExecuteExW (retry kdmapper elevated on GLE=740)
-#pragma comment(lib, "shell32.lib")   // ShellExecuteExW import lib (LNK2019 guard)
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <wchar.h>
 #include <string.h> // _stricmp/strncpy در هاک IAT
-#include <time.h>   // JLog timestamps (reconstruct event order after a BSOD)
 #include <string>   // MergeGameLogs (std::string)
 #include <vector>   // ManualMapImage (بافر تصویر PE)
 #include "driver.h"
@@ -90,19 +86,10 @@ static void MergeGameLogs()
 
 static void JLog(const char* msg)
 {
-    // timestamp every line -> the exact event order survives a BSOD
-    char ts[16] = "";
-    time_t now = time(NULL);
-    struct tm lt;
-    if (!localtime_s(&lt, &now))
-        strftime(ts, sizeof(ts), "[%H:%M:%S] ", &lt);
-    printf("%s[kminject] %s\n", ts, msg);
-    fflush(stdout); // stdout is FULLY buffered when piped (faststep_log.ps1):
-                    // without this the console freezes at the last std::endl
-                    // while the loader keeps working invisibly
+    printf("[kminject] %s\n", msg);
     FILE* f = fopen(g_logPath, "a");
     if (f) {
-        fprintf(f, "%s[kminject] %s\n", ts, msg);
+        fprintf(f, "[kminject] %s\n", msg);
         fclose(f);
     }
 }
@@ -153,7 +140,6 @@ static DWORD FindPidWait(const wchar_t* name, DWORD timeout_ms)
 {
     DWORD waited = 0;
     bool announced = false;
-    DWORD lastBeat = 0;
     while (waited <= timeout_ms) {
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snap != INVALID_HANDLE_VALUE) {
@@ -172,18 +158,8 @@ static DWORD FindPidWait(const wchar_t* name, DWORD timeout_ms)
             if (pid) return pid;
         }
         if (!announced) {
-            JLog("============================================================");
-            JLogf("[wait] DRIVER READY - WAITING FOR GAME: %ls", name);
-            JLogf("[wait] start the game NOW (you have %lu seconds)",
-                  (unsigned long)(timeout_ms / 1000));
-            JLog("============================================================");
+            JLogf("waiting for %ls ... (up to %lus)", name, (unsigned long)(timeout_ms / 1000));
             announced = true;
-            lastBeat = waited;
-        } else if (waited - lastBeat >= 10000) {
-            JLogf("[wait] still waiting for %ls ... t=%lus / %lus",
-                  name, (unsigned long)(waited / 1000),
-                  (unsigned long)(timeout_ms / 1000));
-            lastBeat = waited;
         }
         Sleep(500);
         waited += 500;
@@ -280,99 +256,22 @@ static bool EnsureDriver()
         JLog("       rebuild it: msbuild amozesh\\drv.vcxproj /p:Configuration=Release /p:Platform=x64");
         return false;
     }
-    {   // identify EXACTLY which drv.sys build is being mapped (size + mtime)
-        WIN32_FILE_ATTRIBUTE_DATA fad = {};
-        if (GetFileAttributesExW(drv, GetFileExInfoStandard, &fad)) {
-            FILETIME ftl = {};
-            SYSTEMTIME st = {};
-            FileTimeToLocalFileTime(&fad.ftLastWriteTime, &ftl);
-            FileTimeToSystemTime(&ftl, &st);
-            wchar_t mi[320];
-            swprintf_s(mi, L"drv.sys: %ls | %lu bytes | built %04u-%02u-%02u %02u:%02u",
-                drv, fad.nFileSizeLow, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
-            JLogw(mi);
-        }
-    }
 
     wchar_t cmd[MAX_PATH * 2 + 16];
-    // --no-cleanup: skip kdmapper's kernel-list surgery (PiDDB/Hash/MmUnloaded/
-    // WdFilter) - a bad unlink there left a broken pointer that ntoskrnl
-    // dereferenced later (all today's BSODs:0x0A, param1=0x00007fffffff0000,
-    // Caused By ntoskrnl.exe). Old kdmapper builds simply ignore the flag.
-    swprintf_s(cmd, L"\"%s\" \"%s\" --no-cleanup", km, drv);
+    swprintf_s(cmd, L"\"%s\" \"%s\"", km, drv);
     wchar_t wmsg[MAX_PATH * 2 + 32];
     swprintf_s(wmsg, L"running: %s", cmd);
     JLogw(wmsg);
 
-    // capture kdmapper's console text -> kdmapper_out.txt (next to this exe)
-    // so the WHOLE session ends up in one copy-pasteable text file
-    wchar_t outPath[MAX_PATH];
-    {
-        wchar_t exe[MAX_PATH];
-        GetModuleFileNameW(NULL, exe, MAX_PATH);
-        wchar_t* slash = wcsrchr(exe, L'\\');
-        if (slash) *slash = 0;
-        swprintf_s(outPath, L"%ls\\kdmapper_out.txt", exe);
-    }
-    SECURITY_ATTRIBUTES sa = { sizeof(SECURITY_ATTRIBUTES), NULL, TRUE };
-    HANDLE hOut = CreateFileW(outPath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-        &sa, CREATE_ALWAYS, 0, NULL);
-
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = { 0 };
-    BOOL inherit = (hOut != INVALID_HANDLE_VALUE);
-    if (inherit) {
-        si.dwFlags = STARTF_USESTDHANDLES;
-        si.hStdInput = NULL;
-        si.hStdOutput = hOut;
-        si.hStdError = hOut;
+    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
+        JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", GetLastError());
+        return false;
     }
-    if (!CreateProcessW(NULL, cmd, NULL, NULL, inherit, inherit ? 0 : CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
-        DWORD gle = GetLastError();
-        if (inherit) CloseHandle(hOut);
-        JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", gle);
-        if (gle != ERROR_ELEVATION_REQUIRED)
-            return false;
-        // GLE=740 ERROR_ELEVATION_REQUIRED: kdmapper has a requireAdministrator
-        // manifest -> retry once through the UAC prompt (runas)
-        JLog("[1/7] kdmapper needs Administrator - accept the UAC prompt...");
-        wchar_t params[MAX_PATH * 2 + 8];
-        swprintf_s(params, L"\"%s\"", drv);
-        SHELLEXECUTEINFOW sh = { sizeof(sh) };
-        sh.fMask = SEE_MASK_NOCLOSEPROCESS;
-        sh.lpVerb = L"runas";
-        sh.lpFile = km;
-        sh.lpParameters = params;
-        sh.nShow = SW_SHOWNORMAL;
-        if (!ShellExecuteExW(&sh)) {
-            DWORD gle2 = GetLastError();
-            if (gle2 == ERROR_CANCELLED)
-                JLog("[FAIL] UAC cancelled - right-click -> Run this terminal as Administrator");
-            else
-                JLogf("[FAIL] ShellExecute(runas) GLE=%lu", gle2);
-            return false;
-        }
-        JLog("[kdmapper] UAC path: console text not captured - watch the kdmapper window");
-        WaitForSingleObject(sh.hProcess, 20000);
-        CloseHandle(sh.hProcess);
-    } else {
-        WaitForSingleObject(pi.hProcess, 30000);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        if (inherit) CloseHandle(hOut);
-        // append the captured kdmapper console text into kminject.log
-        FILE* kf = _wfopen(outPath, L"r");
-        if (kf) {
-            char line[512];
-            int shown = 0;
-            while (shown < 80 && fgets(line, sizeof(line), kf)) {
-                size_t L = strlen(line);
-                while (L && (line[L - 1] == '\n' || line[L - 1] == '\r')) line[--L] = 0;
-                if (line[0]) { JLogf("[kdmapper] %s", line); shown++; }
-            }
-            fclose(kf);
-        }
-    }
+    WaitForSingleObject(pi.hProcess, 20000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
 
     if (!driver::find_driver()) {
         JLog("[FAIL] driver still not loaded after kdmapper (check its console output / run as Admin)");
@@ -734,32 +633,6 @@ static void LogModulePaths(uint32_t pid, const wchar_t* modName)
     }
     if (!any) JLogf("[mod] %ls: not found in snapshot", modName);
     CloseHandle(snap);
-}
-
-// چک وجود ماژول در پروسهٔ هدف — کاملاً USERMODE (Toolhelp)، صفر فراخوانی کرنل.
-// برای GATE آمادگی موتور بازی: کرش‌های0x0A دقیقاً لحظهٔ اولین module_base
-// کرنلی روی بازیِ در حال لودینگ می‌افتاد (بازی بدون اینجکتور سالم است).
-static bool TargetHasModuleU(uint32_t pid, const wchar_t* name)
-{
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
-    if (snap == INVALID_HANDLE_VALUE) {
-        static bool loggedFail = false;
-        if (!loggedFail) {
-            JLogf("[gate] module snapshot failed GLE=%lu (will keep checking)", GetLastError());
-            loggedFail = true;
-        }
-        return false;
-    }
-    MODULEENTRY32W me;
-    me.dwSize = sizeof(me);
-    bool any = false;
-    if (Module32FirstW(snap, &me)) {
-        do {
-            if (_wcsicmp(me.szModule, name) == 0) { any = true; break; }
-        } while (Module32NextW(snap, &me));
-    }
-    CloseHandle(snap);
-    return any;
 }
 
 // =====================================================================
@@ -1264,7 +1137,6 @@ int wmain(int argc, wchar_t** argv)
     printf("============================================\n");
     printf(" internal loader  (kernel injection path)\n");
     printf("============================================\n");
-    fflush(stdout);
     JLogf("log file: %s", g_logPath);
 
     // ---- resolve process name + dll path from args ------------------------
@@ -1272,41 +1144,24 @@ int wmain(int argc, wchar_t** argv)
     wchar_t dllPath[MAX_PATH] = { 0 };
     wchar_t defDll[MAX_PATH];
 
-    // flags (order-independent); everything else is positional
-    bool driverOnly = false;
-    const wchar_t* pos[4]; int npos = 0;
-    for (int i = 1; i < argc; i++) {
-        if (wcscmp(argv[i], L"--driver-only") == 0) { driverOnly = true; continue; }
-        if (wcsncmp(argv[i], L"--", 2) != 0 && npos < 4) pos[npos++] = argv[i];
-    }
-
-    if (npos == 1) {
-        if (EndsWithI(pos[0], L".dll")) {
-            wcsncpy_s(dllPath, pos[0], _TRUNCATE);
+    if (argc == 2) {
+        if (EndsWithI(argv[1], L".dll")) {
+            wcsncpy_s(dllPath, argv[1], _TRUNCATE);
         } else {
-            procName = pos[0];
+            procName = argv[1];
         }
-    } else if (npos >= 2) {
-        procName = pos[0];
-        wcsncpy_s(dllPath, pos[1], _TRUNCATE);
+    } else if (argc >= 3) {
+        procName = argv[1];
+        wcsncpy_s(dllPath, argv[2], _TRUNCATE);
     }
 
-    // full-path support: process matching uses the BASENAME only
-    // (the launcher passes "F:\Zula\Game\zula.exe", Process32 gives "zula.exe")
+    // process matching uses the BASENAME only (launcher passes full paths)
     {
         static wchar_t procBase[MAX_PATH];
         wcsncpy_s(procBase, procName, _TRUNCATE);
         wchar_t* sl = wcsrchr(procBase, L'\\');
         if (!sl) sl = wcsrchr(procBase, L'/');
         procName = sl ? sl + 1 : procBase;
-    }
-
-    // --driver-only: map the driver (game must be CLOSED) and exit.
-    // The launcher runs this at startup so the driver is ready before the game.
-    if (driverOnly) {
-        if (!EnsureDriver()) return 1;
-        JLog("[driver-only] driver ready - exiting");
-        return 0;
     }
 
     if (!dllPath[0]) {
@@ -1342,25 +1197,28 @@ int wmain(int argc, wchar_t** argv)
         JLogf("[info] our d3dref9 TimeDateStamp=0x%08X", ourStamp);
     }
 
-    // ---- driver FIRST: map while the game is CLOSED (proven-safe order) ----
-    // The working sequence from the session that never BSODed:
-    //   kdmapper (game closed) -> start game -> inject.
-    // Mapping while BattlEye is already up caused the 0x0A bugchecks; mapping
-    // with the game closed never did. Already-loaded driver = instant no-op.
-    if (!EnsureDriver()) return 1;
-
-    // ---- wait for the game (start it NOW - you have 5 minutes) -------------
-    DWORD pid = FindPidWait(procName, 300000);
+    // ---- wait for the game -------------------------------------------------
+    DWORD pid = FindPidWait(procName, 30000);
     if (!pid) {
-        JLogf("[FAIL] %ls not found after5min - start the game", procName);
+        JLogf("[FAIL] %ls not found after30s - start the game first", procName);
         return 1;
     }
     JLogf("[2/7] game: %ls pid=%lu", procName, pid);
+
+    // ---- driver ------------------------------------------------------------
+    if (!EnsureDriver()) return 1;
     driver::process_id = pid;
 
-    // بررسی pre-existing d3dref9.dll عمداً اینجا نیست: module_base از کرنل
-    // لیست ماژول بازی را می‌خواند و روی پروسهٔ تازه‌زاده (پنجره هنوز نیست)
-    // باعث BSOD0x0A می‌شد → بعد از حلقهٔ انتظار پنجره (پایین‌تر) اجرا می‌شود.
+    // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
+    // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
+    uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
+    if (pre) {
+        uint32_t preStamp = 0;
+        ReadImageStamp(pre, &preStamp);
+        JLogf("[info] pre-existing d3dref9.dll @0x%llX stamp=0x%08X (system copy)",
+            (unsigned long long)pre, preStamp);
+        JLog("[info] shellcode will FreeLibrary it first, then LoadLibrary ours");
+    }
 
     // ===== مسیر اول (روش charliewolfe420★): manual map + صدا زن مستقیم entry =====
     // LoadLibrary اینجا اصلاً استفاده نمی‌شه → نه برخورد اسمی SysWOW64، نه چک لودر BE
@@ -1369,99 +1227,29 @@ int wmain(int argc, wchar_t** argv)
     // fire بشه) و ریس با BE نکن — مشکل فایل محتوا-محوره (BEDaisy) نه تایمینگ.
     // این پروب تایمینگ واقعی zula رو لاگ می‌کنه تا بعداً دقیق‌تر تصمیم بگیریم:
     {
-        // ---- فاز آماده‌سازی: شناسایی بازی → صبر30 ثانیه وسط/آخر لانچ -----
-        // درخواست کاربر: بازی که شناسایی شد عجله نکن؛ حدود30 ثانیه صبر کن
-        // تا لانچ جلو بره (یا بازی کامل بیاد) بعد اینجکت کن. تمام BSODهای
-        // امروز داخل ثانیه‌های اول لانچ افتاد → تا این مهلت فقط EnumWindows
-        // (کاربری) اجرا می‌شود؛ صفر IOCTL به درایور. بعد از30 ثانیه تازه
-        // لیست ماژول از کرنل خوانده می‌شود و تزریق شروع می‌شود.
-        const DWORD HOLD_MS = 60000;
-        // INJECT NOW: launcher button sets this event -> skip the remaining hold
-        HANDLE injectNow = CreateEventW(NULL, FALSE, FALSE, L"Local\\FastStepInjectNow");
-        // game already mature at attach (d3d9 present) -> hold is pointless, go now
-        bool matureAtStart = TargetHasModuleU(pid, L"d3d9.dll");
-        if (matureAtStart)
-            JLog("[time] game already mature (d3d9 present) - hold skipped, injecting now");
         DWORD t0 = GetTickCount();
         int lastMask = -1;
-        DWORD lastWaitLog = t0;
-        for (int i = 0; i < 400; i++) { // up to200s total (hold60s + window wait)
+        for (int i = 0; i < 40; i++) { // حداکثر20 ثانیه برای پنجره
             g_hook_pid = pid; g_hook_tid = 0; g_hook_visible_only = true;
             EnumWindows(EnumWndForTid, 0);
-            DWORD el = GetTickCount() - t0;
             bool win = g_hook_tid != 0;
-            if (win && injectNow && WaitForSingleObject(injectNow, 0) == WAIT_OBJECT_0) {
-                JLog("[time] INJECT NOW pressed - skipping the remaining hold (engine gate still applies)");
-                break;
-            }
-            bool holdDone = win && (matureAtStart || el >= HOLD_MS); // window found AND (mature at attach OR >=60s)
-                        // پروب‌های BE/d3d9 حالا کاملاً USERMODE (Toolhelp) هستند — صفر IOCTL:
-            // کرش0x0A دقیقاً لحظهٔ اولین فراخوانی کرنلی روی بازیِ نیمه‌لود می‌افتاد
-            bool be = false, d3 = false;
-            if (holdDone) {
-                be = TargetHasModuleU(pid, L"BEClient.dll") ||
-                     TargetHasModuleU(pid, L"BattleEye_Client.dll");
-                d3 = TargetHasModuleU(pid, L"d3d9.dll");
-            }
-            int mask = (holdDone ? 8 : 0) | (win ? 4 : 0) | (be ? 2 : 0) | (d3 ? 1 : 0);
+            bool be = driver::module_base(pid, L"BEClient.dll") != 0 ||
+                      driver::module_base(pid, L"BattleEye_Client.dll") != 0;
+            bool d3 = driver::module_base(pid, L"d3d9.dll") != 0;
+            int mask = (win ? 4 : 0) | (be ? 2 : 0) | (d3 ? 1 : 0);
             if (mask != lastMask) {
-                JLogf("[time] t=%2lus  window=%s  hold=%s  BEClient=%s  d3d9=%s",
-                    (unsigned long)(el / 1000), win ? "Y" : "N",
-                    holdDone ? "done" : "wait", be ? "Y" : "N", d3 ? "Y" : "N");
+                JLogf("[time] t=%2lus  window=%s  BEClient=%s  d3d9=%s",
+                    (unsigned long)((GetTickCount() - t0) / 1000),
+                    win ? "Y" : "N", be ? "Y" : "N", d3 ? "Y" : "N");
                 lastMask = mask;
-            } else if (!holdDone && (GetTickCount() - lastWaitLog) >= 5000) {
-                JLogf("[wait] t=%lus /60s - launch hold, no kernel calls yet",
-                    (unsigned long)(el / 1000));
-                lastWaitLog = GetTickCount();
             }
-            if (holdDone) break;
+            if (win) break;
             Sleep(500);
         }
         if (g_hook_tid)
-            JLogf("[time] hold done (thread %u) -> injection starting", g_hook_tid);
+            JLogf("[time] window ready (thread %u) -> injection point (standard: inject after game window)", g_hook_tid);
         else
-            JLog("[time] no window yet (200s) - proceeding anyway (process is old enough)");
-
-        // ===== GATE آمادگی موتور (USERMODE — صفر فراخوانی کرنل) =====
-        // تمام کرش‌های0x0A (param1=0x00007fffffff0000) ~30 ثانیه بعد از پیدا
-        // شدن بازی، سرِ اولین module_base کرنلی می‌افتاد = راه رفتن لیست روی
-        // بازیِ در حال لودینگ. بازی بدون اینجکتور سالم است → صبر می‌کنیم تا
-        // موتور بالا بیاید (d3d9.dll داخل لیست ماژول هدف، چک USERMODE) بعد تازه
-        // به کرنل دست می‌زنیم.
-        {
-            DWORD gate0 = GetTickCount();
-            DWORD gateLog = gate0;
-            bool engineUp = false;
-            for (;;) {
-                engineUp = TargetHasModuleU(pid, L"d3d9.dll");
-                if (engineUp) break;
-                DWORD gel = GetTickCount() - gate0;
-                if (gel >= 180000) break;
-                if (GetTickCount() - gateLog >= 5000) {
-                    JLogf("[wait] game loading... engine(d3d9) not up yet %lus/180s (usermode check, zero kernel)",
-                        (unsigned long)(gel / 1000));
-                    gateLog = GetTickCount();
-                }
-                Sleep(500);
-            }
-            if (engineUp)
-                JLogf("[time] engine ready (d3d9 loaded) after %lus - first kernel call now",
-                    (unsigned long)((GetTickCount() - gate0) / 1000));
-            else
-                JLog("[WARN] engine not ready after180s - proceeding anyway (old behavior)");
-        }
-
-        // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
-        // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
-        // (عمداً بعد از پنجره: قبلاً همین‌جا روی پروسهٔ تازه‌زاده BSOD می‌داد)
-        uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
-        if (pre) {
-            uint32_t preStamp = 0;
-            ReadImageStamp(pre, &preStamp);
-            JLogf("[info] pre-existing d3dref9.dll @0x%llX stamp=0x%08X (system copy)",
-                (unsigned long long)pre, preStamp);
-            JLog("[info] shellcode will FreeLibrary it first, then LoadLibrary ours");
-        }
+            JLog("[time] no window after20s - hook will fire later when window appears");
     }
 
     bool injected = false;
@@ -1627,7 +1415,6 @@ int wmain(int argc, wchar_t** argv)
 
     JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
     printf("\n>>> SUCCESS - menu key: INSERT\n");
-    fflush(stdout);
     // 13 ثانیه صبر تا GU از Sleep اولیه بیرون بیاد و خطوطش رو بنویسه،
     // بعد لاگ سمت بازی (TEMP/Public که بازی نوشته) رو همین‌جا اضافه کن
     JLogf("[info] waiting 13s for in-game init, then merging game log...");

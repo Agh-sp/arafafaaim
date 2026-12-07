@@ -33,7 +33,6 @@
 #define ID_STATUS   106
 #define ID_RUN      107
 #define ID_RBROWSE  108
-#define ID_INJECTNOW 109
 #define TIMER_ID    1
 #define LOG_NEEDLE  "driver: loaded"
 
@@ -46,7 +45,6 @@ static wchar_t gLog[MAX_PATH];    // internal\kminject.log
 static DWORDLONG g_off = 0;       // log size when INJECT was pressed
 static int   g_tick = 0;
 static HANDLE g_kh = NULL;        // kminject process handle
-static HANDLE g_injNow = NULL;    // INJECT NOW event (Local\FastStepInjectNow)
 static HWND  hGame, hRun, hDll, hChk, hStatus;
 
 // ------------------------------------------------------------------ helpers
@@ -260,54 +258,6 @@ static void DoInject(HWND hwnd)
     SetTimer(hwnd, TIMER_ID, 1000, NULL);
 }
 
-// درایور رو همین الان لود کن (بازی بسته باشه) — kminject --driver-only
-static void PreloadDriver(void)
-{
-    if (!FileExistsW2(gKmin)) {
-        SetStatus(L"kminject.exe not found - build first (internal\\build_internal.bat)");
-        return;
-    }
-    wchar_t cmd[MAX_PATH + 40];
-    swprintf_s(cmd, L"\"%s\" --driver-only", gKmin);
-    STARTUPINFOW si;
-    ZeroMemory(&si, sizeof(si));
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION pi;
-    ZeroMemory(&pi, sizeof(pi));
-    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW,
-                        NULL, gDir, &si, &pi)) {
-        SetStatus(L"driver: preload FAILED to start (CreateProcess)");
-        return;
-    }
-    CloseHandle(pi.hThread);
-    SetStatus(L"driver: mapping now (keep the GAME closed)...");
-    DWORD t0 = GetTickCount();
-    DWORD code = 1;
-    bool done = false;
-    for (;;) {
-        if (WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0) {
-            GetExitCodeProcess(pi.hProcess, &code);
-            done = true;
-            break;
-        }
-        if (GetTickCount() - t0 > 30000) break;
-        MSG m;
-        while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
-    }
-    CloseHandle(pi.hProcess);
-    if (!done)
-        SetStatus(L"driver: still mapping in background - wait a moment before INJECT");
-    else if (code == 0)
-        SetStatus(L"driver: READY (mapped at startup) - start the game, then INJECT");
-    else
-        SetStatus(L"driver: map FAILED (game/BE probably open) - close it, then press INJECT");
-}
-
 // ------------------------------------------------------------------ window
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -337,11 +287,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case ID_INJECT:
             DoInject(hwnd);
-            return 0;
-        case ID_INJECTNOW:
-            if (g_injNow) SetEvent(g_injNow);
-            SetStatus(L"INJECT NOW signaled - kminject skips the hold at its next check "
-                      L"(press INJECT first if it is not running)");
             return 0;
         }
         break;
@@ -396,7 +341,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         IniWrite(L"run",  gRun);
         IniWrite(L"dll",  gDll);
         if (g_kh) { CloseHandle(g_kh); g_kh = NULL; }
-        if (g_injNow) { CloseHandle(g_injNow); g_injNow = NULL; }
         PostQuitMessage(0);
         return 0;
     }
@@ -482,22 +426,15 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow)
                  (wcscmp(autoBuf, L"1") == 0) ? BST_CHECKED : BST_UNCHECKED, 0);
 
     Mk(hwnd, L"BUTTON", L"I N J E C T", BS_DEFPUSHBUTTON | WS_TABSTOP,
-       12, 150, 245, 44, ID_INJECT);
-    Mk(hwnd, L"BUTTON", L"INJECT NOW", BS_PUSHBUTTON | WS_TABSTOP,
-       267, 150, 245, 44, ID_INJECTNOW);
+       12, 150, 500, 44, ID_INJECT);
 
     hStatus = Mk(hwnd, L"STATIC",
                  L"Ready. Inject into = the GAME (zula.exe), Start via = its launcher.\r\n"
-                 L"INJECT = auto (>=1 min + game mature). INJECT NOW = inject immediately.",
+                 L"INJECT opens kminject with its own console log window.",
                  SS_LEFT, 12, 204, 500, 60, ID_STATUS);
 
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);
-
-    // INJECT NOW event lives for the whole launcher lifetime (kminject attaches to it)
-    g_injNow = CreateEventW(NULL, FALSE, FALSE, L"Local\\FastStepInjectNow");
-    // driver loads RIGHT NOW (game must be closed) so INJECT is instant later
-    PreloadDriver();
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
