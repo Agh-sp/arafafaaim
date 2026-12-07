@@ -2015,7 +2015,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		{
 			// تغییر مقادیر اسپم به مقادیر جدید
 			SafeSelfPatch(CSpam1, &NewSpamValue, sizeof(NewSpamValue));
-			SafeSelfPatch(CSpam2, &NewSpamValue, sizeof(NewSpamValue));
+			SafeSelfPatch((void*)CSpam2, &NewSpamValue, sizeof(NewSpamValue));   // CSpam2 از نوع DWORD است
 			spamptr = 2;
 		}
 	}
@@ -2024,7 +2024,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		{
 			// بازگرداندن مقادیر اصلی اسپم
 			SafeSelfPatch(CSpam1, &Spam1, sizeof(Spam1));
-			SafeSelfPatch(CSpam2, &Spam2, sizeof(Spam2));
+			SafeSelfPatch((void*)CSpam2, &Spam2, sizeof(Spam2));   // CSpam2 از نوع DWORD است
 			spamptr = 0;
 		}
 	}

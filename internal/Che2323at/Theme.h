@@ -336,7 +336,6 @@ void Tema() {
 	c[ImGuiCol_DragDropTarget]       = accent;
 	c[ImGuiCol_NavHighlight]         = accent;
 	c[ImGuiCol_NavWindowingHighlight]= ImVec4(1, 1, 1, 0.70f);
-	c[ImGuiCol_TooltipBg]            = tooltip;
 	c[ImGuiCol_ModalWindowDimBg]     = ImVec4(0, 0, 0, 0.55f);
 }
 #include <Windows.h>
