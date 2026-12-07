@@ -284,7 +284,11 @@ static bool EnsureDriver()
     }
 
     wchar_t cmd[MAX_PATH * 2 + 16];
-    swprintf_s(cmd, L"\"%s\" \"%s\"", km, drv);
+    // --no-cleanup: skip kdmapper's kernel-list surgery (PiDDB/Hash/MmUnloaded/
+    // WdFilter) - a bad unlink there left a broken pointer that ntoskrnl
+    // dereferenced later (all today's BSODs:0x0A, param1=0x00007fffffff0000,
+    // Caused By ntoskrnl.exe). Old kdmapper builds simply ignore the flag.
+    swprintf_s(cmd, L"\"%s\" \"%s\" --no-cleanup", km, drv);
     wchar_t wmsg[MAX_PATH * 2 + 32];
     swprintf_s(wmsg, L"running: %s", cmd);
     JLogw(wmsg);
