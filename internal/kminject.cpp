@@ -97,6 +97,9 @@ static void JLog(const char* msg)
     if (!localtime_s(&lt, &now))
         strftime(ts, sizeof(ts), "[%H:%M:%S] ", &lt);
     printf("%s[kminject] %s\n", ts, msg);
+    fflush(stdout); // stdout is FULLY buffered when piped (faststep_log.ps1):
+                    // without this the console freezes at the last std::endl
+                    // while the loader keeps working invisibly
     FILE* f = fopen(g_logPath, "a");
     if (f) {
         fprintf(f, "%s[kminject] %s\n", ts, msg);
@@ -1220,6 +1223,7 @@ int wmain(int argc, wchar_t** argv)
     printf("============================================\n");
     printf(" internal loader  (kernel injection path)\n");
     printf("============================================\n");
+    fflush(stdout);
     JLogf("log file: %s", g_logPath);
 
     // ---- resolve process name + dll path from args ------------------------
@@ -1493,6 +1497,7 @@ int wmain(int argc, wchar_t** argv)
 
     JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
     printf("\n>>> SUCCESS - menu key: INSERT\n");
+    fflush(stdout);
     // 13 ثانیه صبر تا GU از Sleep اولیه بیرون بیاد و خطوطش رو بنویسه،
     // بعد لاگ سمت بازی (TEMP/Public که بازی نوشته) رو همین‌جا اضافه کن
     JLogf("[info] waiting 13s for in-game init, then merging game log...");
