@@ -22,6 +22,7 @@
 #include <stdarg.h>
 #include <wchar.h>
 #include <string.h> // _stricmp/strncpy در هاک IAT
+#include <time.h>   // JLog timestamps (reconstruct event order after a BSOD)
 #include <string>   // MergeGameLogs (std::string)
 #include <vector>   // ManualMapImage (بافر تصویر PE)
 #include "driver.h"
@@ -89,10 +90,16 @@ static void MergeGameLogs()
 
 static void JLog(const char* msg)
 {
-    printf("[kminject] %s\n", msg);
+    // timestamp every line -> the exact event order survives a BSOD
+    char ts[16] = "";
+    time_t now = time(NULL);
+    struct tm lt;
+    if (!localtime_s(&lt, &now))
+        strftime(ts, sizeof(ts), "[%H:%M:%S] ", &lt);
+    printf("%s[kminject] %s\n", ts, msg);
     FILE* f = fopen(g_logPath, "a");
     if (f) {
-        fprintf(f, "[kminject] %s\n", msg);
+        fprintf(f, "%s[kminject] %s\n", ts, msg);
         fclose(f);
     }
 }
@@ -259,6 +266,19 @@ static bool EnsureDriver()
         JLog("       rebuild it: msbuild amozesh\\drv.vcxproj /p:Configuration=Release /p:Platform=x64");
         return false;
     }
+    {   // identify EXACTLY which drv.sys build is being mapped (size + mtime)
+        WIN32_FILE_ATTRIBUTE_DATA fad = {};
+        if (GetFileAttributesExW(drv, GetFileExInfoStandard, &fad)) {
+            FILETIME ftl = {};
+            SYSTEMTIME st = {};
+            FileTimeToLocalFileTime(&fad.ftLastWriteTime, &ftl);
+            FileTimeToSystemTime(&ftl, &st);
+            wchar_t mi[320];
+            swprintf_s(mi, L"drv.sys: %ls | %lu bytes | built %04u-%02u-%02u %02u:%02u",
+                drv, fad.nFileSizeLow, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
+            JLogw(mi);
+        }
+    }
 
     wchar_t cmd[MAX_PATH * 2 + 16];
     swprintf_s(cmd, L"\"%s\" \"%s\"", km, drv);
@@ -266,10 +286,32 @@ static bool EnsureDriver()
     swprintf_s(wmsg, L"running: %s", cmd);
     JLogw(wmsg);
 
+    // capture kdmapper's console text -> kdmapper_out.txt (next to this exe)
+    // so the WHOLE session ends up in one copy-pasteable text file
+    wchar_t outPath[MAX_PATH];
+    {
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(NULL, exe, MAX_PATH);
+        wchar_t* slash = wcsrchr(exe, L'\\');
+        if (slash) *slash = 0;
+        swprintf_s(outPath, L"%ls\\kdmapper_out.txt", exe);
+    }
+    SECURITY_ATTRIBUTES sa = { sizeof(SECURITY_ATTRIBUTES), NULL, TRUE };
+    HANDLE hOut = CreateFileW(outPath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &sa, CREATE_ALWAYS, 0, NULL);
+
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = { 0 };
-    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
+    BOOL inherit = (hOut != INVALID_HANDLE_VALUE);
+    if (inherit) {
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = NULL;
+        si.hStdOutput = hOut;
+        si.hStdError = hOut;
+    }
+    if (!CreateProcessW(NULL, cmd, NULL, NULL, inherit, inherit ? 0 : CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
         DWORD gle = GetLastError();
+        if (inherit) CloseHandle(hOut);
         JLogf("[FAIL] CreateProcess(kdmapper) GLE=%lu", gle);
         if (gle != ERROR_ELEVATION_REQUIRED)
             return false;
@@ -292,12 +334,26 @@ static bool EnsureDriver()
                 JLogf("[FAIL] ShellExecute(runas) GLE=%lu", gle2);
             return false;
         }
+        JLog("[kdmapper] UAC path: console text not captured - watch the kdmapper window");
         WaitForSingleObject(sh.hProcess, 20000);
         CloseHandle(sh.hProcess);
     } else {
-        WaitForSingleObject(pi.hProcess, 20000);
+        WaitForSingleObject(pi.hProcess, 30000);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        if (inherit) CloseHandle(hOut);
+        // append the captured kdmapper console text into kminject.log
+        FILE* kf = _wfopen(outPath, L"r");
+        if (kf) {
+            char line[512];
+            int shown = 0;
+            while (shown < 80 && fgets(line, sizeof(line), kf)) {
+                size_t L = strlen(line);
+                while (L && (line[L - 1] == '\n' || line[L - 1] == '\r')) line[--L] = 0;
+                if (line[0]) { JLogf("[kdmapper] %s", line); shown++; }
+            }
+            fclose(kf);
+        }
     }
 
     if (!driver::find_driver()) {
