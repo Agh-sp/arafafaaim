@@ -230,7 +230,50 @@
   dynamic list usermode-only (`#if !defined(NTOS_KERNEL_RUNTIME)`) — modern
   ntoskrnl clearly carries the type (user's `dt nt!_DYNAMIC_FUNCTION_TABLE`
   worked), but whether lookup consults it is exactly what the verify gate
-  tests; failure comes back as `0xC00000BB` instead of a BSOD.
+   tests; failure comes back as `0xC00000BB` instead of a BSOD.
+- **Phase B is DEAD — disasm-confirmed (#98, path C chosen):** the user's
+  `uf nt!RtlLookupFunctionEntry` on 22621 shows kernel lookup for pool PCs has
+  exactly three paths: (1) the per-thread `RtlpUnwindHistoryTable` (caller-local,
+  unusable for us), (2) `PsInvertedFunctionTable` (lea/cmp refs at +0x10/+0x18/+0x20),
+  (3) `call nt!RtlpxLookupFunctionTable` (loaded-module PE walk). There is **no
+  kernel dynamic function table for manual-mapped code** (only
+  `RtlpLookupDynamicUserFunctionTable`, user-mode only), so registration-based
+  phase B cannot work. Field proof: `0xe010c900` → `step=discover_list_none
+  cand=25 channel=brute-force empties=0 shaped=0` (25 candidates, zero DFT-shaped,
+  both channels exhausted). The four options were evaluated:
+  - **A (insert `PsInvertedFunctionTable`) alone → REJECTED:** PG 0x109 Arg4=0x24
+    cross-checks the module list — inverted-only insert is a time bomb.
+  - **B (insert `PsLoadedModuleList`) alone → REJECTED:** same cross-check with
+    Arg4=0x19; overlayhack's observed `0x109_19` came exactly from these lists.
+  - **D (A+B together) → REJECTED:** satisfies the cross-check in theory but
+    plants a fake `KLDR_DATA_TABLE_ENTRY` visible to every module enumeration
+    (anti-cheat / forensics) — worst failure is a silent ban with zero feedback —
+    plus exact Win11 fill (dozens of fields), two locks, and PG invariants we
+    cannot verify before deployment.
+  - **C (eliminate the fault sources) → CHOSEN and shipped:** every historical
+    `0x7fffffff0000` crash was our-code-originated (dump fault IPs in our .text),
+    so removing the raise sites removes the signature. Shipped: `copy_virtual()`
+    = runtime-resolved `MmCopyVirtualMemory` (rule 8; nt's own frames have unwind
+    data, so it never raises — pages in valid demand-zero memory, returns a status
+    for unmapped/guard targets) for the frw source/target and fba output; frw read
+    = physical `MmCopyMemory` → kernel buffer → `MmCopyVirtualMemory`; the frw RO
+    write (IAT/.rdata) keeps the CR0.WP-off direct store but only after
+    `translate_linear` proves every target page present (unmapped →
+    `STATUS_INVALID_ADDRESS` instead of an exception — the historical BSOD
+    source); falloc's fault-in loop kept (fresh MEM_COMMIT pages cannot raise)
+    with its dead `__try` removed; **all `__try/__except/__finally` deleted**
+    (they could never run: dispatching an exception needs working unwind first).
+    Contract: `unwind_status` mode 3 = `status==0 && entries==0` (fault-free);
+    kminject accepts `uw==0 || uw==3` and logs `[C6] fault-free mode`.
+    `register_unwind()` now only records the mode; ALL phase-B code (`c6_*`,
+    `C6_DFT`, `C6_FAIL_FAST`, discovery, verify, packed-failure) is deleted —
+    `DriverEntry returned 0x0` is back as the milestone. Residuals stated
+    honestly: (a) TOCTOU between the present-page check and the WP-off store
+    (microseconds; target pages are stable code/IAT — accepted); (b) a
+    PAGE_GUARD page inside a write target (never seen in IAT/heap writes —
+    accepted); (c) any future direct user-memory deref without these primitives
+    reintroduces the bug class — before adding a handler, route user-memory
+    access through `copy_virtual` / physical `MmCopyMemory` only.
 
 ### Operational failures (not bugchecks, but blocked us)
 
@@ -387,5 +430,5 @@ BSOD (any) ?
 
 ---
 
-*Last updated: PR #88 (user_range_ok hardening), PR #87 (kdmapper output
-capture), PR #86 (walk-free fmb). Main = `295fe7f` or later.*
+*Last updated: PR #98 (path C: fault-free driver, phase B deleted, mode-3
+contract). Main = `91ba96c` or later.*
