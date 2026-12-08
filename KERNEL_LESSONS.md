@@ -184,6 +184,24 @@
   - Status map: `0xC000007A` resolve / `0xC000007B` PE-scan / `0xC00000225`
     .pdata+discovery / `0xC00000BB` verify-refused / `0xC0000001` reserved;
     every step logs `c6_fail step=<name>`; kminject maps all five.
+  - **First run (#96) → `0xC0000225`; instrumentation added (#97):** the 0x225
+    group was ambiguous (no-pdata / base-scan / list-none / ambiguous all
+    shared it) and the detailed step+counts existed only in DbgPrint — invisible
+    to the user, and on the fail path **no device exists so the IOCTL is silent
+    too**. #97: discovery failures return a **packed customer status**
+    `0xE0000000 | (step<<19) | (min(cand,255)<<11) | (channel<<8) |
+    (min(empties,15)<<4) | min(shaped,15)` that travels through kdmapper's
+    `DriverEntry returned 0x...` line; kminject decodes it to
+    `step=<name> cand=N empties=N shaped=N channel=code-ref|brute-force|none`.
+    Scan widened: opcode set (lea/mov/cmp/test/imm forms), windows 0x800/0x400,
+    indirect `FF 15/FF 25` follow, shape-walk limit 32, plus a **brute-force
+    channel** that scans all writable ntoskrnl sections for a non-empty
+    DFT-shaped closed list (covers missed code-refs; empty lists still need the
+    code-ref channel — data alone cannot distinguish them from dozens of other
+    empty lists). Decision rule for the next run: `cand=0` ⇒ lookup references
+    no writable globals at all (WRK's usermode-only dynamic table world) and
+    the decider is the user's `uf nt!RtlLookupFunctionEntry` disasm (symbol
+    annotations give the exact rip-offsets for a build-verified pattern).
   - **Why no lock (documented deviation):** the two zeroed 8-byte globals the
     lookup can reference (`PsLoadedModuleSpinLock` vs the dynamic SRW/pushlock)
     are indistinguishable without the symbol-annotated disasm, and taking the

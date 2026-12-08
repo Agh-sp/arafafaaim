@@ -342,12 +342,29 @@ static bool EnsureDriver()
                         unsigned long deVal = strtoul(de + strlen(deTag), NULL, 16);
                         if (deVal) {
                             JLogf("[C6] DriverEntry FAILED 0x%08lX - register_unwind refused to load:", deVal);
-                            if (deVal == 0xC000007Aul)        // STATUS_PROCEDURE_NOT_FOUND
+                            if ((deVal & 0xF0000000ul) == 0xE0000000ul) { // packed C6 discovery status
+                                unsigned sc = (deVal >> 19) & 0xFF;        // step id
+                                unsigned sCand = (deVal >> 11) & 0xFF;     // candidates found
+                                unsigned sCh = (deVal >> 8) & 7;           // channel
+                                unsigned sEmp = (deVal >> 4) & 0xF;        // empty self-ref lists
+                                unsigned sShp = deVal & 0xF;               // DFT-shaped lists
+                                const char* sName =
+                                    sc == 1 ? "ntoskrnl_base_scan" :
+                                    sc == 2 ? "discover_list_none" :
+                                    sc == 3 ? "discover_list_ambiguous" :
+                                    sc == 4 ? "pdata_minmax" : "unknown_step";
+                                JLogf("       [C6] step=%s cand=%u empties=%u shaped=%u channel=%s",
+                                    sName, sCand, sEmp, sShp,
+                                    sCh == 0 ? "code-ref" : sCh == 1 ? "brute-force" : "none");
+                                if (sc >= 1 && sc <= 3)
+                                    JLog("       -> next: paste 'uf nt!RtlLookupFunctionEntry' disasm (exact pattern source)");
+                            }
+                            else if (deVal == 0xC000007Aul)        // STATUS_PROCEDURE_NOT_FOUND
                                 JLog("       required ntoskrnl export not resolvable (RtlLookupFunctionEntry) - see DbgPrint c6_fail step");
                             else if (deVal == 0xC000007Bul)        // STATUS_INVALID_IMAGE_FORMAT
                                 JLog("       header/PE/scan step failed - see DbgPrint c6_fail step=...");
                             else if (deVal == 0xC0000225ul)   // STATUS_NOT_FOUND
-                                JLog("       .pdata missing OR dynamic list discovery failed - see DbgPrint c6_fail step=...");
+                                JLog("       .pdata (exception directory) missing in drv.sys");
                             else if (deVal == 0xC00000BBul)   // STATUS_NOT_SUPPORTED
                                 JLog("       VERIFY failed: kernel RtlLookupFunctionEntry does not see our dynamic entry (see KERNEL_LESSONS C6 phase B)");
                             else if (deVal == 0xC0000035ul)   // STATUS_OBJECT_NAME_COLLISION
