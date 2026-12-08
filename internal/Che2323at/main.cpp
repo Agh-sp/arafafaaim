@@ -1681,7 +1681,17 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	// رندر کردن اطلاعات ESP
 	ImGui::Begin("##Background", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoCollapse |
 		ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
-	loop();  // اجرای حلقه اصلی برای رندر
+	// #116: CHE2323AT_NOLOOP=1 → بدون engine call (ent_next/vec_for_bone) از
+	// داخل hook Present — تنها فراخوانی موتورِ بدون gate در مسیر hook
+	{
+		static int s_noLoop = -1;
+		if (s_noLoop < 0) {
+			char nl[8] = { 0 };
+			s_noLoop = (GetEnvironmentVariableA("CHE2323AT_NOLOOP", nl, sizeof(nl)) > 0 && nl[0] == '1') ? 1 : 0;
+			if (s_noLoop) LogMessage("presentt: loop() SKIPPED by CHE2323AT_NOLOOP=1 (zero engine calls from Present hook)");
+		}
+		if (!s_noLoop) loop(); // اجرای حلقه اصلی برای رندر
+	}
 	auto draw = ImGui::GetOverlayDrawList();
 
 	if (circlefov)
@@ -2874,6 +2884,12 @@ DWORD WINAPI GU(LPVOID)
 	Reset_orig = (Reset)dVtable[16];
 	// در مسیر inline فقط500ms (پمپ بازی بند نماند)؛ در مسیر تردِ جدا مثل #56:2s
 	Sleep(g_guInline ? 500 : 2000);
+	// #116: کلید A/B — CHE2323AT_NOHOOKS=1 → هیچ detourی زده نمی‌شود (فقط حضور
+	// DLL + لاگر) تا مشخص شود کرش از hook هاست یا صِرف حضور DLL در پروسه
+	char nohooks[8] = { 0 };
+	const bool skipHooks = GetEnvironmentVariableA("CHE2323AT_NOHOOKS", nohooks, sizeof(nohooks)) > 0 && nohooks[0] == '1';
+	if (skipHooks) LogMessage("GU: hooks SKIPPED by CHE2323AT_NOHOOKS=1 (DLL present, zero detours)");
+	if (!skipHooks) {
 	// گرفتن آدرس‌های اصلی قبل از attach (برای گزارش کرش)
 	// #111: hook های SetStreamSource/SetVertexDeclaration/SetVertexShader حذف شدند —
 	// state آن‌ها (Stride/decl/vShader) در هیچ‌جای پروژه خوانده نمی‌شد (dead) و کد
@@ -2948,8 +2964,9 @@ DWORD WINAPI GU(LPVOID)
 			LogMessage(mb);
 		}
 	}
-	LogMessage("GU: hooks attached OK - menu key: INSERT");
-	SetPhase("hooks-OK");
+	} // پایان if (!skipHooks)
+	if (!skipHooks) LogMessage("GU: hooks attached OK - menu key: INSERT");
+	SetPhase(skipHooks ? "hooks-skipped" : "hooks-OK");
 	// سیگنال زندهٔ فاز۲ (فقط فایل نیست — بدون فایل هم فهمیده می‌شه)
 	s_evHooks = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_hooks");
 	if (s_evHooks) SetEvent(s_evHooks);
@@ -2964,7 +2981,8 @@ DWORD WINAPI GU(LPVOID)
 	SetPhase("msgbox");
 	// messagebox روی تردِ جدا — فقط UI است (D3D تمام شده و device آزاد شده)؛
 	// با اجرای هم‌ترازِ GU روی ترد بازی، اینجا نباید ترد بازی را نگه داریم
-	CreateThread(NULL, 0, MsgBoxThread, NULL, 0, NULL);
+	// (در مسیر NOHOOKS پیام «attached OK» دروغ است — ارسال نمی‌شود)
+	if (!skipHooks) CreateThread(NULL, 0, MsgBoxThread, NULL, 0, NULL);
 
 	return 1;
 }
