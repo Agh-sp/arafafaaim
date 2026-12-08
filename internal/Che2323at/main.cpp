@@ -2602,6 +2602,10 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 					"[CRASH] obj@edi vptr=0x%08lX %s fnptr+0x44=0x%08lX %s (call-ecx target)",
 					vptr, vb, fptr, fb);
 				CrashFileLine(lb);
+				// جدول dispatch‌ای که شیء به آن اشاره می‌کند (در vptr) — اگر اشاره‌گرهای
+				// داخلش به ناحیهٔ آزادشده ختم شوند یا الگوی ...8C5C داشته باشند، مکانیزم
+				// خرابی مشخص می‌شود
+				CrashHex("obj-dispatch", vptr, 48);
 				// ناحیهٔ ECX (کاندیدای هدف call طبق decode کد caller) — اگر با EIP یکی بود
 				// یعنی همان call مقصر است
 				char m3[200] = { 0 }, l3[260];
@@ -2631,7 +2635,11 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 			snprintf(lb, sizeof(lb), "[CRASH] stack#%d ret=0x%08lX %s", si, ret, b);
 			CrashFileLine(lb);
 			// بایت‌های محل فراخوانی در فریم اول (ret-8 تا ret+16) — نوع call را نشان می‌دهد
-			if (si == 0) CrashHex("caller-bytes", ret - 8, 24);
+			if (si == 0) {
+				CrashHex("caller-bytes", ret - 8, 24);
+				// ۴۰ بایت قبلتر — برای شناسایی تابع acknex (ثابت‌ها/فراخوانی‌های اطراف)
+				CrashHex("caller-pre", ret - 40, 40);
+			}
 			if (prev <= f) break;
 			f = prev;
 			si++;
