@@ -2375,6 +2375,14 @@ static volatile LONG s_hookMask = 0;
 // تعداد تردهای ثبت‌شده در تراکنش Detours (در GU ست می‌شود) — در گزارش کرش
 // دیده می‌شود تا مشخص شود فیکس مسابقه فعال بوده یا نه
 static volatile LONG g_detourThreads = 0;
+// orig = آدرس تابع اصلی قبل از attach (باید بعد از commit با E9 یعنی jmp ما شروع
+// شود — اگر نبود یعنی دیگری هم پچ زده، مثلاً BE)؛ tramp = بعد از attach (بایت‌های
+// دزدیده‌شده). هر دو در لحظهٔ کرش دامپ می‌شوند تا سلامت زنجیره hook ثابت شود.
+static PVOID g_origFn[7] = { 0 };
+static PVOID g_trampFn[7] = { 0 };
+static const char* kHookNm[7] = {
+	"SetStreamSource", "SetVertexDeclaration", "SetVertexShader",
+	"DrawIndexedPrimitive", "Present", "Reset", "EndScene" };
 void CheHookLog(const char* name, int id) {
 	if (id < 0 || id > 31) return;
 	LONG bit = 1L << id;
@@ -2557,6 +2565,18 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 			"[CRASH] detour-threads=%ld hookmask=0x%08lX (bit0..6=Reset,SS,VD,VS,DIP,Present,EndScene)",
 			(long)g_detourThreads, (unsigned long)s_hookMask);
 		CrashFileLine(line);
+		// سلامت زنجیرهٔ هر hook: orig (اگر E9 نبود → دیگری هم پچ زده) + trampoline
+		for (int hi = 0; hi < 7; hi++) {
+			if (!g_origFn[hi]) continue;
+			char ob[96] = { 0 }, tbs[96] = { 0 }, lb[260];
+			ResolveAddr((DWORD)g_origFn[hi], ob, sizeof(ob));
+			ResolveAddr((DWORD)g_trampFn[hi], tbs, sizeof(tbs));
+			snprintf(lb, sizeof(lb), "[CRASH] hook#%d %s orig=%s tramp=%s",
+				hi, kHookNm[hi], ob, tbs);
+			CrashFileLine(lb);
+			CrashHex("orig-bytes", (DWORD)g_origFn[hi], 16);
+			CrashHex("tramp-bytes", (DWORD)g_trampFn[hi], 16);
+		}
 		// همهٔ رجیسترها — برای تشخیص call reg / اشاره‌گر مقصد خراب
 		if (ctx) {
 			snprintf(line, sizeof(line),
@@ -2784,6 +2804,14 @@ DWORD WINAPI GU(LPVOID)
 	endsceneo = (EndScene)dVtable[42];
 	Reset_orig = (Reset)dVtable[16];
 	Sleep(2000);
+	// گرفتن آدرس‌های اصلی قبل از attach (برای گزارش کرش)
+	g_origFn[0] = (PVOID)SetStreamSource_orig;
+	g_origFn[1] = (PVOID)SetVertexDeclaration_orig;
+	g_origFn[2] = (PVOID)SetVertexShader_orig;
+	g_origFn[3] = (PVOID)draww;
+	g_origFn[4] = (PVOID)presento;
+	g_origFn[5] = (PVOID)Reset_orig;
+	g_origFn[6] = (PVOID)endsceneo;
 	if (DetourTransactionBegin() != NO_ERROR) {
 		LogMessage("GU: DetourTransactionBegin FAILED");
 		MessageBoxA(NULL, "Failed to begin detour transaction", "Error", MB_OK | MB_ICONERROR);
@@ -2840,6 +2868,14 @@ DWORD WINAPI GU(LPVOID)
 		DestroyWindow(d3dpp.hDeviceWindow);
 		return 0;
 	}
+	// موفق — متغیرها حالا به trampoline اشاره می‌کنند
+	g_trampFn[0] = (PVOID)SetStreamSource_orig;
+	g_trampFn[1] = (PVOID)SetVertexDeclaration_orig;
+	g_trampFn[2] = (PVOID)SetVertexShader_orig;
+	g_trampFn[3] = (PVOID)draww;
+	g_trampFn[4] = (PVOID)presento;
+	g_trampFn[5] = (PVOID)Reset_orig;
+	g_trampFn[6] = (PVOID)endsceneo;
 	LogMessage("GU: hooks attached OK - menu key: INSERT");
 	SetPhase("hooks-OK");
 	// سیگنال زندهٔ فاز۲ (فقط فایل نیست — بدون فایل هم فهمیده می‌شه)
