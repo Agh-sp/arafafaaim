@@ -2488,8 +2488,8 @@ static void CrashFileLine(const char* s) {
 
 // هگز دامپ چند بایت از یک آدرس (RPM — حتی روی صفحهٔ reserved هم exception نمی‌دهد)
 static void CrashHex(const char* tag, DWORD a, int n) {
-	unsigned char b[24];
-	if (n > 24) n = 24;
+	unsigned char b[72];
+	if (n > 72) n = 72;
 	SIZE_T got = 0;
 	if (!ReadProcessMemory(GetCurrentProcess(), (void*)a, b, (SIZE_T)n, &got) || got == 0) {
 		char m[112];
@@ -2497,10 +2497,10 @@ static void CrashHex(const char* tag, DWORD a, int n) {
 		CrashFileLine(m);
 		return;
 	}
-	char hex[80]; int p = 0;
+	char hex[240]; int p = 0;
 	for (SIZE_T i = 0; i < got && p < (int)sizeof(hex) - 4; i++)
 		p += snprintf(hex + p, sizeof(hex) - p, "%02X ", b[i]);
-	char line[176];
+	char line[320];
 	snprintf(line, sizeof(line), "[CRASH] %s @0x%08lX: %s", tag, a, hex);
 	CrashFileLine(line);
 }
@@ -2591,16 +2591,23 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 		// — vptr و مقدار واقعی فیلد +0x44 (هدف call خراب) را نشان می‌دهد
 		if (ctx) {
 			DWORD ediv = (DWORD)ctx->Edi;
-			CrashHex("obj@edi", ediv, 0x64);
+			CrashHex("obj@edi", ediv, 0x48); // تا فیلد +0x44 (هدف call) دیده شود
 			DWORD vptr = 0, fptr = 0;
 			if (ReadProcessMemory(GetCurrentProcess(), (void*)ediv, &vptr, 4, NULL) &&
 				ReadProcessMemory(GetCurrentProcess(), (void*)(ediv + 0x44), &fptr, 4, NULL)) {
-				char vb[80] = { 0 }, fb[80] = { 0 }, lb[260];
+				char vb[80] = { 0 }, fb[80] = { 0 }, lb[300];
 				ResolveAddr(vptr, vb, sizeof(vb));
 				ResolveAddr(fptr, fb, sizeof(fb));
 				snprintf(lb, sizeof(lb),
-					"[CRASH] obj@edi vptr=%s fnptr+0x44=%s (call-ecx target)", vb, fb);
+					"[CRASH] obj@edi vptr=0x%08lX %s fnptr+0x44=0x%08lX %s (call-ecx target)",
+					vptr, vb, fptr, fb);
 				CrashFileLine(lb);
+				// ناحیهٔ ECX (کاندیدای هدف call طبق decode کد caller) — اگر با EIP یکی بود
+				// یعنی همان call مقصر است
+				char m3[200] = { 0 }, l3[260];
+				CrashMemInfo("ecx-mem", (DWORD)ctx->Ecx, m3, sizeof(m3));
+				snprintf(l3, sizeof(l3), "[CRASH] %s", m3);
+				CrashFileLine(l3);
 			}
 		}
 		// مرحله ۲ - حافظه: خودِ آدرس خطا + مقصد نوشتن (State/Type/Protect/اندازه)
@@ -2895,6 +2902,20 @@ DWORD WINAPI GU(LPVOID)
 	g_trampFn[4] = (PVOID)presento;
 	g_trampFn[5] = (PVOID)Reset_orig;
 	g_trampFn[6] = (PVOID)endsceneo;
+	// بایت‌های orig بلافاصله بعد از attach (قبل از اجرای بازی) — اگر همین‌جا CC CC
+	// در بازهٔ 5-6 باشد کار Detours است؛ اگر E9+بایت اصلی بود و موقع کرش CC CC شد
+	// یعنی دیگری (BE؟) در حین اجرا پچ زده
+	for (int hi = 0; hi < 7; hi++) {
+		if (!g_origFn[hi]) continue;
+		BYTE pb[8] = { 0 };
+		char mb[160];
+		if (ReadProcessMemory(GetCurrentProcess(), g_origFn[hi], pb, 8, NULL)) {
+			snprintf(mb, sizeof(mb),
+				"GU: orig#%d %s post-attach: %02X %02X %02X %02X %02X %02X %02X %02X",
+				hi, kHookNm[hi], pb[0], pb[1], pb[2], pb[3], pb[4], pb[5], pb[6], pb[7]);
+			LogMessage(mb);
+		}
+	}
 	LogMessage("GU: hooks attached OK - menu key: INSERT");
 	SetPhase("hooks-OK");
 	// سیگنال زندهٔ فاز۲ (فقط فایل نیست — بدون فایل هم فهمیده می‌شه)
