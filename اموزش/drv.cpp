@@ -39,9 +39,12 @@ extern "C" NTSTATUS NTAPI ZwQuerySystemInformation(SYSTEM_INFORMATION_CLASS syst
 // a leaf, pop a garbage return address (0x7fffffff0000 = that garbage, the
 // param1 of every crash we had) and jump -> BSOD 0x0A inside
 // nt!RtlpxVirtualUnwind. Requires kdmapper --copy-header, which keeps the
-// headers so this function can locate the exception directory.
-extern "C" BOOLEAN NTAPI RtlAddFunctionTable(RUNTIME_FUNCTION* FunctionTable, DWORD EntryCount, DWORD64 BaseAddress);
-extern "C" IMAGE_DOS_HEADER __ImageBase;
+// headers so this function can locate the exception directory. The km headers
+// do not expose IMAGE_*/RUNTIME_FUNCTION, so register_unwind() parses the PE
+// headers by raw offset and resolves RtlAddFunctionTable at runtime
+// (rule 8: MmGetSystemRoutineAddress, never a hard extern).
+typedef BOOLEAN (NTAPI* fnAddFunctionTable)(void* FunctionTable, ULONG EntryCount, ULONG64 BaseAddress);
+extern "C" BYTE __ImageBase; // linker label at the image base
 
 #include <intrin.h> // __readcr0/__writecr0/_disable — برای نوشتن صفحههای ReadOnly
 
@@ -764,21 +767,35 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 // می‌کنند (درس C6). فقط وقتی هدر PE سر جایش هست ممکن است - یعنی kdmapper
 // باید با --copy-header اجرا شده باشد؛ وگرنه بی‌صدا skip می‌شود.
 static void register_unwind(void) {
-	if (!MmIsAddressValid(&__ImageBase))
-		return; // headers stripped (kdmapper ran without --copy-header)
-	if (__ImageBase.e_magic != IMAGE_DOS_SIGNATURE)
-		return; // that page belongs to someone else (destroyHeader layout)
-	LONG lfanew = __ImageBase.e_lfanew;
-	if (lfanew < (LONG)sizeof(IMAGE_DOS_HEADER) || lfanew > 0x1000)
-		return;
 	PBYTE base = (PBYTE)&__ImageBase;
-	PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)(base + lfanew);
-	if (!MmIsAddressValid(nt) || nt->Signature != IMAGE_NT_SIGNATURE)
+	if (!MmIsAddressValid(base))
+		return;                        // headers stripped (no --copy-header)
+	if (*(USHORT*)base != 0x5A4D)     // 'MZ'
+		return;                        // that page belongs to someone else
+	LONG lfanew = *(LONG*)(base + 0x3C);
+	if (lfanew < 0x40 || lfanew > 0x1000)
 		return;
-	IMAGE_DATA_DIRECTORY* dir = nt->OptionalHeader.DataDirectory + IMAGE_DIRECTORY_ENTRY_EXCEPTION;
-	if (dir->VirtualAddress && dir->Size)
-		RtlAddFunctionTable((RUNTIME_FUNCTION*)(base + dir->VirtualAddress),
-			dir->Size / sizeof(RUNTIME_FUNCTION), (DWORD64)base);
+	PBYTE nt = base + lfanew;
+	// 'PE\0\0' + make sure the optional header + DataDirectory[3] are readable
+	if (!MmIsAddressValid(nt + 24 + 144) || *(ULONG*)nt != 0x00004550)
+		return;
+	PBYTE opt = nt + 24;
+	if (*(USHORT*)opt != 0x20B)        // PE32+ only
+		return;
+	if (*(ULONG*)(opt + 108) < 4)      // NumberOfRvaAndSizes
+		return;
+	ULONG dirRva = *(ULONG*)(opt + 112 + 3 * 8);   // EXCEPTION = index 3
+	ULONG dirSize = *(ULONG*)(opt + 112 + 3 * 8 + 4);
+	if (!dirRva || !dirSize)
+		return;
+	static fnAddFunctionTable pAdd = NULL;
+	if (!pAdd) {
+		UNICODE_STRING u;
+		RtlInitUnicodeString(&u, L"RtlAddFunctionTable");
+		pAdd = (fnAddFunctionTable)MmGetSystemRoutineAddress(&u);
+	}
+	if (pAdd)
+		pAdd(base + dirRva, dirSize / 12, (ULONG64)base); // RUNTIME_FUNCTION = 12 bytes (x64)
 }
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
