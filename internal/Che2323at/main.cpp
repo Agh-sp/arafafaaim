@@ -2648,7 +2648,7 @@ static int RegisterOtherThreads(DetourThreads* d) {
 	}
 	if (n == 0) {
 		g_dth = d; g_dthN = 0;
-		EnumThreadWindows(DetourEnumThreadProc, 0);
+		EnumWindows(DetourEnumThreadProc, 0); // همهٔ پنجره‌های همین فرایند (2 آرگومان)
 		n = g_dthN;
 		g_dth = NULL;
 	}
