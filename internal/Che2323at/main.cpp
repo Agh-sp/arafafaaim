@@ -36,9 +36,10 @@ static DWORD g_tidGU = 0, g_tidMatrix = 0, g_tidRender = 0;
 // کور پمپ پیام‌ها را قفل می‌کنند — در #56 این Sleepها بی‌ضرر بودند چون GU روی
 // ترد جدا می‌خوابید
 static bool g_guInline = false;
-// #119: حالت ORIGINAL (CHE2323AT_ORIGINAL=1) — معماریِ قبل از اضافه‌های ما:
-// GU روی تردِ جدا (مثل کد اولیه)، بدون race-fix، بدون VEH، بدون idle fast-path
-static bool s_origMode = false;
+// #119/#120: حالت پک/اصلی — **پیش‌فرض روشن** (روش pack_ref/Che2323at):
+// GU روی تردِ جدا، بدون race-fix، بدون VEH، بدون idle،7 hook
+// با CHE2323AT_ORIGINAL=0 → مدرن (inline GU + race-fix + VEH + idle +4 hook)
+static bool s_origMode = true;
 static HMODULE g_selfBase = NULL;   // base تصویر manual-mapped خودِ ما
 static DWORD g_selfSize = 0;
 
@@ -2950,7 +2951,21 @@ DWORD WINAPI GU(LPVOID)
 		snprintf(tb, sizeof(tb), "GU: detour transaction registered %d extra thread(s) (race fix)", nthr);
 		LogMessage(tb);
 	}
-	// #111: SS/VD/VS دیگر attach نمی‌شوند (stateِ مرده + الگوی کد liva برای همین بازی)
+	// #120: روش پک —7 hook: SS/VD/VS فقط state را capture می‌کنند (Stride/decl/vShader)
+	if (s_origMode) {
+		if (DetourAttach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook) != NO_ERROR) {
+			LogMessage("GU: hook FAILED SetStreamSource");
+			DetourTransactionAbort();
+		}
+		if (DetourAttach(&(LPVOID&)SetVertexDeclaration_orig, (PBYTE)SetVertexDeclaration_hook) != NO_ERROR) {
+			LogMessage("GU: hook FAILED SetVertexDeclaration");
+			DetourTransactionAbort();
+		}
+		if (DetourAttach(&(LPVOID&)SetVertexShader_orig, (PBYTE)SetVertexShader_hook) != NO_ERROR) {
+			LogMessage("GU: hook FAILED SetVertexShader");
+			DetourTransactionAbort();
+		}
+	}
 	if (DetourAttach(&(LPVOID&)draww, (PBYTE)drawindexed) != NO_ERROR) {
 		LogMessage("GU: hook FAILED DrawIndexedPrimitive");
 		DetourTransactionAbort();
@@ -3044,11 +3059,12 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH: { // آکولاد — تعریف gwnd/wndTid نباید از case بعدی رد شود (C2360)
 		g_selfMod = hModule;
-		// #119: حالت ORIGINAL — همهٔ اضافه‌های معماریِ ما خاموش می‌شوند
+		// #120: پیش‌فرض = روشِ پک (Che2323at مرجع)؛ با CHE2323AT_ORIGINAL=0 مدرن می‌شود
 		{
 			char orv[8] = { 0 };
-			s_origMode = GetEnvironmentVariableA("CHE2323AT_ORIGINAL", orv, sizeof(orv)) > 0 && orv[0] == '1';
-			if (s_origMode) LogMessage("ORIGINAL mode ON: background GU + no race-fix + no VEH + full Present (pre-additions method)");
+			s_origMode = !(GetEnvironmentVariableA("CHE2323AT_ORIGINAL", orv, sizeof(orv)) > 0 && orv[0] == '0');
+			if (s_origMode) LogMessage("PACK method (default): background GU + no race-fix + no VEH + full Present +7 hooks");
+			else LogMessage("CHE2323AT_ORIGINAL=0: modern stack (inline GU + race-fix + VEH + idle +4 hooks)");
 		}
 		// درس کد مرجع (Mr33): اعلان‌های THREAD_ATTACH/DETACH را خاموش کن —
 		// handlerهای ما خالی‌اند؛ فقط نویز کم می‌شود (اگر TLS استاتیک داشته
