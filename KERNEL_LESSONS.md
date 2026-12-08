@@ -118,6 +118,44 @@
   `--no-header`; `--copy-header` still accepted) and REMOVES the old
   `--no-cleanup` patch; fix.bat step 5 verifies the rebuilt exe contains
   `no-header` and no longer contains `no-cleanup`.
+- **Root cause of the first fail-fast refusal — `0xC0000001` (#95):**
+  `RtlAddFunctionTable` is a **usermode** API (ntdll/kernel32,
+  API-MS-Win-Core-RtlSupport-L1-2-0; MS docs list `DLL: Kernel32.dll`,
+  minimum Windows XP SP1).
+  **ntoskrnl does NOT export it** — confirmed three ways: OSR 2024 thread
+  ("ntoskrnl does not provide an API to add function tables; the only API
+  available is for user-mode"), HyperDbg's export enumeration of ntoskrnl
+  10.0.19041 (exports `RtlLookupFunctionEntry` + `RtlVirtualUnwind` but
+  **none** of `RtlAddFunctionTable` / `RtlInstallFunctionTableCallback` /
+  `RtlAddGrowableFunctionTable` / `RtlInsertInvertedFunctionTable`), and
+  the MS docs' own DLL column. So `MmGetSystemRoutineAddress` returns NULL →
+  `register_unwind` fails **before** the call — base address, relocations and
+  `.pdata` contents were never the problem (parse steps pass; dumpbin's
+  `Exception Directory RVA 6000 Size 168` matches).
+  Split into its own code in #95: `STATUS_PROCEDURE_NOT_FOUND` (0xC000007A)
+  = resolve failed, vs `STATUS_UNSUCCESSFUL` (0xC0000001) = call returned
+  FALSE; every step now logs `c6_fail step=<name>` and kminject maps both.
+  `C6_FAIL_FAST` (#95, default 1) is the temporary diagnostic switch:
+  0 = load anyway + log only (DEBUGGING ONLY — dead SEH = C6 can return).
+- **Phase B constraints (why the obvious fixes are PatchGuard traps):**
+  - PG bugcheck `0x109` Arg4 includes `0x19 Loaded module list modification`
+    (PsLoadedModuleList) and `0x24 Inverted function table modification`
+    (PsInvertedFunctionTable), plus a cross-check that every inverted-table
+    `ImageBase` exists among the module list's `DllBase`s (page-aligned,
+    sorted, non-overlapping) — a **one-sided insert into either structure is
+    a time bomb** (0xcpu's PG check reversal; overlayhack hit `0x109_19`
+    immediately after inserting only the inverted entry).
+  - The kernel **does** consult ntoskrnl's `RtlpDynamicFunctionTable` (the
+    list `RtlAddFunctionTable` writes to in usermode) — and that structure is
+    **not** in PG's enumerated checks. Phase B = insert a `DYNAMIC_FUNCTION_TABLE`
+    entry for our image there (exact layout + its lock taken from the user's
+    symbolized dump), then **verify before allowing load**: call the exported
+    `RtlLookupFunctionEntry(pc_in_our_text)` and require non-NULL — if the
+    kernel's own lookup does not see us, `DriverEntry` still refuses (fail-fast
+    stays). Sources: WRK-v1.2 `rtl/lookup.c` (inverted-first, Overflow-gated
+    module-list walk with cached `ExceptionTable` fields), Alex Ionescu's
+    `0x109` Arg4 table, WhatPatchguardProtects, 0xcpu README, TDL/overlayhack
+    kernel-SEH recipes.
 
 ### Operational failures (not bugchecks, but blocked us)
 

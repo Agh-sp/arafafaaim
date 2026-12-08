@@ -804,30 +804,37 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 // اگر ثبت نشود STATUS برمی‌گرداند و DriverEntry از لود شدن امتناع می‌کند
 // (fail-fast): درایورِ بدون SEH فعال یعنی BSOD تضمینی بعداً در بازی.
 // (g_unwind_entries/g_unwind_status بالای فایل، بعد از struct _uw تعریف شده‌اند)
+// هر شکست با نام مرحله + STATUS جداگانه لاگ می‌شود (کانال اصلی دیدنِ status:
+// kdmapper output "DriverEntry returned 0x..." و IOCTL code_unwind در kminject.log)
+static NTSTATUS c6_fail(const char* step, NTSTATUS st) {
+	DbgPrint("faststep: C6 register_unwind FAILED at step=%s status=0x%08X\n", step, (unsigned)st);
+	return st;
+}
+
 static NTSTATUS register_unwind(void) {
 	PBYTE base = (PBYTE)&__ImageBase;
 	if (!MmIsAddressValid(base))
-		return STATUS_INVALID_IMAGE_FORMAT;      // headers stripped (no --copy-header)
+		return c6_fail("valid_base (headers stripped - no --copy-header)", STATUS_INVALID_IMAGE_FORMAT);
 	if (*(USHORT*)base != 0x5A4D)               // 'MZ'
-		return STATUS_INVALID_IMAGE_FORMAT;      // that page belongs to someone else
+		return c6_fail("mz_magic", STATUS_INVALID_IMAGE_FORMAT);
 	LONG lfanew = *(LONG*)(base + 0x3C);
 	if (lfanew < 0x40 || lfanew > 0x1000)
-		return STATUS_INVALID_IMAGE_FORMAT;
+		return c6_fail("e_lfanew_range", STATUS_INVALID_IMAGE_FORMAT);
 	PBYTE nt = base + lfanew;
 	// 'PE\0\0' + make sure the optional header + DataDirectory[3] are readable
 	if (!MmIsAddressValid(nt + 24 + 144) || *(ULONG*)nt != 0x00004550)
-		return STATUS_INVALID_IMAGE_FORMAT;
+		return c6_fail("pe_signature_or_dir3_unreadable", STATUS_INVALID_IMAGE_FORMAT);
 	PBYTE opt = nt + 24;
 	if (*(USHORT*)opt != 0x20B)                  // PE32+ only
-		return STATUS_INVALID_IMAGE_FORMAT;
+		return c6_fail("optional_magic_not_pe32plus", STATUS_INVALID_IMAGE_FORMAT);
 	if (*(ULONG*)(opt + 108) < 4)                // NumberOfRvaAndSizes
-		return STATUS_INVALID_IMAGE_FORMAT;
+		return c6_fail("num_rva_and_sizes", STATUS_INVALID_IMAGE_FORMAT);
 	ULONG dirRva = *(ULONG*)(opt + 112 + 3 * 8); // EXCEPTION = index 3
 	ULONG dirSize = *(ULONG*)(opt + 112 + 3 * 8 + 4);
 	if (!dirRva || dirSize < 12)
-		return STATUS_NOT_FOUND;                  // no/broken .pdata
+		return c6_fail("exception_directory_empty", STATUS_NOT_FOUND); // no/broken .pdata
 	if (!MmIsAddressValid(base + dirRva))
-		return STATUS_INVALID_IMAGE_FORMAT;
+		return c6_fail("pdata_not_mapped", STATUS_INVALID_IMAGE_FORMAT);
 	static fnAddFunctionTable pAdd = NULL;
 	if (!pAdd) {
 		UNICODE_STRING u;
@@ -835,15 +842,22 @@ static NTSTATUS register_unwind(void) {
 		pAdd = (fnAddFunctionTable)MmGetSystemRoutineAddress(&u);
 	}
 	if (!pAdd)
-		return STATUS_UNSUCCESSFUL;               // resolve failed (rule 8)
+		// تحقیق (OSR2024 + export enumeration ntoskrnl + MS docs): این API
+		// فقط در ntdll/kernel32 کاربری وجود دارد و ntoskrnl export نمی‌کند.
+		return c6_fail("resolve_RtlAddFunctionTable (NOT exported by ntoskrnl)", STATUS_PROCEDURE_NOT_FOUND);
 	ULONG entries = dirSize / 12;                 // RUNTIME_FUNCTION = 12 bytes (x64)
 	if (!pAdd(base + dirRva, entries, (ULONG64)base))
-		return STATUS_UNSUCCESSFUL;               // RtlAddFunctionTable refused
+		return c6_fail("call_RtlAddFunctionTable_returned_FALSE", STATUS_UNSUCCESSFUL);
 	g_unwind_entries = entries;
 	g_unwind_status = STATUS_SUCCESS;
 	DbgPrint("faststep: C6 unwind registered (%lu entries) base=%p\n", entries, base);
 	return STATUS_SUCCESS;
 }
+
+// C6 fail-fast control (سوییچ موقت تشخیصی - پیش‌فرض ON):
+//   1 = اگر ثبت unwind شکست بخورد درایور لود نمی‌شود (امن؛ هیچ نیمه‌شکستی نمی‌ماند)
+//   0 = لود با لاگِ صرف (فقط برای دیباگ - SEH مرده است و C6 BSOD می‌تواند برگردد)
+#define C6_FAIL_FAST 1
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
 	UNREFERENCED_PARAMETER(DriverObject);
@@ -855,8 +869,13 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
 	NTSTATUS u = register_unwind();
 	if (!NT_SUCCESS(u)) {
 		g_unwind_status = u;
-		DbgPrint("faststep: C6 unwind NOT registered (0x%08X) - refusing to load\n", u);
-		return u;
+		DbgPrint("faststep: C6 unwind NOT registered (0x%08X) - C6_FAIL_FAST=%d\n", u, C6_FAIL_FAST);
+#if C6_FAIL_FAST
+		return u;                               // kdmapper: DriverEntry returned 0x...
+#else
+		// فقط دیباگ: درایور لود می‌شود ولی kminject باز هم status!=0 را FAIL می‌کند
+		return IoCreateDriver(NULL, &initialize_driver);
+#endif
 	}
 	return IoCreateDriver(NULL, &initialize_driver);
 }
