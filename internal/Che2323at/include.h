@@ -1,5 +1,9 @@
 #include "main.h"
 
+// first-call هر hook یک‌بار ثبت می‌شود (تعریف در main.cpp) — برای اینکه در
+// گزارش کرش بلافاصله معلوم شود بازی کدام hook را قبل از مرگ صدا زده
+void CheHookLog(const char* name, int id);
+
 float ScreenCenterX;
 float ScreenCenterY;
 
@@ -63,6 +67,7 @@ Reset Reset_orig = 0;
 
 HRESULT APIENTRY Reset_hook(IDirect3DDevice9* pDevice, D3DPRESENT_PARAMETERS* pPresentationParameters)
 {
+	CheHookLog("Reset", 0);
 	ImGui_ImplDX9_InvalidateDeviceObjects();
 
 	HRESULT ResetReturn = Reset_orig(pDevice, pPresentationParameters);
@@ -86,6 +91,7 @@ HRESULT APIENTRY DrawPrimitive_hook(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE 
 
 HRESULT APIENTRY SetStreamSource_hook(LPDIRECT3DDEVICE9 pDevice, UINT StreamNumber, IDirect3DVertexBuffer9* pStreamData, UINT OffsetInBytes, UINT sStride)
 {
+	CheHookLog("SetStreamSource", 1);
 	if (StreamNumber == 0)
 		Stride = sStride;
 
@@ -96,6 +102,7 @@ HRESULT APIENTRY SetStreamSource_hook(LPDIRECT3DDEVICE9 pDevice, UINT StreamNumb
 
 HRESULT APIENTRY SetVertexDeclaration_hook(LPDIRECT3DDEVICE9 pDevice, IDirect3DVertexDeclaration9* pdecl)
 {
+	CheHookLog("SetVertexDeclaration", 2);
 	if (pdecl != NULL)
 	{
 		pdecl->GetDeclaration(decl, &numElements);
@@ -121,6 +128,7 @@ HRESULT APIENTRY SetVertexShaderConstantF_hook(LPDIRECT3DDEVICE9 pDevice, UINT S
 
 HRESULT APIENTRY SetVertexShader_hook(LPDIRECT3DDEVICE9 pDevice, IDirect3DVertexShader9* veShader)
 {
+	CheHookLog("SetVertexShader", 3);
 	if (veShader != NULL)
 	{
 		vShader = veShader;
