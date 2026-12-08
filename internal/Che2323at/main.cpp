@@ -2593,7 +2593,8 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 			DWORD ediv = (DWORD)ctx->Edi;
 			CrashHex("obj@edi", ediv, 0x64);
 			DWORD vptr = 0, fptr = 0;
-			if (RPM(ediv, &vptr, 4) && RPM(ediv + 0x44, &fptr, 4)) {
+			if (ReadProcessMemory(GetCurrentProcess(), (void*)ediv, &vptr, 4, NULL) &&
+				ReadProcessMemory(GetCurrentProcess(), (void*)(ediv + 0x44), &fptr, 4, NULL)) {
 				char vb[80] = { 0 }, fb[80] = { 0 }, lb[260];
 				ResolveAddr(vptr, vb, sizeof(vb));
 				ResolveAddr(fptr, fb, sizeof(fb));
