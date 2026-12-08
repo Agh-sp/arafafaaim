@@ -187,9 +187,14 @@ if ($Mode -eq "fix") {
     STEP "6) build kminject (passes --copy-header - C6)"
     $buildBat = Join-Path $Repo "internal\build_internal.bat"
     & $buildBat
-    if (Test-Path $KminExe) { OK "kminject.exe exists: $KminExe" }
-    else { BAD "kminject.exe not produced"; exit 1 }
-    OK "kminject passes --copy-header (C6: headers kept, unwind registered)"
+    if ($LASTEXITCODE -ne 0) {
+        BAD "internal build FAILED (exit code $LASTEXITCODE); existing outputs may be stale"
+        exit 1
+    }
+    $dll = Join-Path $Repo "internal\d3dref9.dll"
+    if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { BAD "d3dref9.dll not produced"; exit 1 }
+    if (-not (Test-Path -LiteralPath $KminExe -PathType Leaf)) { BAD "kminject.exe not produced"; exit 1 }
+    OK "internal build completed: $dll and $KminExe"
 
     STEP "7) rebuild kernel driver (drv.sys)"
     $drvProj = Get-ChildItem -Path $Repo -Filter "drv.vcxproj" -Recurse -ErrorAction SilentlyContinue |

@@ -10,5 +10,7 @@ if errorlevel 1 (
 )
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\fix_bsod.ps1" %*
+set "FIX_EXIT_CODE=%ERRORLEVEL%"
 echo.
 pause
+exit /b %FIX_EXIT_CODE%

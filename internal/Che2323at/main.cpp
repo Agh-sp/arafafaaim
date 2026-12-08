@@ -2501,18 +2501,24 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-void InstallCrashLogger(HMODULE self) {
-	g_selfBase = self;
-	g_selfSize = 0;
+// Keep SEH in a function without C++ objects that require unwinding.
+static DWORD ReadSelfImageSize(HMODULE self) {
+	DWORD size = 0;
 	__try {
 		IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)self;
 		if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
 			IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)((BYTE*)self + dos->e_lfanew);
 			if (nt->Signature == IMAGE_NT_SIGNATURE)
-				g_selfSize = nt->OptionalHeader.SizeOfImage;
+				size = nt->OptionalHeader.SizeOfImage;
 		}
 	}
 	__except (1) { }
+	return size;
+}
+
+void InstallCrashLogger(HMODULE self) {
+	g_selfBase = self;
+	g_selfSize = ReadSelfImageSize(self);
 	if (!g_selfSize) g_selfSize = 0x200000;
 	AddVectoredExceptionHandler(1, CrashVeh);
 	LogMessage("[crashlog] VEH installed: every exception -> log with phase/module/thread/stack");
