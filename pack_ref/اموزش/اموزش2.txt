@@ -1,0 +1,740 @@
+
+UnknownCheats - Leading the game hacking and cheat development scene since 2000	
+UnKnoWnCheaTs Game Hacking Portal	UnKnoWnCheaTs Game Hacking Forum – Cheats, Hacks, and Tutorials	Download Game Hacks, Cheats and Hacking Tools – UnKnoWnCheaTs	Donate to Support UnKnoWnCheaTs Game Hacking Community	User Settings and Preferences – UnKnoWnCheaTs Control Panel	Quick Access to Game Hacking Forums and Tools	Search UnKnoWnCheaTs	Join the UnKnoWnCheaTs Discord and IRC for Game Hacking Chat	Game Hacking Wiki – Tutorials and Guides on UnKnoWnCheaTs	Toggle Dark Mode
+
+Go Back	 	UnKnoWnCheaTs - Multiplayer Game Hacking and Cheats
+Anti-Cheat Software & Programming
+C and C++
+Reload this Page [Tutorial] Windows kernel driver tutorial (setup, code, Q&A)
+advertisements
+Advanced Forum Search
+New Posts | New Threads
+New Posts: Last Login
+Mark All Forums Read
+Total Posts: 0
+Threads Started: 0
+Reputation: 10
+Last Login: 2nd December 2026 at 02:45 PM
+Your Notifications: 1 
+UnKnoWnCheaTs Community Rules
+
+Reply Submit Thread to Reddit RedditSubmit Thread to Twitter TwitterSubmit Thread to Facebook Facebook
+ 
+Thread Tools 	Search this Thread 
+Windows kernel driver tutorial (setup, coding, remarks)
+Old 27th May 2020, 09:33 PM	  #1
+Si0tuChI
+h4x0!2
+
+
+Si0tuChI's Avatar
+
+Join Date: Aug 2019
+Posts: 97
+Reputation: 2272
+Rep Power: 181
+Si0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating community
+Points: 2,812, Level: 5
+Points: 2,812, Level: 5	Points: 2,812, Level: 5	Points: 2,812, Level: 5
+Level up: 2%, 788 Points needed
+Level up: 2%	Level up: 2%	Level up: 2%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)
+Post Windows kernel driver tutorial (setup, coding, remarks)
+The tutorial is a HTML file. Download it using the link and then open it with a browser: https://drive.google.com/file/d/1xaP...ew?usp=sharing
+
+Initially the post did not have any HTML file, is was wrote raw. I changed the style in order to improve the quality of the tutorial. If for any reason you want to preview the deprecated article, click the spoiler below
+
+Recently I became able to write kernel drivers and found out that the bits of information required to successfully setup / write / debug / inspect are quite scattered around the internet. I'm making this tutorial with the scope to be self-sufficient and our newbies be able to start their kernel journey from a single place rather than looking over multiple guides at once. The tutorial will be split into 3 parts: setting up, coding itself, and Q&A. I will also provide solutions to common problems. The power of this post does not rely on the coding section, but setup and Q&A, as I will show tricks and pieces of code. Maybe is worth to look at the last section even if u're a senior in this field. This is my first tutorial made on this forum. I accept criticism, but please don't be rude
+
+Setup
+
+This part is the most variable. We are gonna try to make a debugging environment and get running some tools. U're free to skip this part if u want to use a different kind of setup than one I will mention in just a bit. The other 2 big parts of the tutorial are not dependent on this one
+
+I will present and use the following: Win 10 x64, VS2019, VirtualBox
+
+Machines
+
+Developing a kernel is not a trivial task, and that's not only about itself being a new domain for u, but the dumb labor which takes time, as with every crash of ur program, the system may crash too, requiring a reboot. We don't want this to happen to our developing system. We should setup a secondary machine to carry out our driver execution. I prefer using a virtual machine as it is easy to work with (compared to alternatives such as another computer)
+
+We need VirtualBox installed on the host machine and an iso with Win 10 x64 itself. Open VirtualBox and on the screen u should see a "New" button. This creates a new machine. By entering the advanced mode u shall see the following window:
+
+https://imgur.com/a/TqNeyqn
+
+Name whatever u want. As version select Win 10 x64 (or another coresponding to ur iso). "Memory size" is the amount of RAM we want to allocate. On the current host I have 8 GB, and my previous target was 2 GB. With this setup there shouldn't be any problem as the RAM won't get filled. The VM takes ~ 1 GB, so it has 1 more for spare. After creating it, double click it. A prompt will ask u for the iso, as the VirtualBox cannot boot. Insert it and install Windows
+
+Host tools
+
+While our VM installs we can setup tools that are gonna be used on our host machine. As I already mentioned, we will use VS2019. Probably u already have it configured to user-mode C++. Open "Visual Studio Installer", click "Modify", go to "Individual Components" and make sure to have checked "Windows 10 SDK (10.0.19041.0)", "Windows Driver Kit" and "x64/x86 Spectre-mitigated libs (v14.26)". If u just selected them, click install button on the bottom right
+
+https://imgur.com/a/FmaopUB
+
+Target machine setup
+
+After VS2019 has installed we can continue to configure our vm. The connection I will make will be via Serial, not Network. Pop up an admin cmd (in vm) and type the following:
+
+Code:
+bcdedit /debug on
+bcdedit /dbgsettings serial debugport:1 baudrate:115200
+bcdedit /set testsigning on
+Now we need to setup a registry key for "DbgPrint()" to work (I will explain later in code section). Go to "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Debug Print Filter", create a dword named "DEFAULT" and set it to "0x8" (make sure hex is checked). On the host machine go to a path similar to "C:\Program Files (x86)\Windows Kits\10\Remote\x64", copy "WDK Test Target Setup x64-x64_en-us.msi" to the target machine and install it
+
+https://imgur.com/lv8Bkx7
+
+While we are at it, download and install the redistributables. 2015, 2017 and 2019 are all the same. Go for 2019. We also need a loader for our driver. I will go with OSRLOADER. Download and install it
+
+https://imgur.com/MY6fbep
+
+After all installs are done shutdown the machine. Select it in VirtualBox and go to Settings. Make sure that all settings in "Serial Ports" are the same like in the image below:
+
+https://imgur.com/a/5vgKKY7
+
+U should also under "Network" make sure the connection is "Bridged" and not "NAT". It is not a must, but a plus. Boot up the machine. It is ready now
+
+Project
+
+Our host machine is ready too, except the driver project shall be made. When choosing the type of the project, match it with the one selected in the image:
+
+https://imgur.com/a/JAVE4xt
+
+After creating, what I do is lowering the warning level. This should be used mainly for testing, and when u plan porting the driver for real usage, turn it back to 4. The option could be found in the project properties:
+
+https://imgur.com/a/xiGI98o
+
+If u can't see all options from the left bar, make sure the "Platform" is not "arm", so select "x64", "x86", or both, but not all. When we are gonna debug the driver, we go to "Debug" > "Attach to Process". It should look like mine:
+
+https://imgur.com/a/J3q8xoT
+
+"New Computer" won't appear first time. We need to add it, which is the vm we just made earlier. Go to "Find" > "Add New Device", put any display name, and as network name use the ip of the vm. U can get it by using "ipconfig" command inside cmd inside vm. Select "Manually configure..." and click "Next". Now configure the settings like in the image:
+
+https://imgur.com/a/LS7G5E3
+
+The project is done. Everytime u wanna debug the driver, u're gonna use the "Attach" button after u selected the newly created device. It will work as follow:
+- type code
+- build the project (not debug / run)
+- copy to vm (OSRLOADER doesn't like it in a shared folder)
+- attach to device (after attach u should press "Break all" in VS (the pause button), wait, and then "Continue"; it's not a must, but until u know why it shall be done, just do it, otherwise problems might appear)
+- load driver
+
+Bonus
+
+In order to drag and drop, have shared folders, etc, u must not forget to install VirtualBox "user additions". After that, settings such as sharing a folder between both machines shall work
+
+Coding
+
+Driver
+
+Like in any other program, we should have a main function that will run at the beginning. For drivers we use "DriverEntry":
+
+Code:
+UNICODE_STRING name;
+UNICODE_STRING symbol;
+PDEVICE_OBJECT device;
+extern "C" NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT driver, _In_ PUNICODE_STRING registry) {
+    DbgPrint("DriverEntry()\n");
+    RtlInitUnicodeString(&name, L"\\Device\\DriverName");
+    RtlInitUnicodeString(&symbol, L"\\DosDevices\\DriverName");
+    IoCreateDevice(driver, 0, &name, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE, &device);
+    device->Flags |= DO_DIRECT_IO;
+    device->Flags &= ~DO_DEVICE_INITIALIZING;
+    driver->DriverUnload = unload;
+    driver->MajorFunction[IRP_MJ_CREATE] = create;
+    driver->MajorFunction[IRP_MJ_CLOSE] = close;
+    driver->MajorFunction[IRP_MJ_DEVICE_CONTROL] = io;
+    IoCreateSymbolicLink(&symbol, &name);
+    return STATUS_SUCCESS;
+}
+"DbgPrint()" is used to display stuff into debug console (the one that appears after u attach to the vm). We must have the registry set to work (another methods exists, but I find this one easiest). "RtlInitUnicodeString()" just initializes our "UNICODE_STRING"s. "IoCreateDevice()" is used for I/O. "IoCreateSymbolicLink()" shall be used to register the symbols made earlier
+
+Code:
+driver->DriverUnload = unload;
+driver->MajorFunction[IRP_MJ_CREATE] = create;
+driver->MajorFunction[IRP_MJ_CLOSE] = close;
+driver->MajorFunction[IRP_MJ_DEVICE_CONTROL] = io;
+These lines tells the driver what to do in case of specific events. All the 4 values from the right side of "=" are function that we are gonna define in just a moment:
+
+Code:
+NTSTATUS create(PDEVICE_OBJECT device, PIRP irp) {
+    DbgPrint("create()\n");
+    irp->IoStatus.Status = STATUS_SUCCESS;
+    irp->IoStatus.Information = 0;
+    IoCompleteRequest(irp, IO_NO_INCREMENT);
+    return STATUS_SUCCESS;
+}
+NTSTATUS close(PDEVICE_OBJECT device, PIRP irp) {
+    DbgPrint("close()\n");
+    irp->IoStatus.Status = STATUS_SUCCESS;
+    irp->IoStatus.Information = 0;
+    IoCompleteRequest(irp, IO_NO_INCREMENT);
+    return STATUS_SUCCESS;
+}
+For now these 2 are useful for debugging. We will see messages in the console
+
+Code:
+void unload(PDRIVER_OBJECT driver) {
+    DbgPrint("unload()\n");
+    IoDeleteSymbolicLink(&symbol);
+    IoDeleteDevice(driver->DeviceObject);
+}
+"unload()" is called when we stop the driver. There we could deallocate resources and cleanup. We are cleaning now the symbols we registered
+
+Code:
+NTSTATUS io(PDEVICE_OBJECT device, PIRP irp) {
+    DbgPrint("io()");
+    irp->IoStatus.Status = STATUS_SUCCESS;
+    IoCompleteRequest(irp, IO_NO_INCREMENT);
+    return STATUS_SUCCESS;
+}
+"io()" is called everytime we get something from the userland. Example: request code and input data. I will show were they are inserted when we reach the code from user. This is how we can retrieve them:
+
+Code:
+auto code = IoGetCurrentIrpStackLocation(irp)->Parameters.DeviceIoControl.IoControlCode;
+auto input = irp->AssociatedIrp.SystemBuffer;
+Using them we know what the caller wanted the driver to do, such as reading something from memory. "input" is a "void*", so from userland u can pass anything
+
+Sometimes we want to respond back to the user. In this case we use:
+
+Code:
+irp->AssociatedIrp.SystemBuffer = dataForUser; // U could use "memcpy()"
+irp->IoStatus.Information = sizeof(dataForUser);
+These 2 shall be before "IoCompleteRequest(irp, IO_NO_INCREMENT);". Don't forget to use this one too:
+
+Code:
+irp->IoStatus.Status = STATUS_SUCCESS;
+That's pretty much all for the driver. Put a breakpoint inside "io()". We will test it later
+
+App
+
+We create now another project, a normal one. Before sending requests we shall open a handle to the driver:
+
+Code:
+auto handle = CreateFileA(&("\\\\.\\DriverName")[0], GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+"DriverName" shall be the same with the one u put inside the driver code when u created the symbol. We can now make a request to the handle using:
+
+Code:
+DeviceIoControl(handle, code, &in, sizeof(In), &out, sizeof(Out), 0, 0);
+The "code" u shall pass in came from the "CTL_CODE" macro, like:
+
+Code:
+auto code = CTL_CODE(FILE_DEVICE_UNKNOWN, 0x899, METHOD_BUFFERED, FILE_SPECIAL_ACCESS);
+The raw code is "0x899" in this case. MSDN recommends to use above "0x800"
+
+"in" is the input of the request. It can be anything, or "nullptr". "out" is where the response from driver (if it exists) shall be stored. It can be "nullptr" too. Notice that even if we pass addresses, they are only used for raw memory copy. If u want to "pass by pointer", then "&in" shall be of type double pointer, and "sizeof()" would return 8 bytes. Same for "out"
+
+It's not bad to also put this at the end of the code:
+
+Code:
+CloseHandle(handle);
+Now build it as "Release" and send it to vm. Same with the driver, but as "Debug". Attach to vm, load the driver, notice the messages, and execute the userland code. It should trigger the breakpoint we put before in the driver code
+
+All the basics are now in place and we know how to code drivers
+
+Full code
+
+
+
+
+Q&A
+
+I'm not able to use "new" and "delete"
+
+They are specific to userland. Here we use "ExAllocatePoolWithTag()" and "ExFreePool()". What I do with them is instead of just using like they are, I overload "new" and "delete" operators:
+
+Code:
+void* operator new(size_t size) {
+	return ExAllocatePoolWithTag(NonPagedPool, size, '1000');
+}
+void* operator new[](size_t size) {
+	return ExAllocatePoolWithTag(NonPagedPool, size, '1000');
+}
+void operator delete(void* what) {
+    ExFreePool(what);
+}
+void operator delete(void* what, unsigned long long size) {
+	ExFreePool(what);
+}
+void operator delete[](void* what) {
+	ExFreePool(what);
+}
+void operator delete[](void* what, unsigned long long size) {
+	ExFreePool(what);
+}
+Cannot use "try" and "catch"
+
+Look into "__try" and "__except". The use syntax is similar, but look on them as they are a bit more special than regular ones
+
+Code:
+__try {
+    // code
+}
+__except(expression) {}
+The code doesn't work but doesn't crash either
+
+Use "GetLastError()" and check the returned value. U can find on MSDN what every code means. This behaviour is initiated by functions such as "CreateFileA()"
+
+Code:
+std::cout << GetLastError() << std::endl;
+doStuff();
+std::cout << GetLastError() << std::endl;
+// Check if there is a difference between outputs
+Can't use "std" containers
+
+We don't have them here. U could use another library or declare them urself
+
+Can't find the right headers for kernel
+
+If u search any function on MSDN, they tell u the header. For the tutorial these shall do:
+
+Code:
+#include <ntifs.h>
+#include <ntddk.h>
+#include <wdf.h>
+#include <wdm.h>
+Redefinition outside of my own code
+
+It can be triggered by the order u included the headers. Use the order from above
+
+Breakpoints are not consistent
+
+VS can only add breakpoints, but not remove. It is obviously a bug. While the execution is stopped (u can force it with "Break all" button), type "bl" in the console to list all active breakpoints. Use "bc <id>" to pop any one of them
+
+VM freezed without debugging
+
+"Debug" mode for driver requires a debugger to be attached. U must have it online
+
+Cannot test the driver in release mode
+
+U have to activate the use of test-signed driver in the target machine. Use the following line in cmd:
+
+Code:
+Bcdedit.exe -set TESTSIGNING ON
+Driver crashed and machine freezed. What I do now?
+
+U have to force stop to vm, and start it again
+
+Userland app got stuck, but system works
+
+Most probably it did not get the following lines from driver when the userland app made a request:
+
+Code:
+irp->IoStatus.Status = STATUS_SUCCESS;
+IoCompleteRequest(irp, IO_NO_INCREMENT);
+How read memory of other process?
+
+The method I will show requires the pid of the process u wanna read memory from:
+
+Code:
+PEPROCESS process;
+PsLookupProcessByProcessId(pidOfTarget, &process);
+KeAttachProcess(process);
+// Do stuff
+KeDetachProcess(); // Don't forget this after u're done
+U can stack up "KeAttachProcess()". The memory space attached in only the one from the top of the stack. These 2 functions to attach are actually deprecated. I'm using them rn for ease. After u get more experimented, hop to MSDN and learn to do the right way
+
+Can't pass by pointer to driver
+
+The pointer u get from "irp->AssociatedIrp.SystemBuffer" has origin in another memory space. U shall tell the driver to associate itself with the target memory. Use the method above, but with pid of caller:
+
+Code:
+PEPROCESS caller;
+PsLookupProcessByProcessId(IoGetRequestorProcessId(irp), &caller);
+KeAttachProcess(caller);
+I wanna pass multiple variables as request input
+
+One way is to use byte streams. U feed variables from "userland", and retrieve them in driver
+
+Code:
+// User
+Stream stream;
+stream << 1 << 2 << .3f;
+DeviceIoControl();
+ 
+// Driver
+auto& stream = **(Stream**) irp->AssociatedIrp.SystemBuffer;
+int a;
+int b;
+float c;
+stream >> a >> b >> c;
+How use OSRLOADER?
+
+Just select on the top the location of the driver, click on the bottom "Register" (only once required), and then play with "Start" and "Stop"
+Last edited by Si0tuChI; 28th July 2020 at 10:34 AM.
+Si0tuChI is offline
+Last Active: 16th June 2026
+
+Add to Si0tuChI's Reputation Take from Si0tuChI's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 28th May 2020, 08:35 PM	  #2
+koray37
+1337 H4x0!2
+
+
+koray37's Avatar
+
+Join Date: Aug 2013
+Posts: 131
+Reputation: 2579
+Rep Power: 328
+koray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating communitykoray37 is a legend in the cheating community
+Points: 12,855, Level: 14
+Points: 12,855, Level: 14	Points: 12,855, Level: 14	Points: 12,855, Level: 14
+Level up: 43%, 745 Points needed
+Level up: 43%	Level up: 43%	Level up: 43%
+Activity: 2.8%
+Activity: 2.8%	Activity: 2.8%	Activity: 2.8%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
+thanks for just another 101 thread
+koray37 is offline
+Last Active: 3rd December 2026
+
+Add to koray37's Reputation Take from koray37's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 24th July 2020, 06:33 AM	  #3
+jguo5258
+Banned
+
+jguo5258's Avatar
+
+Join Date: Feb 2018
+Location: Fortnite section
+Posts: 384
+Reputation: 7249
+Rep Power: 0
+jguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATSjguo5258 DEFINES UNKNOWNCHEATS
+Points: 13,180, Level: 14
+Points: 13,180, Level: 14	Points: 13,180, Level: 14	Points: 13,180, Level: 14
+Level up: 68%, 420 Points needed
+Level up: 68%	Level up: 68%	Level up: 68%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
+man you spent a lot of effort into this
+jguo5258 is offline
+Last Active: 31st October 2020
+
+Add to jguo5258's Reputation Take from jguo5258's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 24th July 2020, 10:36 PM	  #4
+mapleint
+1337 H4x0!2
+
+
+mapleint's Avatar
+
+Join Date: Jun 2020
+Location: USA
+Posts: 135
+Reputation: 1929
+Rep Power: 160
+mapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating communitymapleint is an oracle in the cheating community
+Points: 3,746, Level: 6
+Points: 3,746, Level: 6	Points: 3,746, Level: 6	Points: 3,746, Level: 6
+Level up: 17%, 754 Points needed
+Level up: 17%	Level up: 17%	Level up: 17%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
+I'm not sure how this hasn't gotten more traction, maybe most programmers figure out driver programming themselves?
+Idk, but good job nonetheless, very niche but nice tutorial for drivers with a neat faq area.
+__________________
+professoinal gamer full time cheat engine user
+mapleint is offline
+Last Active: 15th July 2026
+
+Add to mapleint's Reputation Take from mapleint's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 24th July 2020, 11:22 PM	  #5
+ILKA
+A God
+
+
+ILKA's Avatar
+
+Join Date: Aug 2016
+Location: Russia
+Posts: 185
+Reputation: 6264
+Rep Power: 259
+ILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATSILKA DEFINES UNKNOWNCHEATS
+Points: 14,803, Level: 15
+Points: 14,803, Level: 15	Points: 14,803, Level: 15	Points: 14,803, Level: 15
+Level up: 86%, 197 Points needed
+Level up: 86%	Level up: 86%	Level up: 86%
+Activity: 2.9%
+Activity: 2.9%	Activity: 2.9%	Activity: 2.9%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
+Quote:
+auto handle = CreateFileA(&("\\\\.\\DriverName")[0], GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+
+ILKA is offline
+Last Active: 20th September 2026
+
+Add to ILKA's Reputation Take from ILKA's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 27th July 2020, 12:36 PM	  #6
+Splooze
+Super H4x0r
+
+
+Splooze's Avatar
+
+Join Date: Nov 2019
+Location: Cave
+Posts: 342
+Reputation: 9831
+Rep Power: 184
+Splooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATSSplooze DEFINES UNKNOWNCHEATS
+Recognitions
+Members who have contributed financial support towards UnKnoWnCheaTs. Donator (2)
+Points: 22,415, Level: 21
+Points: 22,415, Level: 21	Points: 22,415, Level: 21	Points: 22,415, Level: 21
+Level up: 1%, 1,585 Points needed
+Level up: 1%	Level up: 1%	Level up: 1%
+Activity: 4.8%
+Activity: 4.8%	Activity: 4.8%	Activity: 4.8%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
++rep +rep +rep +rep +rep
+thank youu! this is what I'm working on atm and this helped alot
+Splooze is offline
+Last Active: 23rd November 2026
+
+Add to Splooze's Reputation Take from Splooze's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 28th July 2020, 10:32 AM	  #7
+Si0tuChI
+h4x0!2
+
+
+Si0tuChI's Avatar
+
+Threadstarter
+Join Date: Aug 2019
+Posts: 97
+Reputation: 2272
+Rep Power: 181
+Si0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating communitySi0tuChI is a legend in the cheating community
+Points: 2,812, Level: 5
+Points: 2,812, Level: 5	Points: 2,812, Level: 5	Points: 2,812, Level: 5
+Level up: 2%, 788 Points needed
+Level up: 2%	Level up: 2%	Level up: 2%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)
+Since my article got some attention, I decided to improve its quality. Please review again the initial post
+__________________
+Kernel driver tutorial: https://www.unknowncheats.me/forum/c...ml#post2811099
+Si0tuChI is offline
+Last Active: 16th June 2026
+
+Add to Si0tuChI's Reputation Take from Si0tuChI's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 28th July 2020, 09:24 PM	  #8
+urmum12122121
+n00bie
+
+
+urmum12122121's Avatar
+
+Join Date: Jun 2018
+Posts: 1
+Reputation: 10
+Rep Power: 207
+urmum12122121 has made posts that are generally average in quality
+Points: 1, Level: 1
+Points: 1, Level: 1	Points: 1, Level: 1	Points: 1, Level: 1
+Level up: 0%, 1 Points needed
+Level up: 0%	Level up: 0%	Level up: 0%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Nice Work dude. Really going to help me out
+urmum12122121 is offline
+Last Active: 7th September 2020
+
+Add to urmum12122121's Reputation Take from urmum12122121's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 29th July 2020, 06:07 PM	  #9
+temp123456789
+n00bie
+
+
+temp123456789's Avatar
+
+Join Date: Jan 2018
+Posts: 4
+Reputation: 10
+Rep Power: 218
+temp123456789 has made posts that are generally average in quality
+Points: 1,956, Level: 3
+Points: 1,956, Level: 3	Points: 1,956, Level: 3	Points: 1,956, Level: 3
+Level up: 80%, 144 Points needed
+Level up: 80%	Level up: 80%	Level up: 80%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)
+Jesus christ. Your time spent really shows. Thank you for the contribution
+temp123456789 is offline
+Last Active: 7th November 2025
+
+Add to temp123456789's Reputation Take from temp123456789's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 30th July 2020, 02:53 AM	  #10
+waterbear515
+h4x0!2
+
+
+waterbear515's Avatar
+
+Join Date: Apr 2020
+Posts: 112
+Reputation: 5755
+Rep Power: 168
+waterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATSwaterbear515 DEFINES UNKNOWNCHEATS
+Points: 7,083, Level: 9
+Points: 7,083, Level: 9	Points: 7,083, Level: 9	Points: 7,083, Level: 9
+Level up: 53%, 517 Points needed
+Level up: 53%	Level up: 53%	Level up: 53%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
+This is one of the best tutorials I've found. Thank you for putting it together!
+waterbear515 is offline
+Last Active: 26th January 2022
+
+Add to waterbear515's Reputation Take from waterbear515's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 21st December 2020, 01:20 AM	  #11
+DriftHollow
+Junior Member
+
+
+DriftHollow's Avatar
+
+Join Date: Jul 2018
+Location: Russia
+Posts: 47
+Reputation: 185
+Rep Power: 205
+DriftHollow is looking at C++ For dummiesDriftHollow is looking at C++ For dummies
+Points: 4,866, Level: 7
+Points: 4,866, Level: 7	Points: 4,866, Level: 7	Points: 4,866, Level: 7
+Level up: 41%, 534 Points needed
+Level up: 41%	Level up: 41%	Level up: 41%
+Activity: 3.0%
+Activity: 3.0%	Activity: 3.0%	Activity: 3.0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
+Cool tys
+This is the best tutorial I've found tys  :asskiss:
+DriftHollow is offline
+Last Active: 8th May 2026
+
+Add to DriftHollow's Reputation Take from DriftHollow's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 11th March 2021, 05:39 PM	  #12
+xo1337
+Supreme H4x0|2
+
+
+xo1337's Avatar
+
+Join Date: Jan 2021
+Posts: 607
+Reputation: 6562
+Rep Power: 155
+xo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATSxo1337 DEFINES UNKNOWNCHEATS
+Points: 18,048, Level: 18
+Points: 18,048, Level: 18	Points: 18,048, Level: 18	Points: 18,048, Level: 18
+Level up: 17%, 1,252 Points needed
+Level up: 17%	Level up: 17%	Level up: 17%
+Activity: 2.4%
+Activity: 2.4%	Activity: 2.4%	Activity: 2.4%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
++rep, goodjob!
+xo1337 is offline
+Last Active: 22nd July 2024
+
+Add to xo1337's Reputation Take from xo1337's reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Old 12th March 2021, 09:41 PM	  #13
+Gordon`
+hm...
+
+Gordon`'s Avatar
+
+Join Date: Jun 2008
+Location: Vienna, Austria
+Posts: 315
+Reputation: 3376
+Rep Power: 457
+Gordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating communityGordon` is a legend in the cheating community
+Recognitions
+Members who have contributed financial support towards UnKnoWnCheaTs. Donator (1)
+Points: 15,010, Level: 16
+Points: 15,010, Level: 16	Points: 15,010, Level: 16	Points: 15,010, Level: 16
+Level up: 1%, 1,390 Points needed
+Level up: 1%	Level up: 1%	Level up: 1%
+Activity: 0%
+Activity: 0%	Activity: 0%	Activity: 0%
+Last Achievements
+Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)Windows kernel driver tutorial (setup, code, Q&amp;A)
+I would recommend to do way more error checking especially when pointers come into play. In kernel mode/ring0 every UNhandled exception can lead to a bluescreen. Keep in mind.
+Gordon` is offline
+Last Active: 27th March 2026
+
+Add to Gordon`'s Reputation Take from Gordon`'s reputation. Report Post Reply With Quote Multi-Quote This Message Quick reply to this message
+Reply Submit Thread to Reddit RedditSubmit Thread to Twitter TwitterSubmit Thread to Facebook Facebook
+
+ collapse quick replyQuick Reply
+Message:
+Remove Text Formatting
+	
+Bold
+Italic
+Underline
+	
+
+	
+	
+Insert Link
+Insert Image
+	
+Wrap [QUOTE] tags around selected text
+	
+Wrap [CODE] tags around selected text
+ 	
+Decrease Size
+Increase Size
+
+
+Options
+Quote message in reply?
+Old Thread Warning
+exclamation iconThis Thread is more than 2094 days old. It is very likely that it does not need any further discussion and thus bumping it serves no purpose.
+If you still feel it is necessary to make a new reply, you can still do so though.
+I am aware that this Thread is rather old but I still want to make a reply.
+ 
+
+collapse similar threadsSimilar Threads
+Thread	Thread Starter	Forum	Replies	Last Post
+[Help] Need Help Windows Kernel Mode Driver	sansanwal	Anti-Cheat Research	2	16th November 2019 06:28 AM
+[Question] windows kernel driver books/tuts	ArcherCreat	General Programming and Reversing	5	27th June 2019 05:35 PM
+[Help] [Kernel Driver] Get PspCreateThreadNotifyRoutine Windows 10 fails	MineCore	General Programming and Reversing	11	14th August 2016 12:06 AM
+[Question] [Driver]Share handle from kernel driver to user app	erro	C and C++	7	11th August 2012 10:24 PM
+
+Currently Active Users Viewing This Thread: 1 (1 members and 0 guests)
+azizgho
+
+Tags
+setup, machine, tutorial, windows, click, virtualbox, host, kernel, driver, q&a
+
+« Previous Thread | Next Thread »
+
+Forum Jump
+
+    C and C++
+
+Log Out azizgho
+
+All times are GMT. The time now is 10:48 AM.
+Copyright ©2000-2026, Unknowncheats™
+DMCA - View Staff
+Terms of Use - Privacy Policy - Forum Rules

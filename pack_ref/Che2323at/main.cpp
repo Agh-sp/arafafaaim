@@ -1,0 +1,2254 @@
+﻿#include "main.h"
+#include "arama.h"
+#include "icons.h"
+#include "Fonts.h"
+#include "Enc.h"
+#include "Theme.h"
+#include "vector.h"
+#include <ctime>
+#include <chrono>
+#include <fstream>
+#include <Windows.h>
+#include <thread>
+#include <iostream>
+#include "Cursor.h"
+#include <windows.h>
+#include <wininet.h>
+#include <string>
+#include <windows.h>
+#include <wininet.h>
+#include <iostream>
+#include <fstream>
+#include <windows.h>
+#include <wininet.h>
+#include <fstream>
+#include <string>
+
+#pragma comment(lib, "wininet.lib")
+#pragma comment(lib, "wininet.lib")
+LPDIRECT3DTEXTURE9 DrawCursor;
+
+const char* entity_handle;
+uint32_t LocalPlayer = NULL;
+#define isLocalPlayer ((strstr(entity_handle, "FPS_")) && (strstr(entity_handle, "MESH.M")))
+#define isPlayer (strstr(entity_handle, "CHAR") && (strstr(XorString, "MESH.MD") || strstr(entity_handle, "HED")))
+#define ZulaTeam (strstr(entity_handle, "CHAR_HALIL") || strstr(entity_handle, "CHAR_CEMAL") || strstr(entity_handle, "CHAR_AZAD") || strstr(entity_handle, "CHAR_DAYI") || strstr(entity_handle, "CHAR_TAHIR") || strstr(entity_handle, "CHAR_CETIN") || strstr(entity_handle, "CHAR_SPIDERF") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_SAMIL") || strstr(entity_handle, "CHAR_CUMALI") || strstr(entity_handle, "KADIN") || strstr(entity_handle, "CHAR_BAHRAM") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_ALMANCI") || strstr(entity_handle, "CHAR_SALAH") || strstr(entity_handle, "CHAR_LEYLA") || strstr(entity_handle, "CHAR_HALIL_HED") || strstr(entity_handle, "CHAR_CEMAL_HED") || strstr(entity_handle, "CHAR_AZAD_HED") || strstr(entity_handle, "CHAR_DAYI_HED") || strstr(entity_handle, "CHAR_TAHIR_HED") || strstr(entity_handle, "CHAR_CETIN_HED") || strstr(entity_handle, "CHAR_OSMAN_HED") || strstr(entity_handle, "CHAR_SAMIL_HED") || strstr(entity_handle, "CHAR_CUMALI_HED") || strstr(entity_handle, "KADIN_HED") || strstr(entity_handle, "CHAR_BAHRAM_HED") || strstr(entity_handle, "CHAR_ALMANCI_HED") || strstr(entity_handle, "CHAR_SALAH_HED") || strstr(entity_handle, "CHAR_SPIDERF_HED")) // CHAR_SPIDERF
+#define GladioTeam (strstr(entity_handle, "CHAR_AZER") || strstr(entity_handle, "CHAR_PIERRE") || strstr(entity_handle, "CHAR_BOB") || strstr(entity_handle, "CHAR_AVI") || strstr(entity_handle, "CHAR_EDWARD") || strstr(entity_handle, "CHAR_GEORGE") || strstr(entity_handle, "CHAR_IVAN") || strstr(entity_handle, "CHAR_JACK") || strstr(entity_handle, "CHAR_ROSA") || strstr(entity_handle, "CHAR_PABLO") || strstr(entity_handle, "CHAR_XENO") || strstr(entity_handle, "CHAR_ASYALI") || strstr(entity_handle, "CHAR_KIERA") || strstr(entity_handle, "CHAR_AZER_HED") || strstr(entity_handle, "CHAR_PIERRE_HED") || strstr(entity_handle, "CHAR_BOB_HED") || strstr(entity_handle, "CHAR_AVI_HED") || strstr(entity_handle, "CHAR_EDWARD_HED") || strstr(entity_handle, "CHAR_GEORGE_HED") || strstr(entity_handle, "CHAR_IVAN_HED") || strstr(entity_handle, "CHAR_JACK_HED") || strstr(entity_handle, "CHAR_ROSA_HED") || strstr(entity_handle, "CHAR_PABLO_HED") || strstr(entity_handle, "CHAR_MILLA_HED") || strstr(entity_handle, "CHAR_XENO_HED") || strstr(entity_handle, "CHAR_ASYALI_HED"))
+
+
+#define INRANGE(x,a,b)   (x >= a && x <= b)
+#define GET_BYTE( x )    (GET_BITS(x[0]) << 4 | GET_BITS(x[1]))
+#define GET_BITS( x )    (INRANGE((x&(~0x20)),'A','F') ? ((x&(~0x20)) - 'A' + 0xa) : (INRANGE(x,'0','9') ? x - '0' : 0))
+
+#define M_PI                       3.14159265358979323846f
+
+#define URotationToRadians(URotation)		((URotation)* (M_PI / 32768.0f))
+#define URotationToDegree( URotation )		( ( URotation ) * ( 360.0f / 65536.0f ) ) 
+
+#define DegreeToURotation( Degree )			( ( Degree ) * ( 65536.0f / 360.0f ) )
+#define DegreeToRadian( Degree )			( ( Degree ) * ( M_PI / 180.0f ) )
+
+#define RadianToURotation( URotation )		( ( URotation ) * ( 32768.0f / M_PI ) ) 
+#define RadianToDegree( Radian )			( ( Radian ) * ( 180.0f / M_PI ) )
+
+
+struct ModelPlayer {
+	Vector Player;
+	float CrossDist;
+};
+std::vector<ModelPlayer*>cPlayerA2;
+std::vector<ModelPlayer*>cPlayerManual;
+
+
+
+HANDLE MEMORY = OpenProcess(PROCESS_ALL_ACCESS, 0, GetCurrentProcessId());
+DWORD AckBase = NULL;
+DWORD NetBase = NULL;
+
+LPDIRECT3DTEXTURE9 zulachamscolor;
+LPDIRECT3DTEXTURE9 gladyochamscolor;
+LPDIRECT3DTEXTURE9 zulachamscolor1;
+LPDIRECT3DTEXTURE9 gladyochamscolor1;
+LPD3DXLINE      g_pLine = NULL; //D3D Line
+D3DVIEWPORT9    g_ViewPort; //ViewPort
+LPD3DXLINE	 Line1;
+HWND hewnwem;
+IDirect3D9Ex* p_Object = NULL;
+typedef long var;
+
+typedef struct {
+	var x, y, z;
+} VECTOR;
+
+HMODULE acknexDll = GetModuleHandleA("acknex.dll"); // بارگذاری یک بار DLL
+
+// فراخوانی توابع تنها یک بار
+typedef DWORD(*numelel)(const char* name);
+typedef DWORD(*numelea)(const char* name, long* a);
+typedef var(*avec_to_angle)(Vector*, Vector*);
+typedef DWORD(*ent_next_0)(DWORD ent);
+typedef var(*trace_0)(VECTOR*, VECTOR*, var mode);
+typedef VECTOR* (*vec_for_ent_0)(VECTOR*, DWORD);
+typedef VECTOR* (*vec_to_ent_0)(VECTOR*, DWORD);
+typedef DWORD(*ent_file_0)(char* s);
+typedef DWORD(*vec_diff_0)(VECTOR* vector, VECTOR* vector1, VECTOR* vector2);
+typedef DWORD(*vec_set_0)(VECTOR* vector, VECTOR* vector1);
+typedef DWORD(*vec_normalize_0)(VECTOR* vector, int vector1);
+
+
+// ذخیره توابع
+numelel engine_getscript = (numelel)GetProcAddress(acknexDll, "engine_getscript");
+numelea engine_getvar = (numelea)GetProcAddress(acknexDll, "engine_getvar");
+
+
+avec_to_angle vec_to_angle = (avec_to_angle)GetProcAddress(acknexDll, "vec_to_angle");
+ent_next_0 ent_next = (ent_next_0)GetProcAddress(acknexDll, "ent_next");
+trace_0 c_trace = (trace_0)GetProcAddress(acknexDll, "c_trace");
+vec_for_ent_0 vec_for_ent = (vec_for_ent_0)GetProcAddress(acknexDll, "vec_for_ent");
+vec_to_ent_0 vec_to_ent = (vec_to_ent_0)GetProcAddress(acknexDll, "vec_to_ent");
+ent_file_0 ent_file = (ent_file_0)GetProcAddress(acknexDll, "ent_file");
+vec_diff_0 vec_diff = (vec_diff_0)GetProcAddress(acknexDll, "vec_diff");
+vec_set_0 vec_set = (vec_set_0)GetProcAddress(acknexDll, "vec_set");
+vec_normalize_0 vec_normalize = (vec_normalize_0)GetProcAddress(acknexDll, "vec_normalize");
+
+
+
+
+static ImVec2 pRadar;
+
+VECTOR* vec_for_bone(VECTOR* temp, DWORD ent, const char* bonename) {
+
+	FARPROC v30 = GetProcAddress(GetModuleHandleA("acknex.dll"), (LPCSTR)"vec_for_bone");
+	((void(__cdecl*)(VECTOR*, DWORD, const char*))v30)(temp, ent, (char*)bonename);
+	return temp;
+}
+
+struct HEXXModelPlayer2
+{
+	D3DXVECTOR3 Player;
+	float CrossDist;
+};
+std::vector<HEXXModelPlayer2*>HEXXcPlayerA;
+
+
+static void DrawLine(int x1, int y1, int x2, int y2, Vector color, int thickness)
+{
+	ImGui::GetOverlayDrawList()->AddLine(ImVec2(x1, y1), ImVec2(x2, y2), ImGui::ColorConvertFloat4ToU32(ImVec4(color.x / 255.0, color.y / 255.0, color.z / 255.0, 255)), thickness);
+}
+
+D3DMATRIX TempMatrix;
+
+static bool WorldToScreen(const Vector& pos, Vector& screen, const D3DXMATRIX& matrix)
+{
+	D3DXVECTOR4 clipCoords;
+	clipCoords.x = pos.x * matrix._11 + pos.y * matrix._21 + pos.z * matrix._31 + matrix._41;
+	clipCoords.y = pos.x * matrix._12 + pos.y * matrix._22 + pos.z * matrix._32 + matrix._42;
+	clipCoords.z = pos.x * matrix._13 + pos.y * matrix._23 + pos.z * matrix._33 + matrix._43;
+	clipCoords.w = pos.x * matrix._14 + pos.y * matrix._24 + pos.z * matrix._34 + matrix._44;
+
+	if (clipCoords.w < 0.1f)
+		return false;
+
+	D3DXVECTOR3 NDC;
+	NDC.x = clipCoords.x / clipCoords.w;
+	NDC.y = clipCoords.y / clipCoords.w;
+	NDC.z = clipCoords.z / clipCoords.w;
+
+	// بهینه‌سازی برای مختصات صفحه
+	screen.x = (ScreenCenterX * (1 + NDC.x));
+	screen.y = (ScreenCenterY * (1 - NDC.y));
+
+	return true;
+}
+
+Vector CreateScreen(Vector Rootpoz)
+{
+	Vector screen;
+	WorldToScreen(Vector(Rootpoz.x, Rootpoz.z, Rootpoz.y), screen, TempMatrix);
+	return screen;
+}
+
+static bool W2SForSkeleton(const VECTOR& pos, VECTOR& screen, const D3DXMATRIX& matrix)
+{
+	// تبدیل مختصات مقیاس‌بندی شده
+	VECTOR v20;
+	v20.x = pos.x * 0.0009765625f;  // معادل 1 / 1024
+	v20.y = pos.y * 0.0009765625f;
+	v20.z = pos.z * 0.0009765625f;
+
+	D3DXVECTOR4 clipCoords;
+	clipCoords.x = v20.x * matrix._11 + v20.y * matrix._21 + v20.z * matrix._31 + matrix._41;
+	clipCoords.y = v20.x * matrix._12 + v20.y * matrix._22 + v20.z * matrix._32 + matrix._42;
+	clipCoords.z = v20.x * matrix._13 + v20.y * matrix._23 + v20.z * matrix._33 + matrix._43;
+	clipCoords.w = v20.x * matrix._14 + v20.y * matrix._24 + v20.z * matrix._34 + matrix._44;
+
+	if (clipCoords.w < 0.1f)
+		return false;
+
+	D3DXVECTOR3 NDC;
+	NDC.x = clipCoords.x / clipCoords.w;
+	NDC.y = clipCoords.y / clipCoords.w;
+	NDC.z = clipCoords.z / clipCoords.w;
+
+	// بهینه‌سازی برای مختصات صفحه
+	screen.x = (ScreenCenterX * (1 + NDC.x));
+	screen.y = (ScreenCenterY * (1 - NDC.y));
+
+	return true;
+}
+
+VECTOR SkeletonScreen(VECTOR Rootpoz)
+{
+	VECTOR screen;
+	VECTOR screen2;
+	screen2.x = Rootpoz.x;
+	screen2.y = Rootpoz.z;
+	screen2.z = Rootpoz.y;
+	W2SForSkeleton(screen2, screen, TempMatrix);
+	return screen;
+}
+
+
+void Box3D(Vector RootPos, Vector Color, int Thickness)
+{
+	auto a1 = RootPos.x;
+	auto a2 = RootPos.z; //height
+	auto a3 = RootPos.y;
+	auto v7 = a1 - 31.5f; //width
+	auto v8 = a2 - 50.f;
+	auto v9 = a3 - 29.5f;
+	auto v10 = a1 + 27.5f; //width
+	auto v12 = a3 + 26.0f;
+	Vector line1, line2, line3, line4, line5, line6, line7, line8;
+	if (WorldToScreen(Vector(v7, v8, v9), line1, TempMatrix))
+	{
+		auto v4 = a2 + 40.5f;
+		auto v11 = a2 + 40.5f;
+		auto v13 = v4;
+		auto v14 = v4;
+		if (WorldToScreen(Vector(v10, v4, v12), line2, TempMatrix))
+		{
+			if (WorldToScreen(Vector(v10, v8, v9), line3, TempMatrix))
+			{
+				if (WorldToScreen(Vector(v7, v11, v9), line4, TempMatrix))
+				{
+					if (WorldToScreen(Vector(v7, v8, v12), line5, TempMatrix))
+					{
+						if (WorldToScreen(Vector(v7, v13, v12), line6, TempMatrix))
+						{
+							if (WorldToScreen(Vector(v10, v8, v12), line7, TempMatrix))
+							{
+								if (WorldToScreen(Vector(v10, v14, v9), line8, TempMatrix))
+								{
+									DrawLine(line1.x, line1.y, line4.x, line4.y, Color, Thickness);
+									DrawLine(line3.x, line3.y, line8.x, line8.y, Color, Thickness);
+									DrawLine(line7.x, line7.y, line2.x, line2.y, Color, Thickness);
+									DrawLine(line5.x, line5.y, line6.x, line6.y, Color, Thickness);
+
+									//Chan
+									DrawLine(line1.x, line1.y, line3.x, line3.y, Color, Thickness);
+									DrawLine(line3.x, line3.y, line7.x, line7.y, Color, Thickness);
+									DrawLine(line7.x, line7.y, line5.x, line5.y, Color, Thickness);
+									DrawLine(line5.x, line5.y, line1.x, line1.y, Color, Thickness);
+
+									//Dau
+									DrawLine(line4.x, line4.y, line8.x, line8.y, Color, Thickness);
+									DrawLine(line8.x, line8.y, line2.x, line2.y, Color, Thickness);
+									DrawLine(line2.x, line2.y, line6.x, line6.y, Color, Thickness);
+									DrawLine(line6.x, line6.y, line4.x, line4.y, Color, Thickness);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+
+
+
+
+
+
+
+
+
+void LAPDRWCRNbx(int X, int Y, int W, int H, Vector color, int thickness)
+{
+	float lineW = (W / 3);
+	float lineH = (H / 3);
+	ImU32 lineColor = ImGui::ColorConvertFloat4ToU32(ImVec4(color.x / 255.0f, color.y / 255.0f, color.z / 255.0f, 255));
+
+	ImDrawList* drawList = ImGui::GetOverlayDrawList();
+	drawList->AddLine(ImVec2(X, Y), ImVec2(X, Y + lineH), lineColor, thickness);
+	drawList->AddLine(ImVec2(X, Y), ImVec2(X + lineW, Y), lineColor, thickness);
+	drawList->AddLine(ImVec2(X + W - lineW, Y), ImVec2(X + W, Y), lineColor, thickness);
+	drawList->AddLine(ImVec2(X + W, Y), ImVec2(X + W, Y + lineH), lineColor, thickness);
+	drawList->AddLine(ImVec2(X, Y + H - lineH), ImVec2(X, Y + H), lineColor, thickness);
+	drawList->AddLine(ImVec2(X, Y + H), ImVec2(X + lineW, Y + H), lineColor, thickness);
+	drawList->AddLine(ImVec2(X + W - lineW, Y + H), ImVec2(X + W, Y + H), lineColor, thickness);
+	drawList->AddLine(ImVec2(X + W, Y + H - lineH), ImVec2(X + W, Y + H), lineColor, thickness);
+}
+
+
+void RenderZ() {
+	static ImVec4 textColor = ImVec4(1.0f, 0.2f, 0.2f, 1.0f); // Text color: Bright red
+	static ImVec4 bgColor = ImVec4(0.0f, 0.0f, 0.0f, 0.7f);   // Background color: Black with transparency
+	ImVec2 position = ImVec2(50, 20); // Text position
+	ImGui::SetNextWindowPos(position);
+
+	ImGui::Begin("MR33", nullptr,
+		ImGuiWindowFlags_NoTitleBar |
+		ImGuiWindowFlags_NoResize |
+		ImGuiWindowFlags_NoMove |
+		ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoInputs);
+
+	// متن‌ها
+	const char* mainText = "Mr33 VarKarjoo";
+	char fpsText[32];
+	snprintf(fpsText, sizeof(fpsText), "FPS: %.1f", ImGui::GetIO().Framerate);
+
+	// محاسبه اندازه متن
+	ImVec2 textSizeMain = ImGui::CalcTextSize(mainText);
+	ImVec2 textSizeFPS = ImGui::CalcTextSize(fpsText);
+
+	// عرض و ارتفاع پس‌زمینه
+	float padding = 10.0f; // Padding around text
+	float backgroundWidth = fmax(textSizeMain.x, textSizeFPS.x) + padding * 2;
+	float backgroundHeight = textSizeMain.y + textSizeFPS.y + padding * 3;
+
+	// رسم پس‌زمینه
+	ImGui::SetCursorPos(ImVec2(0, 0));
+	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	ImVec2 windowPos = ImGui::GetWindowPos();
+	drawList->AddRectFilled(
+		windowPos,
+		ImVec2(windowPos.x + backgroundWidth, windowPos.y + backgroundHeight),
+		ImGui::GetColorU32(bgColor));
+
+	// رسم متن اصلی
+	ImGui::SetCursorPos(ImVec2(padding, padding));
+	ImGui::PushStyleColor(ImGuiCol_Text, textColor);
+	ImGui::Text("%s", mainText);
+
+	// رسم FPS
+	ImGui::SetCursorPos(ImVec2(padding, padding + textSizeMain.y + padding / 2));
+	ImGui::Text("%s", fpsText);
+	ImGui::PopStyleColor();
+
+	ImGui::End();
+}
+
+bool visiblecheck;
+
+
+
+void InputHandler()
+{
+	for (int i = 0; i < 5; i++) ImGui::GetIO().MouseDown[i] = false;
+
+	int button = -1;
+	if (GetAsyncKeyState(VK_LBUTTON)) button = 0;
+
+	if (button != -1) ImGui::GetIO().MouseDown[button] = true;
+}
+
+HRESULT GenerateTexture32(IDirect3DDevice9* pD3Ddev, IDirect3DTexture9** ppD3Dtex, DWORD colour32)
+{
+	if (FAILED(pD3Ddev->CreateTexture(8, 8, 1, 0, D3DFMT_A4R4G4B4, D3DPOOL_MANAGED, ppD3Dtex, NULL)))
+		return E_FAIL;
+
+	WORD colour16 = ((WORD)((colour32 >> 28) & 0xF) << 12)
+		| (WORD)(((colour32 >> 20) & 0xF) << 8)
+		| (WORD)(((colour32 >> 12) & 0xF) << 4)
+		| (WORD)(((colour32 >> 4) & 0xF) << 0);
+
+	D3DLOCKED_RECT d3dlr;
+	(*ppD3Dtex)->LockRect(0, &d3dlr, 0, 0);
+	WORD* pDst16 = (WORD*)d3dlr.pBits;
+
+	for (int xy = 0; xy < 8 * 8; xy++)
+		*pDst16++ = colour16;
+
+	(*ppD3Dtex)->UnlockRect(0);
+
+	return S_OK;
+}
+#define MAX_MOUSE_RANGE 65535
+
+#include <Windows.h>
+
+void mousee(float x, float y, bool leftClick = false, bool rightClick = false, int wheelDelta = 0)
+{
+	// دریافت ابعاد صفحه نمایش
+	int screenWidth = GetSystemMetrics(SM_CXSCREEN);
+	int screenHeight = GetSystemMetrics(SM_CYSCREEN);
+
+	// تبدیل مختصات ورودی به مقیاس 0 تا 65535
+	LONG mappedX = (LONG)(x * (65535.0f / (float)screenWidth));
+	LONG mappedY = (LONG)(y * (65535.0f / (float)screenHeight));
+
+	// تنظیم ساختار INPUT برای ارسال رویداد موس
+	INPUT input = { 0 };
+	input.type = INPUT_MOUSE;
+	input.mi.dx = mappedX;
+	input.mi.dy = mappedY;
+	input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE; // حرکت موس با دقت بالا
+
+	// بررسی کلیک چپ موس
+	if (leftClick)
+	{
+		input.mi.dwFlags |= MOUSEEVENTF_LEFTDOWN;  // فشار دادن دکمه چپ موس
+		SendInput(1, &input, sizeof(INPUT));
+		ZeroMemory(&input, sizeof(INPUT));
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_LEFTUP;    // رها کردن دکمه چپ موس
+	}
+
+	// بررسی کلیک راست موس
+	if (rightClick)
+	{
+		input.mi.dwFlags |= MOUSEEVENTF_RIGHTDOWN;  // فشار دادن دکمه راست موس
+		SendInput(1, &input, sizeof(INPUT));
+		ZeroMemory(&input, sizeof(INPUT));
+		input.type = INPUT_MOUSE;
+		input.mi.dwFlags = MOUSEEVENTF_RIGHTUP;    // رها کردن دکمه راست موس
+	}
+
+	// بررسی چرخ موس
+	if (wheelDelta != 0)
+	{
+		input.mi.dwFlags |= MOUSEEVENTF_WHEEL;  // حرکت چرخ موس
+		input.mi.mouseData = wheelDelta;        // مقدار چرخش چرخ موس
+		SendInput(1, &input, sizeof(INPUT));
+	}
+
+	// ارسال رویداد حرکت موس
+	SendInput(1, &input, sizeof(INPUT));
+}
+
+
+
+static int local_size = 4;
+static int enemy_size = 4;
+
+Vector RootPos;
+Vector ScreenF;
+
+Vector local;
+Vector enemy;
+
+float LAPTDGRTRDN(float degree)
+{
+	return degree * (M_PI / 180);
+}
+
+
+void LApangrtn(const Vector& angles, Vector* forward)
+{
+	float	sp, sy, cp, cy;
+
+	sy = sin(LAPTDGRTRDN(angles.y));
+	cy = cos(LAPTDGRTRDN(angles.y));
+
+	sp = sin(LAPTDGRTRDN(angles.x));
+	cp = cos(LAPTDGRTRDN(angles.x));
+
+	forward->x = cp * cy;
+	forward->y = cp * sy;
+	forward->z = -sp;
+}
+
+Vector ViewAngles(uint32_t Entity)
+{
+	return readmem<Vector>(Entity + 0x3E8);// X: Yaw | Y: Pitch
+}
+
+static void DrawCircleFilled(int x, int y, int radius, RGBA* color, int segments)
+{
+	ImGui::GetOverlayDrawList()->AddCircleFilled(ImVec2(x, y), radius, ImGui::ColorConvertFloat4ToU32(ImVec4(color->R / 255.0, color->G / 255.0, color->B / 255.0, color->A / 255.0)), segments);
+}
+
+void DrawColoredRect(int x, int y, int w, int h, Vector color, int thickness)
+{
+	ImGui::GetOverlayDrawList()->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), ImGui::ColorConvertFloat4ToU32(ImVec4(color.x / 255.0, color.y / 255.0, color.z / 255.0, 255)), 3.f, 0, thickness);
+}
+
+D3DXVECTOR2 WorldRadar(Vector srcPos, Vector distPos, float yaw, float radarX, float radarY, float size)
+{
+	auto cosYaw = cos(DegreeToRadian(-yaw));
+	auto sinYaw = sin(DegreeToRadian(-yaw));
+
+	auto deltaX = srcPos.x - distPos.x;
+	auto deltaY = srcPos.y - distPos.y;
+
+	auto locationX = (float)(deltaY * cosYaw + deltaX * sinYaw) / 75.f;
+	auto locationY = (float)(deltaX * cosYaw - deltaY * sinYaw) / 75.f;
+
+	if (locationX > (size - 2.f))
+		locationX = (size - 2.f);
+	else if (locationX < -(size - 2.f))
+		locationX = -(size - 2.f);
+
+	if (locationY > (size - 6.f))
+		locationY = (size - 6.f);
+	else if (locationY < -(size - 6.f))
+		locationY = -(size - 6.f);
+
+	return D3DXVECTOR2((int)(locationX + radarX), (int)(locationY + radarY));
+}
+
+
+void DrawRadar(Vector LocalPos, Vector EntityPos, RGBA* EntityColor)
+{
+	auto radar_posX = pRadar.x + 135;
+	auto radar_posY = pRadar.y + 135;
+
+	auto Radar2D = WorldRadar(LocalPos, EntityPos, ViewAngles(LocalPlayer).x, radar_posX, radar_posY, 135.f);// radar pos
+	DrawCircleFilled(Radar2D.x, Radar2D.y, enemy_size, EntityColor, 10);
+}
+
+void DrawESPBox(Vector Head, Vector Foot, Vector dwColor)
+{
+	Vector Box = Head - Foot;
+
+	if (Box.y < 0)
+		Box.y *= -1;
+
+	int BoxWidth = (int)Box.y / 2;
+
+	int DrawX = (int)Head.x - (BoxWidth / 2);
+	int DrawY = (int)Head.y;
+
+	DrawColoredRect(DrawX, DrawY, BoxWidth, (int)Box.y, dwColor, 1);
+}
+
+void LoopMatrix()
+{
+	uint32_t matrix_ptr = *(uint32_t*)(AckBase + 0x243F8C); //5916C0 //0x246FF4
+
+	while (true)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		D3DXMATRIX Draw = *(D3DXMATRIX*)(matrix_ptr);
+		if (Draw._44 != 0.0f)
+			TempMatrix = Draw;
+		else
+			Draw = TempMatrix;
+	}
+}
+
+static void VectorAngles(const Vector& forward, Vector& angles)
+{
+	if (forward.y == 0.0f && forward.x == 0.0f)
+	{
+		angles.x = (forward.z > 0.0f) ? 75.0f : -75.0f; // Pitch (up/down)
+		angles.y = 0.0f;  //yaw left/right
+	}
+	else
+	{
+		angles.x = atan2(forward.z, forward.Length2D()) * -180 / M_PI;
+		angles.y = atan2(forward.y, forward.x) * 180 / M_PI;
+
+		if (angles.y > 75)
+			angles.y -= 180;
+		else if (angles.y < 75)
+			angles.y += 180;
+		else if (angles.y == 75)
+			angles.y = 0;
+
+	}
+	angles.z = 0.0f;
+}
+
+DWORD pent;
+
+Vector Angle(DWORD pEntity)
+{
+	Vector angle = readmem<Vector>(pEntity + 0x3E8);
+	return angle;
+}
+
+Vector GetCameraPos(DWORD localplayer)
+{
+	auto pos = readmem<Vector>(localplayer + 0x3DC);
+	Vector locall;
+	WorldToScreen(Vector((float)pos.x, (float)pos.z, (float)pos.y), locall, TempMatrix);
+	return locall;
+}
+
+Vector localposs;
+DWORD ANetBase;
+static Vector CalcAngle(Vector src, Vector dst)
+{
+	Vector angles;
+	Vector delta = src - dst;
+	VectorAngles(delta, angles);
+	return Vector(angles.y, angles.x, angles.z);
+}
+
+void SetViewAngle(Vector angle)
+{
+	__try
+	{
+		writemem(LocalPlayer + 0x3E8, angle, sizeof(angle));
+	}
+	__except (1) {}
+}
+
+#define IGNORE_ME 	(1<<0)
+#define IGNORE_YOU	(1<<1)
+#define IGNORE_PASSABLE (1<<2)
+#define IGNORE_PASSENTS (1<<3)
+#define IGNORE_MODELS	(1<<4)
+#define IGNORE_SPRITES	(1<<5)
+#define IGNORE_CONTENT  (1<<6)
+#define IGNORE_MAPS	(1<<7)
+#define IGNORE_WORLD	(1<<8)
+#define ACTIVATE_SHOOT	(1<<10)
+#define NOFOG (1<<20)
+inline var _VAR(double f) { return (var)(f * (1 << 10)); }
+
+VECTOR bHead = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bSpine2 = { _VAR(0), _VAR(0), _VAR(0) }; // omurga başlangıcı
+VECTOR bSpine = { _VAR(0), _VAR(0), _VAR(0) }; // omurga bitişi
+VECTOR bPelvis = { _VAR(0), _VAR(0), _VAR(0) };
+
+VECTOR bR_UpArm = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bR_ForeArm = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bR_Hand = { _VAR(0), _VAR(0), _VAR(0) };
+
+VECTOR bR_Thigh = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bR_Calf = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bR_Foot = { _VAR(0), _VAR(0), _VAR(0) };
+
+VECTOR bL_UpArm = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bL_ForeArm = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bL_Hand = { _VAR(0), _VAR(0), _VAR(0) };
+
+VECTOR bL_Thigh = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bL_Calf = { _VAR(0), _VAR(0), _VAR(0) };
+VECTOR bL_Foot = { _VAR(0), _VAR(0), _VAR(0) };
+
+inline float _FLOAT(var x) { return ((float)x) / (1 << 10); }	// var -> float
+struct BoneData
+{
+	VECTOR Head;
+	VECTOR Spine2;
+	VECTOR Spine;
+	VECTOR Pelvis;
+
+	VECTOR L_UpArm;
+	VECTOR L_ForeArm;
+	VECTOR L_Hand;
+	VECTOR R_UpArm;
+	VECTOR R_ForeArm;
+	VECTOR R_Hand;
+
+	VECTOR L_Thigh;
+	VECTOR L_Calf;
+	VECTOR L_Foot;
+	VECTOR R_Thigh;
+	VECTOR R_Calf;
+	VECTOR R_Foot;
+};
+
+
+void loop()
+{
+	{
+		pent = ent_next(NULL);
+		while (pent)
+		{
+			HandleHotkeysTab4();
+			ApplyFeatures();
+
+			pent = ent_next(pent); //get entity offsets
+			if (pent != NULL)
+			{
+				auto dwEntityHandle = readmem<uint32_t>(pent + 0xC);
+
+				if (dwEntityHandle != NULL)
+				{
+					const char* entity_handle = (const char*)(dwEntityHandle);
+
+#define isLocalPlayer ((strstr(entity_handle, "FPS_")) && (strstr(entity_handle, "MESH.M")))
+#define ZulaTeam (strstr(entity_handle, "CHAR_HALIL") || strstr(entity_handle, "CHAR_CEMAL") || strstr(entity_handle, "CHAR_AZAD") || strstr(entity_handle, "CHAR_DAYI") || strstr(entity_handle, "CHAR_TAHIR") || strstr(entity_handle, "CHAR_CETIN") || strstr(entity_handle, "CHAR_SPIDERF") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_SAMIL") || strstr(entity_handle, "CHAR_CUMALI") || strstr(entity_handle, "KADIN") || strstr(entity_handle, "CHAR_BAHRAM") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_ALMANCI") || strstr(entity_handle, "CHAR_SALAH") || strstr(entity_handle, "CHAR_LEYLA") || strstr(entity_handle, "CHAR_HALIL_HED") || strstr(entity_handle, "CHAR_CEMAL_HED") || strstr(entity_handle, "CHAR_AZAD_HED") || strstr(entity_handle, "CHAR_DAYI_HED") || strstr(entity_handle, "CHAR_TAHIR_HED") || strstr(entity_handle, "CHAR_CETIN_HED") || strstr(entity_handle, "CHAR_OSMAN_HED") || strstr(entity_handle, "CHAR_SAMIL_HED") || strstr(entity_handle, "CHAR_CUMALI_HED") || strstr(entity_handle, "KADIN_HED") || strstr(entity_handle, "CHAR_BAHRAM_HED") || strstr(entity_handle, "CHAR_ALMANCI_HED") || strstr(entity_handle, "CHAR_SALAH_HED") || strstr(entity_handle, "CHAR_SPIDERF_HED")) // CHAR_SPIDERF
+#define GladioTeam (strstr(entity_handle, "CHAR_AZER") || strstr(entity_handle, "CHAR_PIERRE") || strstr(entity_handle, "CHAR_BOB") || strstr(entity_handle, "CHAR_AVI") || strstr(entity_handle, "CHAR_EDWARD") || strstr(entity_handle, "CHAR_GEORGE") || strstr(entity_handle, "CHAR_IVAN") || strstr(entity_handle, "CHAR_JACK") || strstr(entity_handle, "CHAR_ROSA") || strstr(entity_handle, "CHAR_PABLO") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_XENO") || strstr(entity_handle, "CHAR_ASYALI") || strstr(entity_handle, "CHAR_KIERA") || strstr(entity_handle, "CHAR_AZER_HED") || strstr(entity_handle, "CHAR_PIERRE_HED") || strstr(entity_handle, "CHAR_BOB_HED") || strstr(entity_handle, "CHAR_AVI_HED") || strstr(entity_handle, "CHAR_EDWARD_HED") || strstr(entity_handle, "CHAR_GEORGE_HED") || strstr(entity_handle, "CHAR_IVAN_HED") || strstr(entity_handle, "CHAR_JACK_HED") || strstr(entity_handle, "CHAR_ROSA_HED") || strstr(entity_handle, "CHAR_PABLO_HED") || strstr(entity_handle, "CHAR_MILLA_HED") || strstr(entity_handle, "CHAR_XENO_HED") || strstr(entity_handle, "CHAR_ASYALI_HED"))
+#define BombModels strstr(entity_handle, "SIL_BS_M18_MESH") || strstr(entity_handle, "SIL_BG_DUALK4_MESH") || strstr(entity_handle, "SIL_BS_TRP90_MESH") || strstr(entity_handle, "SIL_BF_M84_MESH") || strstr(entity_handle, "SIL_BG_M61_MESH") || strstr(entity_handle, "SIL_BG_C4KUMANDA_MESH") || strstr(entity_handle, "SIL_BG_MK3_MESH") || strstr(entity_handle, "SIL_BG_MK2_MESH")
+
+					if (entity_handle)
+					{
+
+
+						RootPos = readmem<Vector>(pent + 0x3DC);
+						ScreenF = CreateScreen(RootPos);
+
+						if (bombesp)
+						{
+							if (BombModels)
+							{
+								if (ScreenF.x != 0 || ScreenF.y != 0)
+								{
+									ImGui::GetOverlayDrawList()->AddText(ImVec2(ScreenF.x, ScreenF.y), ImColor(255, 35, 35), "Bomb!!");//sol yazı
+								}
+							}
+						}
+
+						if (nosmoke)
+						{
+							if (strstr(entity_handle, "SMOKE") && strstr(entity_handle, "SPRITE") && strstr(entity_handle, ".DDS"))
+							{
+								*(Vector*)(pent + 0x3DC) = { 999.f, 999.f, 999.f };
+							}
+						}
+
+						if (isLocalPlayer)
+						{
+							LocalPlayer = pent;
+						}
+
+						Vector LocalPos = readmem<Vector>(LocalPlayer + 0x3DC);
+						Vector LocalScreen = CreateScreen(LocalPos);
+
+
+						if (strstr(entity_handle, "CHAR") && (strstr(entity_handle, "ME") || strstr(entity_handle, "HED")))
+						{
+							vec_for_bone(&bPelvis, pent, (char*)"Bip01 Pelvis");
+							vec_for_bone(&bHead, pent, (char*)"Bip01 Head");
+							vec_for_bone(&bSpine, pent, (char*)"Bip01 Spine");
+							vec_for_bone(&bSpine2, pent, (char*)"Bip01 Spine2");
+							vec_for_bone(&bL_Hand, pent, (char*)"Bip01 L Hand");
+							vec_for_bone(&bL_Foot, pent, (char*)"Bip01 L Foot");
+							vec_for_bone(&bL_Calf, pent, (char*)"Bip01 L Calf");
+							vec_for_bone(&bL_Thigh, pent, (char*)"Bip01 L Thigh");
+							vec_for_bone(&bL_UpArm, pent, (char*)"Bip01 L UpperArm");
+							vec_for_bone(&bL_ForeArm, pent, (char*)"Bip01 L Forearm");
+							vec_for_bone(&bR_UpArm, pent, (char*)"Bip01 R UpperArm");
+							vec_for_bone(&bR_ForeArm, pent, (char*)"Bip01 R Forearm");
+							vec_for_bone(&bR_Hand, pent, (char*)"Bip01 R Hand");
+							vec_for_bone(&bR_Thigh, pent, (char*)"Bip01 R Thigh");
+							vec_for_bone(&bR_Calf, pent, (char*)"Bip01 R Calf");
+							vec_for_bone(&bR_Foot, pent, (char*)"Bip01 R Foot");
+
+							int die = readmem<int>(readmem<DWORD>(readmem<DWORD>((uintptr_t)pent + 0x4) + 0x4) + 0x34);
+							int DieCustom = readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>((uintptr_t)pent + 0x4) + 0x4) + 0x4) + 0x34);
+
+							BYTE ctrl = *(BYTE*)(*(DWORD*)(*(DWORD*)(pent + 0x4) + 0x4) + 0x10D);
+							if (die == 67109120 || DieCustom == 67109120) // 
+							{
+
+								float distance = LocalPos.DistTo(RootPos) / 100.f;
+								char xdist[64];
+								sprintf_s(xdist, "%.fm", distance);
+
+								if (isLocalPlayer)
+								{
+									LocalPlayer = pent;
+								}
+
+								Vector RootPos = readmem<Vector>(pent + 0x3DC);
+
+								Vector vRoot;
+								WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), vRoot, TempMatrix);
+
+								Vector aimpos = readmem<Vector>(pent + 0x3DC);
+								Vector vHead, vFoot, vNeckk, rThigh;
+
+								if (WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z + 32.f, (float)RootPos.y), vHead, TempMatrix) &&
+									WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z - 30.f, (float)RootPos.y), vFoot, TempMatrix) &&
+									WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z + 23.f, (float)RootPos.y), vNeckk, TempMatrix) &&
+									WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z - 30.f, (float)RootPos.y), vFoot, TempMatrix)) {
+
+
+									float BoxHeight = vFoot.y - vHead.y;
+									float BoxWidth = BoxHeight / 2.4f;
+
+									float x1 = vHead.x - (BoxWidth / 2.f);
+									float y1 = vHead.y;
+									float x2 = x1 + BoxWidth;
+									float y2 = y1 + BoxHeight;
+
+
+
+
+									if (EspBox2D)
+									{
+										if (esptypee == 0)
+										{
+											if (Zula)
+											{
+												if (ZulaTeam)
+												{
+													DrawESPBox(vHead, vFoot, Vector(255 * esprenk.x, 255 * esprenk.y, 255 * esprenk.z));
+												}
+											}
+											if (Gladyo)
+											{
+												if (GladioTeam)
+												{
+													DrawESPBox(vHead, vFoot, Vector(255 * esprenkg.x, 255 * esprenkg.y, 255 * esprenkg.z));
+												}
+											}
+										}
+
+										if (esptypee == 1) //megacheat esp xd
+										{
+											if (Zula)
+											{
+												if (ZulaTeam)
+												{
+													Box3D(RootPos, Vector(255 * esprenk.x, 255 * esprenk.y, 255 * esprenk.z), 0.6);
+												}
+											}
+
+											if (Gladyo)
+											{
+												if (GladioTeam)
+												{
+													Box3D(RootPos, Vector(255 * esprenkg.x, 255 * esprenkg.y, 255 * esprenkg.z), 0.6);
+												}
+											}
+										}
+
+
+
+										if (esptypee == 2)
+										{
+											Vector head2 = RootPos;
+
+											Vector zero_r = Vector(RootPos.x, RootPos.y, RootPos.z - 52);
+											Vector head_r = Vector(head2.x, head2.y, head2.z + 40);
+
+											Vector zero_w2s_r = CreateScreen(zero_r);
+											Vector head_w2s_r = CreateScreen(head_r);
+
+											float BoxHeight = zero_w2s_r.y - head_w2s_r.y;
+											float BoxWidth = BoxHeight / 2.f;
+
+											if (Zula)
+											{
+												if (ZulaTeam)
+												{
+													LAPDRWCRNbx(zero_w2s_r.x - (BoxWidth / 2), head_w2s_r.y, BoxWidth, BoxHeight, Vector(255 * esprenk.x, 255 * esprenk.y, 255 * esprenk.z), 0.6f);
+												}
+											}
+
+											if (Gladyo)
+											{
+												if (GladioTeam)
+												{
+													LAPDRWCRNbx(zero_w2s_r.x - (BoxWidth / 2), head_w2s_r.y, BoxWidth, BoxHeight, Vector(255 * esprenkg.x, 255 * esprenkg.y, 255 * esprenkg.z), 0.6f);
+												}
+											}
+										}
+									}
+
+									if (espline)
+									{
+										ImVec4 redColor = ImVec4(1.0f, 0.0f, 0.0f, 1.0f);  // R=1, G=0, B=0, A=1
+										ImVec4 greenColor = ImVec4(0.0f, 1.0f, 0.0f, 1.0f);  // R=0, G=1, B=0, A=1
+
+										Vector redcol = Vector(255 * redColor.x, 255 * redColor.y, 255 * redColor.z);
+										Vector greencol = Vector(255 * greenColor.x, 255 * greenColor.y, 255 * greenColor.z);
+
+										if (Zula)
+										{
+											if (ZulaTeam)
+											{
+												DrawLine(ScreenCenterX, ScreenCenterY + ScreenCenterY, vFoot.x, vFoot.y - 3.5f, Vector(255 * esplinerenk.x, 255 * esplinerenk.y, 255 * esplinerenk.z), 0.6);
+											}
+										}
+
+										if (Gladyo)
+										{
+											if (GladioTeam)
+											{
+												DrawLine(ScreenCenterX, ScreenCenterY + ScreenCenterY, vFoot.x, vFoot.y - 3.5f, Vector(255 * esplinerenkg.x, 255 * esplinerenkg.y, 255 * esplinerenkg.z), 0.6);
+											}
+										}
+									}
+
+									if (espdistance)
+									{
+										
+
+										if (Zula)
+										{
+											if (ZulaTeam)
+											{
+												ImGui::GetOverlayDrawList()->AddText(ImVec2((vHead.x - 19.f) - (strlen(xdist) * 7 / 2), vHead.y + 29.f), ImColor(35, 255, 35), xdist);
+											}
+										}
+
+										if (Gladyo)
+										{
+											if (GladioTeam)
+											{
+												ImGui::GetOverlayDrawList()->AddText(ImVec2((vHead.x - 19.f) - (strlen(xdist) * 7 / 2), vHead.y + 29.f), ImColor(35, 255, 35), xdist);
+											}
+										}
+									}
+
+									if (antiping) {
+										ANetBase = (DWORD)GetModuleHandleA("ANet.dll");
+										*(int*)(ANetBase + 0x2A4D4) = 0;
+									}
+
+									if (radar)
+									{
+
+										ImVec4 silverwhitee = ImVec4(236 / 255.0f, 236 / 255.0f, 236 / 255.0f, 200 / 255.0f);
+
+										Vector silverwhitee_ = Vector(255 * silverwhitee.x, 255 * silverwhitee.y, 255 * silverwhitee.z);
+
+										static ImVec2 radarPosition = ImVec2(pRadar.x, pRadar.y);  // Radarın başlangıç konumu
+
+										if (ImGui::IsMouseDragging(0))  // Fare sol tuşu ile sürükleniyor mu kontrolü
+										{
+											ImVec2 delta = ImGui::GetIO().MouseDelta;
+											radarPosition.x += delta.x;
+											radarPosition.y += delta.y;
+										}
+
+										pRadar.x = radarPosition.x;
+										pRadar.y = radarPosition.y;
+
+										if (radartype == 0)
+										{
+											ImGui::GetOverlayDrawList()->AddRect(ImVec2(pRadar.x, pRadar.y), ImVec2(pRadar.x + 270, pRadar.y + 270), ImGui::ColorConvertFloat4ToU32(ImVec4(255, 255, 255, 255)), 2);
+											auto radar_posX = pRadar.x + 135;
+											auto radar_posY = pRadar.y + 135;
+											DrawLine(radar_posX, radar_posY, radar_posX, radar_posY + 135, silverwhitee_, 1);
+											DrawLine(radar_posX, radar_posY, radar_posX, radar_posY - 135, silverwhitee_, 1);
+											DrawLine(radar_posX, radar_posY, radar_posX + 135, radar_posY, silverwhitee_, 1);
+											DrawLine(radar_posX, radar_posY, radar_posX - 135, radar_posY, silverwhitee_, 1);
+											DrawCircleFilled(radar_posX + 0.50f, radar_posY, local_size, &DarkYellow, 50);
+										}
+
+										if (radartype == 1)
+										{
+											float radius = 135.0f;
+											float radar_posX = pRadar.x + radius;
+											float radar_posY = pRadar.y + radius;
+
+											ImVec2 center(radar_posX, radar_posY);
+											ImGui::GetOverlayDrawList()->AddCircle(center, radius, ImGui::ColorConvertFloat4ToU32(ImVec4(255, 255, 255, 255)), 32, 1.0f);
+
+											DrawLine(radar_posX, radar_posY, radar_posX, radar_posY + radius, silverwhitee_, 1);
+											DrawLine(radar_posX, radar_posY, radar_posX, radar_posY - radius, silverwhitee_, 1);
+											DrawLine(radar_posX, radar_posY, radar_posX + radius, radar_posY, silverwhitee_, 1);
+											DrawLine(radar_posX, radar_posY, radar_posX - radius, radar_posY, silverwhitee_, 1);
+											DrawCircleFilled(radar_posX + 0.50f, radar_posY, local_size, &DarkYellow, 50);
+										}
+
+										if (Zula)
+										{
+											if (radarcolint == 0)
+											{
+												if (ZulaTeam)
+												{
+													DrawRadar(LocalPos, RootPos, &red);
+												}
+											}
+
+											if (radarcolint == 1)
+											{
+												if (ZulaTeam)
+												{
+													DrawRadar(LocalPos, RootPos, &green);
+												}
+											}
+
+											if (radarcolint == 2)
+											{
+												if (ZulaTeam)
+												{
+													DrawRadar(LocalPos, RootPos, &blue);
+												}
+											}
+										}
+
+
+										if (Gladyo)
+										{
+											if (radarcolint2 == 0)
+											{
+												if (GladioTeam)
+												{
+													DrawRadar(LocalPos, RootPos, &red);
+												}
+											}
+
+											if (radarcolint2 == 1)
+											{
+												if (GladioTeam)
+												{
+													DrawRadar(LocalPos, RootPos, &green);
+												}
+											}
+
+											if (radarcolint2 == 2)
+											{
+												if (GladioTeam)
+												{
+													DrawRadar(LocalPos, RootPos, &blue);
+												}
+											}
+										}
+									}
+
+									if (espskeleton)
+									{
+										// برای هر کاراکتر یک ساختار مجزا
+										BoneData bones;
+
+										// استخوان‌ها را جداگانه می‌گیریم:
+										vec_for_bone(&bones.Head, pent, (char*)"Bip01 Head");
+										vec_for_bone(&bones.Spine2, pent, (char*)"Bip01 Spine2");
+										vec_for_bone(&bones.Spine, pent, (char*)"Bip01 Spine");
+										vec_for_bone(&bones.Pelvis, pent, (char*)"Bip01 Pelvis");
+
+										vec_for_bone(&bones.L_UpArm, pent, (char*)"Bip01 L UpperArm");
+										vec_for_bone(&bones.L_ForeArm, pent, (char*)"Bip01 L Forearm");
+										vec_for_bone(&bones.L_Hand, pent, (char*)"Bip01 L Hand");
+										vec_for_bone(&bones.R_UpArm, pent, (char*)"Bip01 R UpperArm");
+										vec_for_bone(&bones.R_ForeArm, pent, (char*)"Bip01 R Forearm");
+										vec_for_bone(&bones.R_Hand, pent, (char*)"Bip01 R Hand");
+
+										vec_for_bone(&bones.L_Thigh, pent, (char*)"Bip01 L Thigh");
+										vec_for_bone(&bones.L_Calf, pent, (char*)"Bip01 L Calf");
+										vec_for_bone(&bones.L_Foot, pent, (char*)"Bip01 L Foot");
+										vec_for_bone(&bones.R_Thigh, pent, (char*)"Bip01 R Thigh");
+										vec_for_bone(&bones.R_Calf, pent, (char*)"Bip01 R Calf");
+										vec_for_bone(&bones.R_Foot, pent, (char*)"Bip01 R Foot");
+
+										// حالا این استخوان‌ها را تبدیل به مختصات صفحه می‌کنیم
+										VECTOR vHead = SkeletonScreen(bones.Head);
+										VECTOR vSpine2 = SkeletonScreen(bones.Spine2);
+										VECTOR vSpine = SkeletonScreen(bones.Spine);
+										VECTOR vPelvis = SkeletonScreen(bones.Pelvis);
+
+										VECTOR vL_UpArm = SkeletonScreen(bones.L_UpArm);
+										VECTOR vL_ForeArm = SkeletonScreen(bones.L_ForeArm);
+										VECTOR vL_Hand = SkeletonScreen(bones.L_Hand);
+										VECTOR vR_UpArm = SkeletonScreen(bones.R_UpArm);
+										VECTOR vR_ForeArm = SkeletonScreen(bones.R_ForeArm);
+										VECTOR vR_Hand = SkeletonScreen(bones.R_Hand);
+
+										VECTOR vL_Thigh = SkeletonScreen(bones.L_Thigh);
+										VECTOR vL_Calf = SkeletonScreen(bones.L_Calf);
+										VECTOR vL_Foot = SkeletonScreen(bones.L_Foot);
+										VECTOR vR_Thigh = SkeletonScreen(bones.R_Thigh);
+										VECTOR vR_Calf = SkeletonScreen(bones.R_Calf);
+										VECTOR vR_Foot = SkeletonScreen(bones.R_Foot);
+
+										// حالا بر اساس تیم رنگ مناسب رسم کنیم:
+										if (Zula && ZulaTeam)
+										{
+											// Head -> Spine2 -> Spine -> Pelvis
+											DrawLine(vHead.x, vHead.y, vSpine2.x, vSpine2.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vSpine2.x, vSpine2.y, vSpine.x, vSpine.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vSpine.x, vSpine.y, vPelvis.x, vPelvis.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+
+											// دست چپ
+											DrawLine(vSpine2.x, vSpine2.y, vL_UpArm.x, vL_UpArm.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vL_UpArm.x, vL_UpArm.y, vL_ForeArm.x, vL_ForeArm.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vL_ForeArm.x, vL_ForeArm.y, vL_Hand.x, vL_Hand.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+
+											// دست راست
+											DrawLine(vSpine2.x, vSpine2.y, vR_UpArm.x, vR_UpArm.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vR_UpArm.x, vR_UpArm.y, vR_ForeArm.x, vR_ForeArm.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vR_ForeArm.x, vR_ForeArm.y, vR_Hand.x, vR_Hand.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+
+											// پای چپ
+											DrawLine(vPelvis.x, vPelvis.y, vL_Thigh.x, vL_Thigh.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vL_Thigh.x, vL_Thigh.y, vL_Calf.x, vL_Calf.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vL_Calf.x, vL_Calf.y, vL_Foot.x, vL_Foot.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+
+											// پای راست
+											DrawLine(vPelvis.x, vPelvis.y, vR_Thigh.x, vR_Thigh.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vR_Thigh.x, vR_Thigh.y, vR_Calf.x, vR_Calf.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+											DrawLine(vR_Calf.x, vR_Calf.y, vR_Foot.x, vR_Foot.y, Vector(255 * skeletonrenk.x, 255 * skeletonrenk.y, 255 * skeletonrenk.z), 1.4f);
+										}
+										else if (Gladyo && GladioTeam)
+										{
+											// کد مشابه برای تیم گلادیو با رنگ skeletonrenkg
+											DrawLine(vHead.x, vHead.y, vSpine2.x, vSpine2.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vSpine2.x, vSpine2.y, vSpine.x, vSpine.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vSpine.x, vSpine.y, vPelvis.x, vPelvis.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+
+											DrawLine(vSpine2.x, vSpine2.y, vL_UpArm.x, vL_UpArm.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vL_UpArm.x, vL_UpArm.y, vL_ForeArm.x, vL_ForeArm.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vL_ForeArm.x, vL_ForeArm.y, vL_Hand.x, vL_Hand.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+
+											DrawLine(vSpine2.x, vSpine2.y, vR_UpArm.x, vR_UpArm.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vR_UpArm.x, vR_UpArm.y, vR_ForeArm.x, vR_ForeArm.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vR_ForeArm.x, vR_ForeArm.y, vR_Hand.x, vR_Hand.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+
+											DrawLine(vPelvis.x, vPelvis.y, vL_Thigh.x, vL_Thigh.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vL_Thigh.x, vL_Thigh.y, vL_Calf.x, vL_Calf.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vL_Calf.x, vL_Calf.y, vL_Foot.x, vL_Foot.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+
+											DrawLine(vPelvis.x, vPelvis.y, vR_Thigh.x, vR_Thigh.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vR_Thigh.x, vR_Thigh.y, vR_Calf.x, vR_Calf.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+											DrawLine(vR_Calf.x, vR_Calf.y, vR_Foot.x, vR_Foot.y, Vector(255 * skeletonrenkg.x, 255 * skeletonrenkg.y, 255 * skeletonrenkg.z), 1.4f);
+										}
+									}
+
+									if (EspAntenna)
+									{
+										// اگر آنتن فعال است، برای تیم زولا و گلادیو رسم کند
+										if (Zula && ZulaTeam)
+										{
+											// 1) گرفتن استخوان سر
+											VECTOR bHead = { 0 };
+											vec_for_bone(&bHead, pent, (char*)"Bip01 Head");
+
+											// 2) مختصات دو بعدی سر
+											VECTOR vHead = SkeletonScreen(bHead);
+											if (vHead.x != 0.f || vHead.y != 0.f) // اگر معتبر است
+											{
+												// 3) نقطه‌ای بالای سر (مثلا 100 واحد بالاتر)
+												VECTOR bSky = { bHead.x, bHead.y, bHead.z + _VAR(10000.f) };
+												VECTOR vSky = SkeletonScreen(bSky);
+												if (vSky.x != 0.f || vSky.y != 0.f)
+												{
+													// 4) رسم خط از سر تا نقطه بالاتر (آسمان)
+													DrawLine(vHead.x, vHead.y,
+														vSky.x, vSky.y,
+														Vector(255 * esprenk.x, 255 * esprenk.y, 255 * esprenk.z),
+														1.2f); // ضخامت خط
+												}
+											}
+										}
+										else if (Gladyo && GladioTeam)
+										{
+											// همان کار برای گلادیو
+											VECTOR bHead = { 0 };
+											vec_for_bone(&bHead, pent, (char*)"Bip01 Head");
+
+											VECTOR vHead = SkeletonScreen(bHead);
+											if (vHead.x != 0.f || vHead.y != 0.f)
+											{
+												VECTOR bSky = { bHead.x, bHead.y, bHead.z + _VAR(10000.f) };
+												VECTOR vSky = SkeletonScreen(bSky);
+												if (vSky.x != 0.f || vSky.y != 0.f)
+												{
+													DrawLine(vHead.x, vHead.y,
+														vSky.x, vSky.y,
+														Vector(255 * esprenkg.x, 255 * esprenkg.y, 255 * esprenkg.z),
+														1.2f);
+												}
+											}
+										}
+									}
+
+									if (lookdirection)
+									{
+										Vector view_angle = ViewAngles(pent);
+										VECTOR foot = SkeletonScreen(bL_Foot);
+										VECTOR head = SkeletonScreen(bHead);
+										float boxwheightorg = foot.y - head.y;
+										float boxwidthtorg = boxwheightorg / 2.4f;
+
+										if (Zula)
+										{
+											if (ZulaTeam)
+											{
+												Vector test2, headpos;
+
+												headpos.x = bHead.x * 0.0009765625;
+												headpos.y = bHead.y * 0.0009765625;
+												headpos.z = bHead.z * 0.0009765625;
+
+												LApangrtn(view_angle, &test2);
+												test2.x *= 120;
+												test2.y *= 120;
+												test2.z *= 120;
+
+												Vector end = headpos + test2;
+												Vector test1, test3;
+												test1 = CreateScreen(headpos);
+												test3 = CreateScreen(end);
+
+												ImGui::GetOverlayDrawList()->AddLine(ImVec2(test1.x, test1.y), ImVec2(test3.x, test3.y), ImGui::GetColorU32({ 0.0f, 1.0f, 0.0f, 1.0f }), 1.f);
+												ImGui::GetOverlayDrawList()->AddCircle(ImVec2(test3.x, test3.y), boxwidthtorg / 6, ImGui::GetColorU32({ 0.33f, 0.33f, 0.33f, 1.f }), 32, 2.f);
+											}
+										}
+
+										if (Gladyo)
+										{
+											if (GladioTeam)
+											{
+												Vector test2, headpos;
+
+												headpos.x = bHead.x * 0.0009765625;
+												headpos.y = bHead.y * 0.0009765625;
+												headpos.z = bHead.z * 0.0009765625;
+
+												LApangrtn(view_angle, &test2);
+												test2.x *= 120;
+												test2.y *= 120;
+												test2.z *= 120;
+
+												Vector end = headpos + test2;
+												Vector test1, test3;
+												test1 = CreateScreen(headpos);
+												test3 = CreateScreen(end);
+
+												ImGui::GetOverlayDrawList()->AddLine(ImVec2(test1.x, test1.y), ImVec2(test3.x, test3.y), ImGui::GetColorU32({ 0.0f, 1.0f, 0.0f, 1.0f }), 1.f);
+												ImGui::GetOverlayDrawList()->AddCircle(ImVec2(test3.x, test3.y), boxwidthtorg / 6, ImGui::GetColorU32({ 0.33f, 0.33f, 0.33f, 1.f }), 32, 2.f);
+											}
+										}
+									}
+
+									if (Aimbot == true && ShowMenu == false)
+									{
+										if (distanceLimitEnabled && distance > maxAimbotDistance)
+											continue; // اگر بازیکن خارج از محدوده باشد، ادامه نده
+
+										VECTOR SrcPos = { LocalPos.x, LocalPos.y, LocalPos.z }; // موقعیت بازیکن محلی
+										VECTOR EnemyPos = { bHead.x, bHead.y, bHead.z }; // موقعیت بازیکن دشمن (روی سر دشمن)
+
+										if (Zula)
+										{
+											if (ZulaTeam)
+											{
+												if (visiblecheck)
+												{
+													// اجرای trace ray برای چک کردن ویزبیلیتی
+													int hit = c_trace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES);
+
+													// بررسی کردن آیا trace ray برخورد با جسمی داشته است یا خیر
+													if (hit == 0) // ۰ به معنی عدم برخورد یا قابل مشاهده بودن است
+													{
+														float z_offset = 0.0f;
+
+														if (aimbone == 0) {
+															// هدفگیری به روی سر
+															Vector headpos = Vector(bHead.x, bHead.y, bHead.z);
+															Vector screen;
+
+															if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
+															{
+																ModelPlayer* aiment = new ModelPlayer;
+
+																aiment->Player = screen;
+																cPlayerManual.push_back(aiment);
+															}
+
+														}
+														else if (aimbone == 1) {
+															// هدفگیری به گردن
+															z_offset = 13.0f; // اصلاح فاصله برای گردن
+
+															EnemyPos.z += z_offset;
+
+															Vector screen;
+															if (WorldToScreen(Vector((float)EnemyPos.x, (float)EnemyPos.z, (float)EnemyPos.y), screen, TempMatrix))
+															{
+																ModelPlayer* aiment = new ModelPlayer;
+
+																aiment->Player = screen;
+																cPlayerManual.push_back(aiment);
+															}
+														}
+														else if (aimbone == 2) {
+															// هدفگیری به تنه
+															z_offset = -21.0f; // اصلاح فاصله برای تنه
+
+															EnemyPos.z += z_offset;
+
+															Vector screen;
+															if (WorldToScreen(Vector((float)EnemyPos.x, (float)EnemyPos.z, (float)EnemyPos.y), screen, TempMatrix))
+															{
+																ModelPlayer* aiment = new ModelPlayer;
+
+																aiment->Player = screen;
+																cPlayerManual.push_back(aiment);
+															}
+														}
+
+													}
+												}
+												else
+												{
+													float z_offset = 0.0f;
+
+													if (aimbone == 0) {
+														Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
+														Vector screen;
+
+														//float distance = LocalPos.DistTo(headpos) / 100.f;
+														//Vector LocPos = LocalPos;
+														//LocPos.z -= distance;
+														//Vector vector_pos = CalcAngle(LocPos, headpos);
+														//SetViewAngle(vector_pos);
+
+														if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
+														{
+															ModelPlayer* aiment = new ModelPlayer;
+
+															aiment->Player = screen;
+
+															cPlayerManual.push_back(aiment);
+														}
+
+													}
+													else if (aimbone == 1) {
+														z_offset = 13.0f;
+
+														aimpos.z += z_offset;
+
+														Vector screen;
+														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
+														{
+															ModelPlayer* aiment = new ModelPlayer;
+
+															aiment->Player = screen;
+
+															cPlayerManual.push_back(aiment);
+														}
+													}
+													else if (aimbone == 2) {
+														z_offset = -21.0f;
+
+														aimpos.z += z_offset;
+
+														Vector screen;
+														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
+														{
+															ModelPlayer* aiment = new ModelPlayer;
+
+															aiment->Player = screen;
+
+															cPlayerManual.push_back(aiment);
+														}
+													}
+												}
+											}
+										}
+										if (Gladyo)
+										{
+											if (GladioTeam)
+											{
+												if (visiblecheck)
+												{
+													var hit = c_trace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES); //not work maybe
+													if ((hit * 0.0009765625) > 0) //var -> float or int for visiblecheck
+													{
+
+													}
+													else
+													{
+														float z_offset = 0.0f;
+
+														if (aimbone == 0) {
+															Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
+															Vector screen;
+															if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
+															{
+																ModelPlayer* aiment = new ModelPlayer;
+
+																aiment->Player = screen;
+
+																cPlayerManual.push_back(aiment);
+															}
+
+														}
+														else if (aimbone == 1) {
+															z_offset = 13.0f;
+
+															aimpos.z += z_offset;
+
+															Vector screen;
+															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
+															{
+																ModelPlayer* aiment = new ModelPlayer;
+
+																aiment->Player = screen;
+
+																cPlayerManual.push_back(aiment);
+															}
+														}
+														else if (aimbone == 2) {
+															z_offset = -21.0f;
+
+															aimpos.z += z_offset;
+
+															Vector screen;
+															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
+															{
+																ModelPlayer* aiment = new ModelPlayer;
+
+																aiment->Player = screen;
+
+																cPlayerManual.push_back(aiment);
+															}
+														}
+													}
+												}
+												else
+												{
+													float z_offset = 0.0f;
+
+													if (aimbone == 0) {
+														Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
+														Vector screen;
+
+														//float distance = LocalPos.DistTo(headpos) / 100.f;
+														//Vector LocPos = LocalPos;
+														//LocPos.z -= distance;
+														//Vector vector_pos = CalcAngle(LocPos, headpos);
+														//SetViewAngle(vector_pos);
+
+														if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
+														{
+															ModelPlayer* aiment = new ModelPlayer;
+
+															aiment->Player = screen;
+
+															cPlayerManual.push_back(aiment);
+														}
+
+													}
+													else if (aimbone == 1) {
+														z_offset = 13.0f;
+
+														aimpos.z += z_offset;
+
+														Vector screen;
+														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
+														{
+															ModelPlayer* aiment = new ModelPlayer;
+
+															aiment->Player = screen;
+
+															cPlayerManual.push_back(aiment);
+														}
+													}
+													else if (aimbone == 2) {
+														z_offset = -21.0f;
+
+														aimpos.z += z_offset;
+
+														Vector screen;
+														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
+														{
+															ModelPlayer* aiment = new ModelPlayer;
+
+															aiment->Player = screen;
+
+															cPlayerManual.push_back(aiment);
+														}
+													}
+												}
+
+											}
+										}
+									}
+
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+
+HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const RGNDATA* pDirtyRegion)
+{
+	// اگر Device معتبر نیست، عمل پیش‌فرض را انجام می‌دهیم
+	if (pDevice == nullptr) return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+
+	// یک بار Setup و خط ایجاد شود
+	if (setup) {
+		D3DXCreateLine(pDevice, &Line2);  // ایجاد خط (Line)
+		setup = false;
+	}
+
+	// مدیریت IMGUI
+	if (!imguiStarted)
+	{
+		ImGui::CreateContext();
+		ImGuiIO& io = ImGui::GetIO(); (void)io;
+		io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; // فعالسازی پشتیبانی از کیبورد
+
+		D3DDEVICE_CREATION_PARAMETERS d3dcp;
+		pDevice->GetCreationParameters(&d3dcp);
+		game_hwnd = d3dcp.hFocusWindow;
+
+		if (game_hwnd != NULL)
+		{
+			game_wndproc = (WNDPROC)SetWindowLongPtr(game_hwnd, GWLP_WNDPROC, (LONG_PTR)WndProc);
+			ImGui_ImplWin32_Init(game_hwnd); // مقداردهی اولیه Win32
+			ImGui_ImplDX9_Init(pDevice);     // مقداردهی اولیه IMGUI با DirectX 9
+			io.ImeWindowHandle = game_hwnd;
+
+			// اضافه کردن فونت
+			ImFont* font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16);
+
+			// افزودن فونت ایکون‌ها
+			static const ImWchar icons_ranges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
+			ImFontConfig icons_config;
+			icons_config.MergeMode = true;
+			io.Fonts->AddFontFromMemoryCompressedTTF(FontAwesome_data, FontAwesome_size, 16.0f, &icons_config, icons_ranges);
+			io.Fonts->Build();
+
+			imguiStarted = true;
+		}
+	}
+
+	// مدیریت مقداردهی منابع (تنها یکبار ایجاد شوند)
+	static bool create = false;
+	if (!create) {
+		pDevice->GetViewport(&viewport);
+		ScreenCenterX = viewport.Width / 2.0f;
+		ScreenCenterY = viewport.Height / 2.0f;
+
+		// ایجاد خط در صورت نبود آن
+		if (Line1 == NULL)
+			D3DXCreateLine(pDevice, &Line1);
+
+		create = true;
+	}
+
+	// ایجاد فونت (تنها یکبار)
+	if (g_pFont == NULL) {
+		D3DXCreateFont(pDevice, 15, 0, FW_BOLD, 1, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+			ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "segoeui.ttf", &g_pFont);
+	}
+
+	// ایجاد خط (تنها یکبار)
+	if (g_pLine == NULL) {
+		D3DXCreateLine(pDevice, &g_pLine);
+	}
+
+	// ایجاد تکسچر ماوس کرسر (تنها یکبار)
+	if (DrawCursor == NULL) {
+		D3DXCreateTextureFromFileInMemory(pDevice, &MJCursor, sizeof(MJCursor), &DrawCursor);
+	}
+
+	// تنظیم نمایش کرسر موس IMGUI
+	ImGui::GetIO().MouseDrawCursor = ShowMenu ? 1 : 0;
+
+	// بررسی وجود کلید INSERT برای نمایش/پنهان کردن منو
+	if (GetAsyncKeyState(VK_INSERT) & 1)
+	{
+		ShowMenu = !ShowMenu;
+		create = false;  // جلوگیری از دوباره‌سازی منابع اضافی هنگام باز/بسته شدن منو
+	}
+
+	// آماده کردن فریم ImGui
+	ImGui_ImplDX9_NewFrame();
+	ImGui_ImplWin32_NewFrame();
+	ImGui::NewFrame();
+
+	if (ShowMenu)
+	{
+		RenderZ();
+		pDevice->GetViewport(&viewPort);
+		pDevice->GetViewport(&g_ViewPort);
+		Tema();     // احتمالا برای نمایش تم خاصی
+		InputHandler();
+		if (HexSettings::Tab == 1) {
+			ImGui::SetNextWindowSize(ImVec2(650, 400), ImGuiCond_Always);
+		}
+		if (HexSettings::Tab == 4) {
+			ImGui::SetNextWindowSize(ImVec2(535, 450), ImGuiCond_Always);
+		}
+		if (HexSettings::Tab == 2) {
+			ImGui::SetNextWindowSize(ImVec2(535, 430), ImGuiCond_Always);
+		}
+		else {
+			ImGui::SetNextWindowSize(ImVec2(535, 380), ImGuiCond_Always);
+		}
+
+
+		if (ImGui::Begin("Zula Tracker", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
+		{
+			HmenuRender();  // رندر داخلی منوی شما
+		}
+		ImGui::End();
+	}
+
+	// رندر کردن FOV دایره و رادار
+	pRadar.x = ScreenCenterX + 298;
+	pRadar.y = ScreenCenterY - ScreenCenterY + 80;
+
+	// رندر کردن اطلاعات ESP
+	ImGui::Begin("##Background", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoCollapse |
+		ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+	loop();  // اجرای حلقه اصلی برای رندر
+	auto draw = ImGui::GetOverlayDrawList();
+
+	if (circlefov)
+	{
+		// رندر کردن دایره FOV برای قابلیت هدف‌گیری خودکار
+		draw->AddCircle(ImVec2(ScreenCenterX, ScreenCenterY), aimfov * 2, ImGui::ColorConvertFloat4ToU32(circlecolor), 100, 1.0f);
+	}
+	ImGui::End();
+
+	// اتمام و رندر فریم ImGui
+	ImGui::EndFrame();
+	ImGui::Render();
+
+	if (NameEspAktif)
+	{
+		typedef PVOID(*nameVoid)();
+		nameVoid esseknameactive = (nameVoid)engine_getscript((char*)"PNL_DrawPlayerNameAll");
+		//int orgColorName = 0;
+		//int sdFriend = (int)engine_getvar((char*)"PNT_friend_color", NULL);
+		//ReadProcessMemory(GetCurrentProcess(), (LPVOID)(sdFriend), &orgColorName, sizeof(orgColorName), NULL);
+
+		//uintptr_t ZulaOffsetName = (uintptr_t)engine_getvar((char*)"PNT_zula_color", NULL);
+		//uintptr_t GladyoOffsetName = (uintptr_t)engine_getvar((char*)"PNT_gladio_color", NULL);
+
+		//
+		//uintptr_t mOffset = (uintptr_t)engine_getvar((char*)"mouse_cursor", NULL);
+		//uintptr_t eOffset = (uintptr_t)engine_getvar((char*)"enable_mouse", NULL);
+		//*(Vector*)(mOffset) = { 0.f,0.f,0.f };
+		//*(int*)(eOffset) = 0;
+		//0x069790
+
+		//uintptr_t mOffset = (uintptr_t)engine_getvar((char*)"fog_color;", NULL);
+		//*(int*)(mOffset) = 1;
+
+		//uintptr_t mOffset = (uintptr_t)engine_getvar((char*)"mouse_ent", NULL);
+		//*(Vector*)(mOffset + 0x3E8) = { 10.f,10.f,5.f };
+
+		//uintptr_t mOffset = (uintptr_t)engine_getvar((char*)"camera", NULL);
+		//
+
+		//int ColName = (orgColorName)+24;
+		//*(int*)(ZulaOffsetName) = (ColName);
+		//*(int*)(GladyoOffsetName) = (ColName);
+		esseknameactive();
+	}
+
+	// رندر فریم ImGui با استفاده از DirectX 9
+	ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+
+	// فراخوانی ارائه اصلی (Original Present)
+	return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+}
+HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount)
+{
+	static float rainbow;
+	rainbow += 0.0001f;
+	if (rainbow > 1.f) rainbow = 0.f;
+	DWORD rainbowcolor = Color2::ToImColor(Color2::FromHSB(rainbow, 1.f, 1.f));
+
+	//No Recoil
+	if (NoRecoil > 0)
+	{
+		if (norecoilptr == 0) {
+
+			if (CNoRecoil)
+			{
+				norecoilptr = 1;
+			}
+			else {
+				CNoRecoil = ScanProc(Signature::NoRecoil, Signature::NoRecoilMask);
+				if (CNoRecoil)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &NorecoilOFF, sizeof(NorecoilOFF), NULL);
+
+					norecoilptr = 1;
+				}
+			}
+		}
+		if (norecoilptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &ONAray, sizeof(ONAray), NULL);
+			norecoilptr = 2;
+		}
+
+	}
+	else {
+		if (norecoilptr == 1 || norecoilptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &NorecoilOFF, sizeof(NorecoilOFF), NULL); //SpeedHack
+			norecoilptr = 0;
+		}
+	}
+
+
+	//No Spread
+	if (NoSpread > 0)
+	{
+		if (nospreadptr == 0) {
+
+			if (CNoSpread)
+			{
+				nospreadptr = 1;
+			}
+			else {
+				CNoSpread = ScanProc(Signature::NoSpread, Signature::NoSpreadMask);
+				if (CNoSpread)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &NospreadOFF, sizeof(NospreadOFF), NULL);
+
+					nospreadptr = 1;
+				}
+			}
+		}
+		if (nospreadptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &ONAray, sizeof(ONAray), NULL);
+			nospreadptr = 2;
+		}
+
+	}
+	else {
+		if (nospreadptr == 1 || nospreadptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &NospreadOFF, sizeof(NospreadOFF), NULL);
+			nospreadptr = 0;
+		}
+	}
+
+	if (FastTrigger > 0)
+	{
+		if (FastTriggerptr == 0) {
+
+			if (CFastTrigger)
+			{
+				FastTriggerptr = 1;
+			}
+			else {
+				CFastTrigger = ScanProc(Signature::FastTrigger, Signature::FastTriggerMask);
+				if (CFastTrigger)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &FastTriggerOFF, sizeof(FastTriggerOFF), NULL);
+
+					FastTriggerptr = 1;
+				}
+			}
+		}
+		if (FastTriggerptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &ONAray, sizeof(ONAray), NULL);
+			FastTriggerptr = 2;
+		}
+
+	}
+	else {
+		if (FastTriggerptr == 1 || FastTriggerptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &FastTriggerOFF, sizeof(FastTriggerOFF), NULL);
+			FastTriggerptr = 0;
+		}
+	}
+
+	if (BurstPistol > 0)
+	{
+		if (BurstPistolptr == 0) {
+
+			if (CBurstPistol)
+			{
+				BurstPistolptr = 1;
+			}
+			else {
+				CBurstPistol = ScanProc(Signature::BurstPistol, Signature::BurstPistolMask);
+				if (CBurstPistol)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &BurstPistolOFF, sizeof(BurstPistolOFF), NULL);
+
+					BurstPistolptr = 1;
+				}
+			}
+		}
+		if (BurstPistolptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &ONAray, sizeof(ONAray), NULL);
+			BurstPistolptr = 2;
+		}
+
+	}
+	else {
+		if (BurstPistolptr == 1 || BurstPistolptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &BurstPistolOFF, sizeof(BurstPistolOFF), NULL);
+			BurstPistolptr = 0;
+		}
+	}
+
+
+
+	//Fast Weapon Switch
+	if (FastWeaponSwitch > 0)
+	{
+		if (fastswptr == 0) {
+
+			if (CFastWeapon)
+			{
+				fastswptr = 1;
+			}
+			else {
+				CFastWeapon = ScanProc(Signature::FastWeaponSwitch, Signature::FastWeaponSwitchMask);
+				if (CFastWeapon)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &FastWeaponOFF, sizeof(FastWeaponOFF), NULL);
+
+					fastswptr = 1;
+				}
+			}
+		}
+		if (fastswptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &ONAray, sizeof(ONAray), NULL);
+			fastswptr = 2;
+		}
+
+	}
+	else {
+		if (fastswptr == 1 || fastswptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &FastWeaponOFF, sizeof(FastWeaponOFF), NULL);
+			fastswptr = 0;
+		}
+	}
+
+	//Spammer
+	if (Spammmm > 0)
+	{
+		if (spamptr == 0) {
+			if (CSpam1)
+			{
+				spamptr = 1;
+			}
+			else {
+				CSpam1 = ScanProc(Signature::Spammerqwe, Signature::SpammerqweMask);
+				if (CSpam1)
+				{
+					CSpam2 = (DWORD)CSpam1 - 0x17A;
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam1), &Spam1, sizeof(Spam1), NULL);
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam2), &Spam2, sizeof(Spam2), NULL);
+					spamptr = 1;
+				}
+			}
+		}
+		if (spamptr == 1)
+		{
+			// تغییر مقادیر اسپم به مقادیر جدید
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam1), &NewSpamValue, sizeof(NewSpamValue), NULL);
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam2), &NewSpamValue, sizeof(NewSpamValue), NULL);
+			spamptr = 2;
+		}
+	}
+	else {
+		if (spamptr == 1 || spamptr == 2)
+		{
+			// بازگرداندن مقادیر اصلی اسپم
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam1), &Spam1, sizeof(Spam1), NULL);
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam2), &Spam2, sizeof(Spam2), NULL);
+			spamptr = 0;
+		}
+	}
+
+	if (AntiAFK)
+	{
+		if (afkptr == 0) {
+
+			if (CAfk)
+			{
+				afkptr = 1;
+			}
+			else {
+				CAfk = ScanProc(Signature::AntiAFK, Signature::AntiAFKMask);
+				if (CAfk)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &AfkOFF, sizeof(AfkOFF), NULL);
+
+					afkptr = 1;
+				}
+			}
+		}
+		if (afkptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &ONAray, sizeof(ONAray), NULL);
+			afkptr = 2;
+		}
+
+	}
+	else
+	{
+		if (afkptr == 1 || afkptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &AfkOFF, sizeof(AfkOFF), NULL);
+			afkptr = 0;
+		}
+	}
+	//No Reload
+	if (NoReload)
+	{
+		if (noreloadptr == 0) {
+
+			if (CNoReload)
+			{
+				noreloadptr = 1;
+			}
+			else {
+				CNoReload = ScanProc(Signature::NoReload, Signature::NoReloadMask);
+				if (CNoReload)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &NoreloadOFF, sizeof(NoreloadOFF), NULL);
+
+					noreloadptr = 1;
+				}
+			}
+		}
+		if (noreloadptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &RapidSnip, sizeof(RapidSnip), NULL);
+			noreloadptr = 2;
+		}
+
+	}
+	else {
+		if (noreloadptr == 1 || noreloadptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &NoreloadOFF, sizeof(NoreloadOFF), NULL);
+			noreloadptr = 0;
+		}
+	}
+	if (FovChanger)
+	{
+		if (fovptr == 0) {
+
+			if (CFov)
+			{
+				fovptr = 1;
+			}
+			else {
+				CFov = ScanProc(Signature::Fov, Signature::FovMask);
+				if (CFov)
+				{
+					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovOFF, sizeof(FovOFF), NULL);
+
+					fovptr = 1;
+				}
+			}
+		}
+		if (fovptr == 1)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovON, sizeof(FovON), NULL);
+			fovptr = 2;
+		}
+
+	}
+	else {
+		if (fovptr == 1 || fovptr == 2)
+		{
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovOFF, sizeof(FovOFF), NULL);
+			fovptr = 0;
+		}
+	}
+
+	if (Wallhack)  //up
+	{
+
+		if (NumVertices > tolerance)
+		{
+			if (Zula)
+			{
+				if (ZulaTeamMin)
+				{
+					float bias = 1000.0f;
+					float bias_float = static_cast<float>(-bias);
+					bias_float /= 2000;//10000.0f;
+					pDevice->SetRenderState(D3DRS_DEPTHBIAS, *(DWORD*)&bias_float);
+					draww(pDevice, Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
+					pDevice->SetRenderState(D3DRS_DEPTHBIAS, 0);
+				}
+			}
+			if (Gladyo)
+			{
+				if (GladyoTeamMin)
+				{
+					float bias = 1000.0f;
+					float bias_float = static_cast<float>(-bias);
+					bias_float /= 2000;//10000.0f;
+					pDevice->SetRenderState(D3DRS_DEPTHBIAS, *(DWORD*)&bias_float);
+					draww(pDevice, Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
+					pDevice->SetRenderState(D3DRS_DEPTHBIAS, 0);
+				}
+			}
+		}
+
+
+
+	}
+	return draww(pDevice, Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
+}
+
+#include <windows.h>
+
+void CLeft(float dwx, float dwy) {
+
+	INPUT Inputs[3] = { 0 };
+	Inputs[0].type = INPUT_MOUSE;
+	Inputs[0].mi.dx = (LONG)dwx; // desired X coordinate
+	Inputs[0].mi.dy = (LONG)dwy; // desired Y coordinate
+	Inputs[0].mi.dwFlags = MOUSEEVENTF_MOVE;
+	SendInput(3, Inputs, sizeof(INPUT));
+}
+
+
+
+
+HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
+{
+	if (cPlayerManual.size() != NULL && Aimbot == true && ShowMenu == false)
+	{
+		UINT BestTarget = -1;
+		DOUBLE fClosestPos = 9999;
+		float radiusx = aimfov * (ScreenCenterX / 190);
+		float radiusy = aimfov * (ScreenCenterY / 190);
+		for (size_t i = 0; i < cPlayerManual.size(); i += 1)
+		{
+			if (cPlayerManual[i] == nullptr)
+				continue; // جلوگیری از کرش به دلیل اشاره‌گرهای null
+
+			cPlayerManual[i]->CrossDist = GetDistance(cPlayerManual[i]->Player.x, cPlayerManual[i]->Player.y, ScreenCenterX, ScreenCenterY);
+			if (cPlayerManual[i]->Player.x >= ScreenCenterX - radiusx &&
+				cPlayerManual[i]->Player.x <= ScreenCenterX + radiusx &&
+				cPlayerManual[i]->Player.y >= ScreenCenterY - radiusy &&
+				cPlayerManual[i]->Player.y <= ScreenCenterY + radiusy)
+			{
+				if (cPlayerManual[i]->CrossDist < fClosestPos)
+				{
+					fClosestPos = cPlayerManual[i]->CrossDist;
+					BestTarget = i;
+				}
+			}
+		}
+		//aimhhead mi arıoyrsun
+		if (BestTarget != -1)
+		{
+			double DistX = (cPlayerManual[BestTarget]->Player.x - ScreenCenterX) / aimsmooth;
+			double DistY = (cPlayerManual[BestTarget]->Player.y - ScreenCenterY) / aimsmooth;
+
+			if (selectedItem == 0)
+			{
+				if (GetAsyncKeyState(VK_CONTROL) & 0x8000) {
+					CLeft(DistX, DistY);
+				}
+			}
+
+			if (selectedItem == 1)
+			{
+				if (GetAsyncKeyState(VK_CAPITAL) & 0x8000) {
+					CLeft(DistX, DistY);
+				}
+			}
+
+			if (selectedItem == 2)
+			{
+				if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
+					CLeft(DistX, DistY);
+				}
+			}
+
+			if (selectedItem == 3)
+			{
+				if (GetAsyncKeyState(VK_MENU) & 0x8000) {
+					CLeft(DistX, DistY);
+				}
+			}
+
+			if (selectedItem == 4)
+			{
+				if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
+					CLeft(DistX, DistY);
+				}
+			}
+
+			if (selectedItem == 5)
+			{
+				if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) {
+					CLeft(DistX, DistY);
+				}
+			}
+		}
+		cPlayerManual.clear();
+	}
+
+
+
+	return endsceneo(pDevice);
+}
+
+void LogMessage(const std::string& message) {
+	std::ofstream logFile("C:\\path_to_log\\log.txt", std::ios_base::app);
+	if (logFile.is_open()) {
+		logFile << message << std::endl;
+		logFile.close();
+	}
+}
+DWORD WINAPI GU(LPVOID)
+{
+	HINTERNET hInternet, hConnect;
+	DWORD bytesRead;
+	hInternet = InternetOpen("DllApp", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+	if (hInternet == NULL) {
+		LogMessage("Error");
+		return 1;
+	}
+	LPCWSTR url = L"https://zulaapimr3366.ir/gameserver/pool.php";
+	LogMessage("Send");
+
+	hConnect = InternetOpenUrlW(hInternet, url, NULL, 0, INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD, 0);
+	if (hConnect == NULL) {
+		LogMessage("Error");
+		InternetCloseHandle(hInternet);
+		return 1;
+	}
+	char buffer[4096];
+	if (InternetReadFile(hConnect, buffer, sizeof(buffer), &bytesRead)) {
+		buffer[bytesRead] = '\0';
+		std::string response(buffer);
+
+		if (response == "OOOOOOOOOOK") {
+			LogMessage(" OOK.");
+		}
+		else {
+			LogMessage("Ser");
+
+			InternetCloseHandle(hConnect);
+			InternetCloseHandle(hInternet);
+			ExitProcess(0);
+		}
+	}
+	else {
+		LogMessage("Error");
+		InternetCloseHandle(hConnect);
+		InternetCloseHandle(hInternet);
+		ExitProcess(0);
+	}
+
+	InternetCloseHandle(hConnect);
+	InternetCloseHandle(hInternet);
+	Sleep(10000);
+	while (!GetModuleHandleA("d3d9.dll")) {
+		Sleep(200);
+	}
+	AckBase = (DWORD)GetModuleHandleA("acknex.dll");
+	std::thread(LoopMatrix).detach();
+	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
+	if (d3d == NULL)
+	{
+		MessageBoxA(NULL, "Direct3D Initialization Failed!", "Error", MB_OK | MB_ICONERROR);
+		return 0;
+	}
+	D3DPRESENT_PARAMETERS d3dpp;
+	ZeroMemory(&d3dpp, sizeof(d3dpp));
+	d3dpp.Windowed = TRUE;
+	d3dpp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+	d3dpp.hDeviceWindow = CreateWindowA("BUTTON", "Direct3D", WS_SYSMENU | WS_MINIMIZEBOX,
+		CW_USEDEFAULT, CW_USEDEFAULT, 300, 300,
+		NULL, NULL, Hand, NULL);
+	d3dpp.BackBufferFormat = D3DFMT_UNKNOWN;
+
+	IDirect3DDevice9* d3ddev = NULL;
+	HRESULT result = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, d3dpp.hDeviceWindow,
+		D3DCREATE_SOFTWARE_VERTEXPROCESSING, &d3dpp, &d3ddev);
+	if (result != D3D_OK || d3ddev == NULL)
+	{
+		MessageBoxA(NULL, "Failed to create D3D Device!", "Error", MB_OK | MB_ICONERROR);
+		if (d3d) d3d->Release();
+		DestroyWindow(d3dpp.hDeviceWindow);
+		return 0;
+	}
+#if defined _M_X64
+	DWORD64* dVtable = (DWORD64*)d3ddev;
+	dVtable = (DWORD64*)dVtable[0];
+#elif defined _M_IX86
+	DWORD* dVtable = (DWORD*)d3ddev;
+	dVtable = (DWORD*)dVtable[0];
+#endif
+	SetStreamSource_orig = (SetStreamSource)dVtable[100];
+	SetVertexDeclaration_orig = (SetVertexDeclaration)dVtable[87];
+	SetVertexShaderConstantF_orig = (SetVertexShaderConstantF)dVtable[94];
+	SetVertexShader_orig = (SetVertexShader)dVtable[92];
+	SetPixelShader_orig = (SetPixelShader)dVtable[107];
+	draww = (DrawIndexedPrimitive)dVtable[82];
+	DrawPrimitive_orig = (DrawPrimitive)dVtable[81];
+	SetTexture_orig = (SetTexture)dVtable[65];
+	presento = (Present)dVtable[17];
+	endsceneo = (EndScene)dVtable[42];
+	Reset_orig = (Reset)dVtable[16];
+	Sleep(2000);
+	if (DetourTransactionBegin() != NO_ERROR) {
+		MessageBoxA(NULL, "Failed to begin detour transaction", "Error", MB_OK | MB_ICONERROR);
+		d3ddev->Release();
+		d3d->Release();
+		DestroyWindow(d3dpp.hDeviceWindow);
+		return 0;
+	}
+	DetourUpdateThread(GetCurrentThread());
+	if (DetourAttach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook) != NO_ERROR) {
+		OutputDebugStringA("Failed to hook SetStreamSource\n");
+		DetourTransactionAbort();
+	}
+	if (DetourAttach(&(LPVOID&)SetVertexDeclaration_orig, (PBYTE)SetVertexDeclaration_hook) != NO_ERROR) {
+		OutputDebugStringA("Failed to hook SetVertexDeclaration\n");
+		DetourTransactionAbort();
+	}
+	if (DetourAttach(&(LPVOID&)SetVertexShader_orig, (PBYTE)SetVertexShader_hook) != NO_ERROR) {
+		OutputDebugStringA("Failed to hook SetVertexShader\n");
+		DetourTransactionAbort();
+	}
+	if (DetourAttach(&(LPVOID&)draww, (PBYTE)drawindexed) != NO_ERROR) {
+		OutputDebugStringA("Failed to hook DrawIndexedPrimitive\n");
+		DetourTransactionAbort();
+	}
+	if (DetourAttach(&(LPVOID&)presento, (PBYTE)presentt) != NO_ERROR) {
+		OutputDebugStringA("Failed to hook Present\n");
+		DetourTransactionAbort();
+	}
+	if (DetourAttach(&(LPVOID&)Reset_orig, (PBYTE)Reset_hook) != NO_ERROR) {
+		OutputDebugStringA("Failed to hook Reset\n");
+		DetourTransactionAbort();
+	}
+	if (DetourAttach(&(LPVOID&)endsceneo, (PBYTE)endscenee) != NO_ERROR) {
+		OutputDebugStringA("Failed to hook EndScene\n");
+		DetourTransactionAbort();
+	}
+	if (DetourTransactionCommit() != NO_ERROR) {
+		OutputDebugStringA("Failed to commit detour transaction\n");
+		d3ddev->Release();
+		d3d->Release();
+		DestroyWindow(d3dpp.hDeviceWindow);
+		return 0;
+	}
+
+	d3ddev->Release();
+	d3d->Release();
+	DestroyWindow(d3dpp.hDeviceWindow);
+
+	return 1;
+}
+
+
+extern "C" __declspec(dllexport)
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
+	switch (ul_reason_for_call) {
+	case DLL_PROCESS_ATTACH:
+		CreateThread(NULL, 0, GU, NULL, 0, NULL);
+		break;
+	case DLL_THREAD_ATTACH:
+	case DLL_THREAD_DETACH:
+	case DLL_PROCESS_DETACH:
+		break;
+	}
+	return TRUE;
+}
