@@ -248,7 +248,7 @@ static bool EnsureDriver()
     wchar_t km[MAX_PATH], drv[MAX_PATH];
     if (!FindKdmapper(km, MAX_PATH)) {
         JLog("[FAIL] kdmapper not found (looked: next to exe, repo root, %USERPROFILE%\\Downloads)");
-        JLog("       run it manually: kdmapper_Release.exe <path>\\drv.sys");
+        JLog("       run it manually: kdmapper_Release.exe <path>\\drv.sys --copy-header");
         return false;
     }
     if (!FindDrvSys(drv, MAX_PATH)) {
@@ -257,8 +257,11 @@ static bool EnsureDriver()
         return false;
     }
 
-    wchar_t cmd[MAX_PATH * 2 + 16];
-    swprintf_s(cmd, L"\"%s\" \"%s\"", km, drv);
+    wchar_t cmd[MAX_PATH * 2 + 32];
+    // --copy-header: keep the PE headers in the mapped image (C6) - DriverEntry
+    // needs them to register unwind info (RtlAddFunctionTable); without it any
+    // exception in the driver = broken unwind = BSOD 0x0A.
+    swprintf_s(cmd, L"\"%s\" \"%s\" --copy-header", km, drv);
     wchar_t wmsg[MAX_PATH * 2 + 32];
     swprintf_s(wmsg, L"running: %s", cmd);
     JLogw(wmsg);
@@ -312,6 +315,14 @@ static bool EnsureDriver()
                     JLog(p0);
                     JLog("---- end kdmapper output ----");
                 }
+                // C6 checkpoint: "Skipped ... PE Header" = headers were stripped
+                // (old kdmapper binary ignoring --copy-header) -> driver SEH
+                // cannot work and any exception = BSOD. Re-download KDMapper.
+                SetFilePointer(hr, 0, NULL, FILE_BEGIN);
+                char head[4096] = { 0 };
+                DWORD gotH = 0;
+                if (ReadFile(hr, head, sizeof(head) - 1, &gotH, NULL) && gotH && strstr(head, "Skipped"))
+                    JLog("[WARN] kdmapper stripped PE headers (missing --copy-header) - driver SEH will NOT work (C6)");
             }
             CloseHandle(hr);
         }
@@ -322,7 +333,7 @@ static bool EnsureDriver()
         JLog("       1. run PowerShell as Administrator");
         JLog("       2. close the game + launcher FIRST (BattlEye blocks driver loads)");
         JLog("       3. or run kdmapper manually BEFORE opening the game:");
-        JLog("          kdmapper_Release.exe <repo>\\...\\x64\\Release\\drv.sys *> .\\kdmapper_out.txt");
+        JLog("          kdmapper_Release.exe <repo>\\...\\x64\\Release\\drv.sys --copy-header *> .\\kdmapper_out.txt");
         JLog("       4. then start the game -> MENU -> run kminject again");
         return false;
     }

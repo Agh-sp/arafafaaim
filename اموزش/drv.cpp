@@ -31,6 +31,18 @@ extern "C" NTSTATUS NTAPI IoCreateDriver(PUNICODE_STRING DriverName, PDRIVER_INI
 extern "C" PVOID NTAPI PsGetProcessSectionBaseAddress(PEPROCESS Process);
 extern "C" NTSTATUS NTAPI ZwQuerySystemInformation(SYSTEM_INFORMATION_CLASS systemInformationClass, PVOID systemInformation, ULONG systemInformationLength, PULONG returnLength);
 
+// ---- C6 fix: register our .pdata so SEH/unwind actually works ----------
+// kdmapper maps us outside PsLoadedModuleList and by default strips the PE
+// headers (destroyHeader), so the kernel can never find our unwind info.
+// Without it every __try/__except below is dead: an exception raised in our
+// frames (or in nt code called by us) makes the unwinder treat our frame as
+// a leaf, pop a garbage return address (0x7fffffff0000 = that garbage, the
+// param1 of every crash we had) and jump -> BSOD 0x0A inside
+// nt!RtlpxVirtualUnwind. Requires kdmapper --copy-header, which keeps the
+// headers so this function can locate the exception directory.
+extern "C" BOOLEAN NTAPI RtlAddFunctionTable(RUNTIME_FUNCTION* FunctionTable, DWORD EntryCount, DWORD64 BaseAddress);
+extern "C" IMAGE_DOS_HEADER __ImageBase;
+
 #include <intrin.h> // __readcr0/__writecr0/_disable — برای نوشتن صفحههای ReadOnly
 
 #define code_rw CTL_CODE(FILE_DEVICE_UNKNOWN, 0x75, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
@@ -748,9 +760,31 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 	return status;
 }
 
+// با ثبت .pdata نزد هسته، unwind و SEH قاب‌های این درایور دستی‌شده کار
+// می‌کنند (درس C6). فقط وقتی هدر PE سر جایش هست ممکن است - یعنی kdmapper
+// باید با --copy-header اجرا شده باشد؛ وگرنه بی‌صدا skip می‌شود.
+static void register_unwind(void) {
+	if (!MmIsAddressValid(&__ImageBase))
+		return; // headers stripped (kdmapper ran without --copy-header)
+	if (__ImageBase.e_magic != IMAGE_DOS_SIGNATURE)
+		return; // that page belongs to someone else (destroyHeader layout)
+	LONG lfanew = __ImageBase.e_lfanew;
+	if (lfanew < (LONG)sizeof(IMAGE_DOS_HEADER) || lfanew > 0x1000)
+		return;
+	PBYTE base = (PBYTE)&__ImageBase;
+	PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)(base + lfanew);
+	if (!MmIsAddressValid(nt) || nt->Signature != IMAGE_NT_SIGNATURE)
+		return;
+	IMAGE_DATA_DIRECTORY* dir = nt->OptionalHeader.DataDirectory + IMAGE_DIRECTORY_ENTRY_EXCEPTION;
+	if (dir->VirtualAddress && dir->Size)
+		RtlAddFunctionTable((RUNTIME_FUNCTION*)(base + dir->VirtualAddress),
+			dir->Size / sizeof(RUNTIME_FUNCTION), (DWORD64)base);
+}
+
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
 	UNREFERENCED_PARAMETER(DriverObject);
 	UNREFERENCED_PARAMETER(RegistryPath);
 
+	register_unwind();
 	return IoCreateDriver(NULL, &initialize_driver);
 }
