@@ -2587,6 +2587,21 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 		}
 		// بایت‌های محل فرود (EIP) — معمولاً ناخوانا (reserved) ولی اگر خوانا شد، زبالهٔ اجراشده است
 		CrashHex("eip-bytes", eip, 16);
+		// شیءِ [edi] که acknex از آن call ecx زد (کد caller: mov ecx,[edi+0x44]; call ecx)
+		// — vptr و مقدار واقعی فیلد +0x44 (هدف call خراب) را نشان می‌دهد
+		if (ctx) {
+			DWORD ediv = (DWORD)ctx->Edi;
+			CrashHex("obj@edi", ediv, 0x64);
+			DWORD vptr = 0, fptr = 0;
+			if (RPM(ediv, &vptr, 4) && RPM(ediv + 0x44, &fptr, 4)) {
+				char vb[80] = { 0 }, fb[80] = { 0 }, lb[260];
+				ResolveAddr(vptr, vb, sizeof(vb));
+				ResolveAddr(fptr, fb, sizeof(fb));
+				snprintf(lb, sizeof(lb),
+					"[CRASH] obj@edi vptr=%s fnptr+0x44=%s (call-ecx target)", vb, fb);
+				CrashFileLine(lb);
+			}
+		}
 		// مرحله ۲ - حافظه: خودِ آدرس خطا + مقصد نوشتن (State/Type/Protect/اندازه)
 		char m1[200] = { 0 }, m2[200] = { 0 };
 		CrashMemInfo("ip-mem", (DWORD)er->ExceptionAddress, m1, sizeof(m1));
@@ -2773,8 +2788,11 @@ DWORD WINAPI GU(LPVOID)
 	d3dpp.BackBufferFormat = D3DFMT_UNKNOWN;
 
 	IDirect3DDevice9* d3ddev = NULL;
+	// NOWINDOWCHANGES: ساخت dummy device نباید وضعیت پنجره/نمایش بازیِ fullscreen را
+	// تکان دهد — تغییر mode باعث device-lost بازی می‌شود (مسیر device-lost acknex
+	// همان‌جایی است که در crash report ها call به pointer خراب می‌خورد)
 	HRESULT result = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, d3dpp.hDeviceWindow,
-		D3DCREATE_SOFTWARE_VERTEXPROCESSING, &d3dpp, &d3ddev);
+		D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_NOWINDOWCHANGES, &d3dpp, &d3ddev);
 	if (result != D3D_OK || d3ddev == NULL)
 	{
 		LogMessage("GU: CreateDevice FAILED (dummy device)");
@@ -2883,12 +2901,14 @@ DWORD WINAPI GU(LPVOID)
 	if (s_evHooks) SetEvent(s_evHooks);
 	// تگ بصری روی عنوان پنجرهٔ بازی — اگه دیدی یعنی کد DLL داره اجرا می‌شه
 	EnumWindows(TagWindowTitle, (LPARAM)GetCurrentProcessId());
-	SetPhase("msgbox");
-	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
-
+	// آزادسازی dummy device قبل از messagebox — تا زمانی که کاربر OK می‌زند هیچ
+	// device D3D اضافه‌ای زنده نماند (device زندهٔ همزمان با بازی = برهم‌زدن state)
 	d3ddev->Release();
 	d3d->Release();
 	DestroyWindow(d3dpp.hDeviceWindow);
+	d3ddev = NULL;
+	SetPhase("msgbox");
+	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
 
 	return 1;
 }
