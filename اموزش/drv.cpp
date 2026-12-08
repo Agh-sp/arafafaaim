@@ -55,6 +55,8 @@ extern "C" BYTE __ImageBase; // linker label at the image base
 // ساخت ترد کاربری در بازی از داخل کرنل (CreateRemoteThread کاربری رو BE با
 // ACCESS_DENIED رد می‌کنه؛ ساخت ترد در کرنل از handle کاربری عبور نمی‌کنه)
 #define code_exec CTL_CODE(FILE_DEVICE_UNKNOWN, 0x79, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+// C6: kminject با این IOCTL می‌پرسد unwind ثبت شده یا نه (لاگ واضح در kminject.log)
+#define code_unwind CTL_CODE(FILE_DEVICE_UNKNOWN, 0x7A, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 
 // بعضی WDKهای حالت کرنل اینها رو بیرون نمیارن
 #ifndef MEM_IMAGE
@@ -107,6 +109,13 @@ typedef struct _mb {
 	ULONGLONG base;     // خروجی
 	WCHAR name[64];     // ورودی: مثل L"kernel32.dll"
 } mb, * pmb;
+
+// وضعیت ثبت unwind (C6) — خروجی IOCTL code_unwind
+typedef struct _uw {
+	INT32 security;
+	INT32 status;       // خروجی: STATUS_SUCCESS فقط وقتی جدول ثبت شده
+	ULONGLONG entries;  // خروجی: تعداد ورودی‌های RUNTIME_FUNCTION
+} uw, * puw;
 
 // ---- anti-BSOD validation ------------------------------------------------
 // الگو از: UC thread "Determining if a memory location in a process is valid"
@@ -592,6 +601,15 @@ NTSTATUS fexec(pexec x) {
 	return st; // مثلاً STATUS_ACCESS_DENIED از BE رو مستقیم به کلاینت برمی‌گردون
 }
 
+// گزارش وضعیت C6 به kminject: آیا unwind واقعاً ثبت شده؟ (لاگ در kminject.log)
+NTSTATUS fuw(puw x) {
+	if (x->security != code_security)
+		return STATUS_UNSUCCESSFUL;
+	x->status = g_unwind_status;
+	x->entries = (ULONGLONG)g_unwind_entries;
+	return STATUS_SUCCESS;
+}
+
 NTSTATUS io_controller(PDEVICE_OBJECT device_obj, PIRP irp) {
 	UNREFERENCED_PARAMETER(device_obj);
 
@@ -660,6 +678,19 @@ NTSTATUS io_controller(PDEVICE_OBJECT device_obj, PIRP irp) {
 
 			status = fexec(req);
 			bytes = sizeof(_exec);
+		}
+		else
+		{
+			status = STATUS_INFO_LENGTH_MISMATCH;
+			bytes = 0;
+		}
+	}
+	else if (code == code_unwind) {
+		if (size == sizeof(_uw)) {
+			puw req = (puw)(irp->AssociatedIrp.SystemBuffer);
+
+			status = fuw(req);
+			bytes = sizeof(_uw);
 		}
 		else
 		{
@@ -765,43 +796,65 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 
 // با ثبت .pdata نزد هسته، unwind و SEH قاب‌های این درایور دستی‌شده کار
 // می‌کنند (درس C6). فقط وقتی هدر PE سر جایش هست ممکن است - یعنی kdmapper
-// باید با --copy-header اجرا شده باشد؛ وگرنه بی‌صدا skip می‌شود.
-static void register_unwind(void) {
+// باید با --copy-header (یا پیش‌فرض جدید patch_kdmapper) اجرا شده باشد.
+// اگر ثبت نشود STATUS برمی‌گرداند و DriverEntry از لود شدن امتناع می‌کند
+// (fail-fast): درایورِ بدون SEH فعال یعنی BSOD تضمینی بعداً در بازی.
+static ULONG g_unwind_entries = 0;
+static NTSTATUS g_unwind_status = STATUS_UNSUCCESSFUL;
+
+static NTSTATUS register_unwind(void) {
 	PBYTE base = (PBYTE)&__ImageBase;
 	if (!MmIsAddressValid(base))
-		return;                        // headers stripped (no --copy-header)
-	if (*(USHORT*)base != 0x5A4D)     // 'MZ'
-		return;                        // that page belongs to someone else
+		return STATUS_INVALID_IMAGE_FORMAT;      // headers stripped (no --copy-header)
+	if (*(USHORT*)base != 0x5A4D)               // 'MZ'
+		return STATUS_INVALID_IMAGE_FORMAT;      // that page belongs to someone else
 	LONG lfanew = *(LONG*)(base + 0x3C);
 	if (lfanew < 0x40 || lfanew > 0x1000)
-		return;
+		return STATUS_INVALID_IMAGE_FORMAT;
 	PBYTE nt = base + lfanew;
 	// 'PE\0\0' + make sure the optional header + DataDirectory[3] are readable
 	if (!MmIsAddressValid(nt + 24 + 144) || *(ULONG*)nt != 0x00004550)
-		return;
+		return STATUS_INVALID_IMAGE_FORMAT;
 	PBYTE opt = nt + 24;
-	if (*(USHORT*)opt != 0x20B)        // PE32+ only
-		return;
-	if (*(ULONG*)(opt + 108) < 4)      // NumberOfRvaAndSizes
-		return;
-	ULONG dirRva = *(ULONG*)(opt + 112 + 3 * 8);   // EXCEPTION = index 3
+	if (*(USHORT*)opt != 0x20B)                  // PE32+ only
+		return STATUS_INVALID_IMAGE_FORMAT;
+	if (*(ULONG*)(opt + 108) < 4)                // NumberOfRvaAndSizes
+		return STATUS_INVALID_IMAGE_FORMAT;
+	ULONG dirRva = *(ULONG*)(opt + 112 + 3 * 8); // EXCEPTION = index 3
 	ULONG dirSize = *(ULONG*)(opt + 112 + 3 * 8 + 4);
-	if (!dirRva || !dirSize)
-		return;
+	if (!dirRva || dirSize < 12)
+		return STATUS_NOT_FOUND;                  // no/broken .pdata
+	if (!MmIsAddressValid(base + dirRva))
+		return STATUS_INVALID_IMAGE_FORMAT;
 	static fnAddFunctionTable pAdd = NULL;
 	if (!pAdd) {
 		UNICODE_STRING u;
 		RtlInitUnicodeString(&u, L"RtlAddFunctionTable");
 		pAdd = (fnAddFunctionTable)MmGetSystemRoutineAddress(&u);
 	}
-	if (pAdd)
-		pAdd(base + dirRva, dirSize / 12, (ULONG64)base); // RUNTIME_FUNCTION = 12 bytes (x64)
+	if (!pAdd)
+		return STATUS_UNSUCCESSFUL;               // resolve failed (rule 8)
+	ULONG entries = dirSize / 12;                 // RUNTIME_FUNCTION = 12 bytes (x64)
+	if (!pAdd(base + dirRva, entries, (ULONG64)base))
+		return STATUS_UNSUCCESSFUL;               // RtlAddFunctionTable refused
+	g_unwind_entries = entries;
+	g_unwind_status = STATUS_SUCCESS;
+	DbgPrint("faststep: C6 unwind registered (%lu entries) base=%p\n", entries, base);
+	return STATUS_SUCCESS;
 }
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
 	UNREFERENCED_PARAMETER(DriverObject);
 	UNREFERENCED_PARAMETER(RegistryPath);
 
-	register_unwind();
+	// C6 fail-fast: بدون جدول unwind، هر __try/__except مرده است و اولین
+	// exception در بازی = BSOD 0xA (RtlpxVirtualUnwind). پس یا درست لود
+	// می‌شود یا اصلاً لود نمی‌شود — هرگز نیمه‌فعال نه.
+	NTSTATUS u = register_unwind();
+	if (!NT_SUCCESS(u)) {
+		g_unwind_status = u;
+		DbgPrint("faststep: C6 unwind NOT registered (0x%08X) - refusing to load\n", u);
+		return u;
+	}
 	return IoCreateDriver(NULL, &initialize_driver);
 }

@@ -105,6 +105,19 @@
   `RtlAddFunctionTable()` from `DriverEntry` on the exception directory.
   Verify: kdmapper output must contain `success` and must NOT contain
   `Skipped ... PE Header` (kminject warns if it sees it).
+- **Enforcement (#93):** a driver with dead SEH must never run —
+  `DriverEntry` now **refuses to load** when `register_unwind()` fails
+  (fail-fast: `STATUS_INVALID_IMAGE_FORMAT` headers/bad PE,
+  `STATUS_NOT_FOUND` no `.pdata`, `STATUS_UNSUCCESSFUL` resolve/call failed).
+  kminject confirms through a new IOCTL (`code_unwind`, function 0x7A) and
+  logs `[C6] unwind: registered (N entries) - SEH active`; an old drv.sys
+  (IOCTL missing → 0 bytes) fails injection with rebuild instructions, and a
+  non-zero `DriverEntry returned 0x...` in kdmapper output is mapped to a
+  specific C6 hint (stripped headers / no pdata / old instance → reboot).
+  `patch_kdmapper.ps1` v3 keeps PE headers **by default** (opt-out flag
+  `--no-header`; `--copy-header` still accepted) and REMOVES the old
+  `--no-cleanup` patch; fix.bat step 5 verifies the rebuilt exe contains
+  `no-header` and no longer contains `no-cleanup`.
 
 ### Operational failures (not bugchecks, but blocked us)
 
@@ -151,11 +164,14 @@
 10. **x86↔x86 same boot: a system image has ONE base in every process.**
     Get it locally (`SysBase`) — never re-derive system DLL bases in the
     target. Game-specific DLLs fall back to the proven LoadLibrary chain.
-11. **kdmapper flags: `--copy-header` REQUIRED, `--no-cleanup` banned.**
-    `--copy-header` keeps the PE headers so `DriverEntry` can register unwind
-    info (`RtlAddFunctionTable`) - without it every `__try` in `drv.cpp` is
-    dead and any exception = BSOD (C6). `--no-cleanup` stays banned (disproven
-    as a crash cause AND it was a scope distraction). Never re-add it.
+11. **kdmapper flags: headers kept BY DEFAULT; every documented command still
+    passes `--copy-header`; `--no-cleanup` banned and removed at source.**
+    Headers must stay so `DriverEntry` can register unwind info
+    (`RtlAddFunctionTable`) - without them every `__try` in `drv.cpp` is
+    dead and any exception = BSOD (C6). `patch_kdmapper.ps1` v3 flips the
+    default (`--no-header` is the only opt-out) and strips any `--no-cleanup`
+    patch; fix.bat step 5 fails if the exe still contains `no-cleanup`.
+    Never re-add it (disproven as a crash cause AND a scope distraction).
 12. **Evidence over theory.** Before proposing a cause: run
     `.\full_diag.bat`, build the crash table (bugcheck code + param1 +
     param4), correlate with `kminject.log` timestamps.
