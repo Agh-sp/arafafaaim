@@ -1558,6 +1558,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	// اگر Device معتبر نیست، عمل پیش‌فرض را انجام می‌دهیم
 	if (pDevice == nullptr) return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
 
+	static bool create = false; // #117/#118: اعلان به بالای تابع رفت چون INSERT اول است
 	// INSERT همیشه اول — قبل از هر early-return تا منو باز شود
 	if (GetAsyncKeyState(VK_INSERT) & 1)
 	{
@@ -1629,8 +1630,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		}
 	}
 
-	// مدیریت مقداردهی منابع (تنها یکبار ایجاد شوند)
-	static bool create = false;
+	// مدیریت مقداردهی منابع (تنها یکبار ایجاد شوند) — اعلان create بالای تابع است (#118)
 	if (!create) {
 		pDevice->GetViewport(&viewport);
 		ScreenCenterX = viewport.Width / 2.0f;
