@@ -2958,6 +2958,10 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH: { // آکولاد — تعریف gwnd/wndTid نباید از case بعدی رد شود (C2360)
 		g_selfMod = hModule;
+		// درس کد مرجع (Mr33): اعلان‌های THREAD_ATTACH/DETACH را خاموش کن —
+		// handlerهای ما خالی‌اند؛ فقط نویز کم می‌شود (اگر TLS استاتیک داشته
+		// باشیم فقط FALSE برمی‌گرداند، بی‌خطر)
+		DisableThreadLibraryCalls(hModule);
 		// اول از همه: crash logger لحظه‌ای — از همین لحظه هر exception با
 		// فاز/ماژول/ترد/استک در che2323at.log و crash_reason.txt ثبت می‌شود
 		InstallCrashLogger(hModule);
