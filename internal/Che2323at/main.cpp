@@ -16,11 +16,23 @@
 #include <string>
 #include <iostream>
 #include <fstream>
+#include <intrin.h> // __readfsdword (PEB walk برای crash logger)
 
 LPDIRECT3DTEXTURE9 DrawCursor;
 
 // تعریف نزدیک GU است؛ LoopMatrix (خط ~۵۴۰) زودتر صداش می‌زنه
 void LogMessage(const std::string& message);
+
+// ================= crash logger (لحظه‌ای) =================
+// SetPhase: برچسب فاز جاری — هر تغییر فاز فوراً در لاگ نوشته می‌شود و هنگام
+// کرش، آخرین فاز به‌عنوان «کجا بودیم» در گزارش کرش می‌آید.
+void SetPhase(const char* p);
+static char g_phase[80] = "pre-dllmain";
+// شناسهٔ ترد هر مسیر مهم — موقع کرش می‌گوید کرش روی کدام ترد رخ داده
+// (LoopMatrix = ویو/ماتریکس، render = حلقهٔ ESP/منو، GU = راه‌اندازی hook)
+static DWORD g_tidGU = 0, g_tidMatrix = 0, g_tidRender = 0;
+static HMODULE g_selfBase = NULL;   // base تصویر manual-mapped خودِ ما
+static DWORD g_selfSize = 0;
 
 const char* entity_handle;
 uint32_t LocalPlayer = NULL;
@@ -555,6 +567,8 @@ void LoopMatrix()
 {
 	static bool loggedValid = false;
 	int waitLog = 0;
+	g_tidMatrix = GetCurrentThreadId();
+	SetPhase("matrix-loop");
 	while (true)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -570,12 +584,13 @@ void LoopMatrix()
 			if (++waitLog >= 5000) { LogMessage("LoopMatrix: view-matrix not ready yet"); waitLog = 0; }
 			continue;
 		}
+		SetPhase("matrix-ptr-valid");
 		waitLog = 0;
 		D3DXMATRIX Draw = *(D3DXMATRIX*)(matrix_ptr);
 		if (Draw._44 != 0.0f)
 		{
 			TempMatrix = Draw;
-			if (!loggedValid) { LogMessage("LoopMatrix: view-matrix OK"); loggedValid = true; }
+			if (!loggedValid) { LogMessage("LoopMatrix: view-matrix OK"); loggedValid = true; SetPhase("matrix-OK"); }
 		}
 		else
 			Draw = TempMatrix;
@@ -1532,6 +1547,21 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		setup = false;
 	}
 
+	// اولین فریم رندر از مسیر hook — ترد رندر را ثبت کن (برای گزارش کرش)
+	if (!g_tidRender) {
+		g_tidRender = GetCurrentThreadId();
+		SetPhase("first-present");
+	}
+
+	// heartbeat لحظه‌ای: هر ۵ ثانیه زنده‌بودن + فاز جاری در لاگ
+	static DWORD s_hb = 0;
+	if (GetTickCount() - s_hb >= 5000) {
+		s_hb = GetTickCount();
+		char hb[192];
+		snprintf(hb, sizeof(hb), "[hb] alive t=%ums phase=%s tid=%u", GetTickCount(), g_phase, (unsigned)GetCurrentThreadId());
+		LogMessage(hb);
+	}
+
 	// مدیریت IMGUI
 	if (!imguiStarted)
 	{
@@ -1602,6 +1632,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	{
 		ShowMenu = !ShowMenu;
 		create = false;  // جلوگیری از دوباره‌سازی منابع اضافی هنگام باز/بسته شدن منو
+		SetPhase(ShowMenu ? "menu-open" : "menu-closed");
 	}
 
 	// آماده کردن فریم ImGui
@@ -1825,6 +1856,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			{
 				FastTriggerptr = 2;
 				LogMessage("FastTrigger: patched OK");
+				SetPhase("ft-patched");
 			}
 			else
 			{
@@ -1892,6 +1924,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 						char m[128];
 						snprintf(m, sizeof(m), "Spinbot: NOP5 patched @%p", (void*)site);
 						LogMessage(m);
+						SetPhase("spinbot-patched");
 					}
 					else
 					{
@@ -2323,11 +2356,176 @@ void LogMessage(const std::string& message) {
 	std::ofstream logFile("C:\\Users\\Public\\che2323at.log", std::ios_base::app);
 	if (logFile.is_open()) { logFile << line << std::endl; logFile.close(); }
 }
+
+// ---- SetPhase: ثبت لحظه‌ای فاز جاری (بدون تکرار خط) ----
+void SetPhase(const char* p) {
+	if (!p || !p[0]) return;
+	if (strcmp(g_phase, p) == 0) return;
+	strncpy_s(g_phase, p, _TRUNCATE);
+	LogMessage(std::string("[phase] ") + p);
+}
+
+// ================= crash logger (VEH) =================
+// AddVectoredExceptionHandler قبل از SEH خودِ بازی اجرا می‌شود → دلیل واقعی
+// کرش را لحظه‌ای می‌نویسد (کد، آدرس، ماژول، ترد، فاز، استک) و بعد
+// EXCEPTION_CONTINUE_SEARCH می‌دهد تا دیالوگ «Zula Hata Ayıklama» مثل قبل بیاید.
+static volatile LONG g_crashN = 0;
+
+struct MiniMod { DWORD base; DWORD size; char name[40]; };
+
+// لیست ماژول‌ها از PEB (x86) — Toolhelp توسط BE بلوک می‌شود (GLE=5)، PEB walk نه
+static int EnumMods(MiniMod* out, int max) {
+	int n = 0;
+	__try {
+		BYTE* peb = (BYTE*)__readfsdword(0x30);       // FS:[0x30] = PEB
+		BYTE* ldr = *(BYTE**)(peb + 0x0C);            // PEB->Ldr
+		LIST_ENTRY* head = (LIST_ENTRY*)(ldr + 0x0C); // InLoadOrderModuleList
+		for (LIST_ENTRY* e = head->Flink; e != head && n < max; e = e->Flink) {
+			BYTE* en = (BYTE*)e;
+			DWORD base = *(DWORD*)(en + 0x18);        // DllBase (x86)
+			DWORD size = *(DWORD*)(en + 0x20);        // SizeOfImage
+			USHORT len = *(USHORT*)(en + 0x2C);        // BaseDllName.Length
+			WCHAR* wbuf = *(WCHAR**)(en + 0x30);      // BaseDllName.Buffer
+			if (!base || !size || !wbuf || !len) continue;
+			out[n].base = base;
+			out[n].size = size;
+			int ci = 0;
+			for (int k = 0; k < len / 2 && ci < (int)sizeof(out[n].name) - 1; k++)
+				out[n].name[ci++] = (char)(wbuf[k] < 128 ? wbuf[k] : '?');
+			out[n].name[ci] = 0;
+			n++;
+		}
+	}
+	__except (1) { }
+	return n;
+}
+
+static const char* ExcName(DWORD c) {
+	switch (c) {
+	case 0xC0000005: return "ACCESS_VIOLATION";
+	case 0xC0000094: return "INT_DIVIDE_BY_ZERO";
+	case 0xC0000095: return "INT_OVERFLOW";
+	case 0xC00000FD: return "STACK_OVERFLOW";
+	case 0xC000001D: return "ILLEGAL_INSTRUCTION";
+	case 0xC0000025: return "NONCONTINUABLE_EXCEPTION";
+	case 0xC0000026: return "INVALID_DISPOSITION";
+	case 0xC0000409: return "FAIL_FAST";
+	case 0xC0000374: return "HEAP_CORRUPTION";
+	case 0xC0000008: return "INVALID_HANDLE";
+	case 0xC0000135: return "DLL_NOT_FOUND";
+	case 0xC0000142: return "DLL_INIT_FAILED";
+	case 0x80000003: return "BREAKPOINT";
+	case 0x80000004: return "SINGLE_STEP";
+	default: return "OTHER";
+	}
+}
+
+// تبدیل آدرس → ماژول+آفست: OUR-DLL (تصویر manual-mapped خودمان) / نام ماژول /
+// ناحیهٔ ثبت‌نشده (heap/stack) — همین جواب «دی‌ال‌ال بود یا ویو یا بازی» است
+static const char* ResolveAddr(DWORD a, char* buf, int n) {
+	if (g_selfBase && a >= (DWORD)g_selfBase && a < (DWORD)g_selfBase + g_selfSize) {
+		snprintf(buf, n, "OUR-DLL(d3dref9)+0x%lX", a - (DWORD)g_selfBase);
+		return buf;
+	}
+	MiniMod mods[64];
+	int c = EnumMods(mods, 64);
+	for (int i = 0; i < c; i++) {
+		if (a >= mods[i].base && a < mods[i].base + mods[i].size) {
+			snprintf(buf, n, "%s+0x%lX", mods[i].name, a - mods[i].base);
+			return buf;
+		}
+	}
+	MEMORY_BASIC_INFORMATION mbi = {};
+	if (VirtualQuery((void*)a, &mbi, sizeof(mbi)) && mbi.AllocationBase) {
+		snprintf(buf, n, "unlisted-mem base=0x%lX prot=0x%lX", (DWORD)mbi.AllocationBase, mbi.Protect);
+		return buf;
+	}
+	snprintf(buf, n, "no-mem");
+	return buf;
+}
+
+// نوشتن هم در لاگ بازی (che2323at.log) و هم در crash_reason.txt کنار بازی
+// (const char* — نه std::string تا تابعِ CrashVeh که __try دارد C2712 نگیرد)
+static void CrashFileLine(const char* s) {
+	LogMessage(s);
+	char exePath[MAX_PATH] = { 0 };
+	if (GetModuleFileNameA(NULL, exePath, MAX_PATH)) {
+		std::string e(exePath);
+		size_t p = e.find_last_of('\\');
+		if (p != std::string::npos) {
+			std::ofstream cf(e.substr(0, p + 1) + "crash_reason.txt", std::ios_base::app);
+			if (cf.is_open()) { cf << s << std::endl; cf.close(); }
+		}
+	}
+}
+
+static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
+	if (!ep || !ep->ExceptionRecord) return EXCEPTION_CONTINUE_SEARCH;
+	DWORD code = ep->ExceptionRecord->ExceptionCode;
+	// breakpoint/step ابزار دیباگ را گزارش نکن
+	if (code == 0x80000003 || code == 0x80000004) return EXCEPTION_CONTINUE_SEARCH;
+	// سقف تعداد (در بازی‌ها first-chanceهای بی‌ضرر هم می‌آیند)
+	if (InterlockedIncrement(&g_crashN) > 40) return EXCEPTION_CONTINUE_SEARCH;
+	__try {
+		EXCEPTION_RECORD* er = ep->ExceptionRecord;
+		char ipb[128] = { 0 }, fb[128] = { 0 };
+		ResolveAddr((DWORD)er->ExceptionAddress, ipb, sizeof(ipb));
+		bool isAV = (code == 0xC0000005 && er->NumberParameters >= 2);
+		const char* rw = isAV ? (er->ExceptionInformation[0] ? "WRITE" : "READ") : "-";
+		if (isAV) ResolveAddr((DWORD)er->ExceptionInformation[1], fb, sizeof(fb));
+		else snprintf(fb, sizeof(fb), "-");
+		DWORD tid = GetCurrentThreadId();
+		const char* who = (tid == g_tidMatrix) ? "LoopMatrix-thread" :
+			(tid == g_tidRender) ? "render-thread" :
+			(tid == g_tidGU) ? "GU-thread" : "other-thread";
+		char line[640];
+		snprintf(line, sizeof(line),
+			"[CRASH] code=0x%08X(%s) ip=%s access=%s faultaddr=%s thread=%s tid=%u phase=%s",
+			code, ExcName(code), ipb, rw, fb, who, (unsigned)tid, g_phase);
+		CrashFileLine(line);
+		// استک تردِ خطا — هر آدرس را هم به ماژول ترجمه می‌کنیم
+		void* frames[20];
+		USHORT nf = CaptureStackBackTrace(0, 20, frames, NULL);
+		for (USHORT i = 0; i < nf; i++) {
+			char b[128] = { 0 }, lb[200];
+			ResolveAddr((DWORD)frames[i], b, sizeof(b));
+			snprintf(lb, sizeof(lb), "[CRASH] stack#%u %s", (unsigned)i, b);
+			CrashFileLine(lb);
+		}
+		CrashFileLine("[CRASH] ---- end of crash report ----");
+	}
+	__except (1) {
+		OutputDebugStringA("[CRASH] crash-logger inner failure\n");
+	}
+	// اجازه بده handler خودِ بازی (دیالوگ Zula Hata Ayıklama) هم اجرا شود
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void InstallCrashLogger(HMODULE self) {
+	g_selfBase = self;
+	g_selfSize = 0;
+	__try {
+		IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)self;
+		if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
+			IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)((BYTE*)self + dos->e_lfanew);
+			if (nt->Signature == IMAGE_NT_SIGNATURE)
+				g_selfSize = nt->OptionalHeader.SizeOfImage;
+		}
+	}
+	__except (1) { }
+	if (!g_selfSize) g_selfSize = 0x200000;
+	AddVectoredExceptionHandler(1, CrashVeh);
+	LogMessage("[crashlog] VEH installed: every exception -> log with phase/module/thread/stack");
+}
+
 DWORD WINAPI GU(LPVOID)
 {
 	// هیچ درخواست سروری/چک لایسنسی وجود ندارد — مستقیم شروع کن و ادامه بده.
+	g_tidGU = GetCurrentThreadId();
+	SetPhase("gu-start");
 	LogMessage("GU: start (offline)");
 	Sleep(10000);
+	SetPhase("waiting-d3d9");
 	LogMessage("GU: waiting for d3d9.dll...");
 	{
 		int waits = 0;
@@ -2341,6 +2539,7 @@ DWORD WINAPI GU(LPVOID)
 		}
 	}
 	LogMessage("GU: d3d9 loaded");
+	SetPhase("d3d9-found");
 	AckBase = (DWORD)GetModuleHandleA("acknex.dll");
 	RefreshEngineFns();
 	{
@@ -2389,6 +2588,7 @@ DWORD WINAPI GU(LPVOID)
 		return 0;
 	}
 	LogMessage("GU: dummy device OK, attaching hooks...");
+	SetPhase("hooks-attaching");
 #if defined _M_X64
 	DWORD64* dVtable = (DWORD64*)d3ddev;
 	dVtable = (DWORD64*)dVtable[0];
@@ -2454,11 +2654,13 @@ DWORD WINAPI GU(LPVOID)
 		return 0;
 	}
 	LogMessage("GU: hooks attached OK - menu key: INSERT");
+	SetPhase("hooks-OK");
 	// سیگنال زندهٔ فاز۲ (فقط فایل نیست — بدون فایل هم فهمیده می‌شه)
 	s_evHooks = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_hooks");
 	if (s_evHooks) SetEvent(s_evHooks);
 	// تگ بصری روی عنوان پنجرهٔ بازی — اگه دیدی یعنی کد DLL داره اجرا می‌شه
 	EnumWindows(TagWindowTitle, (LPARAM)GetCurrentProcessId());
+	SetPhase("msgbox");
 	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
 
 	d3ddev->Release();
@@ -2474,6 +2676,10 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH:
 		g_selfMod = hModule;
+		// اول از همه: crash logger لحظه‌ای — از همین لحظه هر exception با
+		// فاز/ماژول/ترد/استک در che2323at.log و crash_reason.txt ثبت می‌شود
+		InstallCrashLogger(hModule);
+		SetPhase("dll-attach");
 		// سیگنال زندهٔ بدون فایل — BE ممکنه نوشتن فایل رو از بازی بلوک کنه؛
 		// kminject با OpenEvent این رو می‌خونه (هندل نگه داشته می‌شه تا event پابماند)
 		s_evAttach = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
