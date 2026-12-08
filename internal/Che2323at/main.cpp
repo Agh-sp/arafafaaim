@@ -17,6 +17,7 @@
 #include <iostream>
 #include <fstream>
 #include <intrin.h> // __readfsdword (PEB walk برای crash logger)
+#include <tlhelp32.h> // TH32CS_SNAPTHREAD — ثبت همه تردها در تراکنش Detours
 
 LPDIRECT3DTEXTURE9 DrawCursor;
 
@@ -2442,8 +2443,8 @@ static const char* ResolveAddr(DWORD a, char* buf, int n) {
 		snprintf(buf, n, "OUR-DLL(d3dref9)+0x%lX", a - (DWORD)g_selfBase);
 		return buf;
 	}
-	MiniMod mods[64];
-	int c = EnumMods(mods, 64);
+	MiniMod mods[128];
+	int c = EnumMods(mods, 128);
 	for (int i = 0; i < c; i++) {
 		if (a >= mods[i].base && a < mods[i].base + mods[i].size) {
 			snprintf(buf, n, "%s+0x%lX", mods[i].name, a - mods[i].base);
@@ -2489,8 +2490,8 @@ static void CrashMemInfo(const char* tag, DWORD a, char* out, int n) {
 // لیست کامل ماژول‌ها در لحظهٔ کرش — آدرس خراب (مثل 0x7B8C0000) باید همین‌جا
 // نسبت به ماژول‌های شناخته (d3d9/acknex/zula/…) قابل‌شناسایی شود
 static void DumpModsAtCrash() {
-	MiniMod mods[64];
-	int c = EnumMods(mods, 64);
+	MiniMod mods[128];
+	int c = EnumMods(mods, 128);
 	char lb[200];
 	snprintf(lb, sizeof(lb), "[CRASH] modules=%d", c);
 	CrashFileLine(lb);
@@ -2598,6 +2599,62 @@ void InstallCrashLogger(HMODULE self) {
 	LogMessage("[crashlog] VEH installed: every exception -> log with phase/module/thread/stack");
 }
 
+// ---- علت کرش میدانی: مسابقهٔ Detours ----
+// فقط ترد GU در تراکنش ثبت بود → ترد اصلی بازی هنگام Commit داخل تابع d3d9
+// اجرا می‌شد → ۵ بایتِ پچ‌شده به‌صورت دستور پاره خوانده می‌شد → پرش وحشی →
+// EIP در منطقهٔ خصوصی 48MB → نوشتن به 0x1 → ACCESS_VIOLATION.
+// راه‌حل: همه تردهای فرایند را قبل از Attach در تراکنش ثبت کن (Detours خودش
+// هنگام Commit آن‌ها را suspend، IP داخل ناحیهٔ پچ را به trampoline منتقل و resume می‌کند).
+struct DetourThreads { HANDLE h[256]; int n; };
+
+static void CloseDetourThreads(DetourThreads* d) {
+	for (int i = 0; i < d->n; i++) { if (d->h[i]) CloseHandle(d->h[i]); d->h[i] = NULL; }
+	d->n = 0;
+}
+
+static int DetourAddThread(DetourThreads* d, DWORD tid) {
+	if (!tid || d->n >= 256) return 0;
+	HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
+	if (!th) return 0;
+	if (DetourUpdateThread(th) == NO_ERROR) { d->h[d->n++] = th; return 1; }
+	CloseHandle(th);
+	return 0;
+}
+
+// fallback وقتی thread-snapshot بسته باشد: تردهای GUI (ترد اصلی بازی حتماً اینجاست)
+static DetourThreads* g_dth = NULL;
+static int g_dthN = 0;
+static BOOL CALLBACK DetourEnumThreadProc(HWND hw, LPARAM lp) {
+	(void)lp;
+	DWORD tid = GetWindowThreadProcessId(hw, NULL);
+	if (tid && tid != GetCurrentThreadId()) g_dthN += DetourAddThread(g_dth, tid);
+	return TRUE;
+}
+
+// ثبت همه تردهای این فرایند به‌جز ترد جاری؛ تعداد ثبت‌شده را برمی‌گرداند
+static int RegisterOtherThreads(DetourThreads* d) {
+	DWORD myPid = GetCurrentProcessId(), myTid = GetCurrentThreadId();
+	int n = 0;
+	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+	if (snap != INVALID_HANDLE_VALUE) {
+		THREADENTRY32 te = { sizeof(te) };
+		if (Thread32First(snap, &te)) {
+			do {
+				if (te.th32OwnerProcessID == myPid && te.th32ThreadID != myTid)
+					n += DetourAddThread(d, te.th32ThreadID);
+			} while (Thread32Next(snap, &te));
+		}
+		CloseHandle(snap);
+	}
+	if (n == 0) {
+		g_dth = d; g_dthN = 0;
+		EnumThreadWindows(DetourEnumThreadProc, 0);
+		n = g_dthN;
+		g_dth = NULL;
+	}
+	return n;
+}
+
 DWORD WINAPI GU(LPVOID)
 {
 	// هیچ درخواست سروری/چک لایسنسی وجود ندارد — مستقیم شروع کن و ادامه بده.
@@ -2697,6 +2754,14 @@ DWORD WINAPI GU(LPVOID)
 		return 0;
 	}
 	DetourUpdateThread(GetCurrentThread());
+	// (ثبت همه تردهای دیگر — بدون این مسابقهٔ پاره‌شدن دستور وجود دارد؛ علت کرش میدانی)
+	DetourThreads dth = { };
+	int nthr = RegisterOtherThreads(&dth);
+	{
+		char tb[144];
+		snprintf(tb, sizeof(tb), "GU: detour transaction registered %d extra thread(s) (race fix)", nthr);
+		LogMessage(tb);
+	}
 	if (DetourAttach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook) != NO_ERROR) {
 		LogMessage("GU: hook FAILED SetStreamSource");
 		DetourTransactionAbort();
@@ -2725,7 +2790,9 @@ DWORD WINAPI GU(LPVOID)
 		LogMessage("GU: hook FAILED EndScene");
 		DetourTransactionAbort();
 	}
-	if (DetourTransactionCommit() != NO_ERROR) {
+	int drc = DetourTransactionCommit();
+	CloseDetourThreads(&dth); // بعد از commit — چه موفق چه ناموفق (handleها تا انتها لازم بودند)
+	if (drc != NO_ERROR) {
 		LogMessage("GU: DetourTransactionCommit FAILED");
 		MessageBoxA(NULL, "GU FAILED: DetourTransactionCommit failed\nsee %TEMP%\\che2323at.log", "d3dref9", MB_OK | MB_ICONERROR);
 		d3ddev->Release();
