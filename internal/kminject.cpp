@@ -19,6 +19,7 @@
 #include <stdarg.h>
 #include <wchar.h>
 #include <string.h> // _stricmp/strncpy در هاک IAT
+#include <stdlib.h> // strtoul (تحلیل status خروجی kdmapper - C6)
 #include <string>   // MergeGameLogs (std::string)
 #include <vector>   // ManualMapImage (بافر تصویر PE)
 #include "driver.h"
@@ -235,8 +236,15 @@ static bool FindDrvSys(wchar_t* out, size_t cch)
 static bool EnsureDriver()
 {
     if (driver::find_driver() && driver::is_new_driver()) {
-        JLog("[1/7] driver: loaded (new IOCTLs ready)");
-        return true;
+        int uwst = 0; unsigned long long uwent = 0;
+        int uw = driver::unwind_status(&uwst, &uwent);
+        if (uw == 0) {
+            JLog("[1/7] driver: loaded (new IOCTLs ready)");
+            JLogf("[C6] unwind: registered (%llu entries) - SEH active", uwent);
+            return true;
+        }
+        // IOCTL وضعیت unwind ندارد = drv.sys قدیمی → همین پایین دوباره مپ می‌شود
+        JLog("[C6] loaded driver has NO unwind IOCTL (old drv.sys) - re-mapping with new drv.sys ...");
     }
 
     if (driver::is_connected()) {
@@ -315,14 +323,36 @@ static bool EnsureDriver()
                     JLog(p0);
                     JLog("---- end kdmapper output ----");
                 }
-                // C6 checkpoint: "Skipped ... PE Header" = headers were stripped
-                // (old kdmapper binary ignoring --copy-header) -> driver SEH
-                // cannot work and any exception = BSOD. Re-download KDMapper.
+                // C6 checkpoints from kdmapper's output (first 4KB)
                 SetFilePointer(hr, 0, NULL, FILE_BEGIN);
                 char head[4096] = { 0 };
                 DWORD gotH = 0;
-                if (ReadFile(hr, head, sizeof(head) - 1, &gotH, NULL) && gotH && strstr(head, "Skipped"))
-                    JLog("[WARN] kdmapper stripped PE headers (missing --copy-header) - driver SEH will NOT work (C6)");
+                if (ReadFile(hr, head, sizeof(head) - 1, &gotH, NULL) && gotH) {
+                    // تأیید مثبت: هدر PE نگه داشته شده → .pdata خواندنی است
+                    if (strstr(head, "Copying driver header enabled"))
+                        JLog("[C6] kdmapper: PE header kept (--copy-header) - unwind info reachable");
+                    // "Skipped ... PE Header" = هدر حذف شده (kdmapper قدیمی
+                    // که فلگ را نمی‌فهمد) → SEH مرده → هر exception = BSOD.
+                    if (strstr(head, "Skipped"))
+                        JLog("[WARN] kdmapper stripped PE headers (missing --copy-header) - driver SEH will NOT work (C6)");
+                    // DriverEntry رد شد؟ (fail-fast ثبت unwind در drv.sys جدید)
+                    const char* deTag = "DriverEntry returned 0x";
+                    char* de = strstr(head, deTag);
+                    if (de) {
+                        unsigned long deVal = strtoul(de + strlen(deTag), NULL, 16);
+                        if (deVal) {
+                            JLogf("[C6] DriverEntry FAILED 0x%08lX - register_unwind refused to load:", deVal);
+                            if (deVal == 0xC000007Bul)        // STATUS_INVALID_IMAGE_FORMAT
+                                JLog("       headers missing/stripped -> run kdmapper with --copy-header");
+                            else if (deVal == 0xC0000225ul)   // STATUS_NOT_FOUND
+                                JLog("       .pdata (exception directory) missing in drv.sys");
+                            else if (deVal == 0xC0000035ul)   // STATUS_OBJECT_NAME_COLLISION
+                                JLog("       OLD driver instance already loaded this boot -> REBOOT, then kdmapper");
+                            else
+                                JLog("       (unwind registration failed - see KERNEL_LESSONS C6)");
+                        }
+                    }
+                }
             }
             CloseHandle(hr);
         }
@@ -345,6 +375,22 @@ static bool EnsureDriver()
         JLog("       3) start the game, then run kminject again");
         JLog("       (paste the kdmapper console output if it still fails)");
         return false;
+    }
+    // C6: فقط درایوری که unwind را واقعاً ثبت کرده قابل استفاده است
+    {
+        int uwst = 0; unsigned long long uwent = 0;
+        int uw = driver::unwind_status(&uwst, &uwent);
+        if (uw == 1) {
+            JLog("[FAIL] drv.sys is OLD (no unwind IOCTL = dead SEH, C6)");
+            JLog("       fix: .\\fix.bat (game closed) -> REBOOT -> kdmapper --copy-header");
+            return false;
+        }
+        if (uw != 0) {
+            JLogf("[FAIL] unwind NOT registered (status=0x%08lX entries=%llu) - C6", (unsigned long)uwst, uwent);
+            JLog("       kdmapper output above must show 'Copying driver header enabled'");
+            return false;
+        }
+        JLogf("[C6] unwind: registered (%llu entries) - SEH active", uwent);
     }
     JLog("[1/7] driver: loaded OK (new IOCTLs via kdmapper)");
     return true;

@@ -20,6 +20,8 @@
 #define CTL_CODE_ALLOC CTL_CODE(FILE_DEVICE_UNKNOWN, 0x77, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CTL_CODE_MB    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x78, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CTL_CODE_EXEC  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x79, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
+// C6: پرسش وضعیت ثبت unwind از درایور (drv.sys قدیمی این را ندارد)
+#define CTL_CODE_UNWIND CTL_CODE(FILE_DEVICE_UNKNOWN, 0x7A, METHOD_BUFFERED, FILE_SPECIAL_ACCESS)
 #define CODE_SECURITY 0x85b3e12
 // کد خطای سفارشی: درایورِ قدیمی (بدون IOCTLهای جدید) صفر بایت برمی‌گرداند
 #define KMI_ERROR_OLD_DRIVER 0xE0000001u
@@ -78,6 +80,14 @@ typedef struct _EXEC_REQUEST {
 } EXEC_REQUEST, *PEXEC_REQUEST;
 static_assert(sizeof(EXEC_REQUEST) == 24, "EXEC_REQUEST must be24 bytes to match kernel _exec");
 
+// وضعیت ثبت unwind (C6) — خروجی IOCTL CTL_CODE_UNWIND از drv.sys
+typedef struct _UW_REQUEST {
+    INT32  security;
+    INT32  status;      // خروجی: STATUS_SUCCESS (0) فقط وقتی جدول ثبت شده
+    ULONGLONG entries;  // خروجی: تعداد ورودی‌های RUNTIME_FUNCTION
+} UW_REQUEST, *PUW_REQUEST;
+static_assert(sizeof(UW_REQUEST) == 16, "UW_REQUEST must be 16 bytes to match kernel _uw");
+
 namespace driver {
 
 extern HANDLE driver_handle;
@@ -97,6 +107,22 @@ inline bool is_new_driver() {
     BOOL ok = DeviceIoControl(driver_handle, CTL_CODE_MB, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr);
     if (ok && bytes < sizeof(MB_REQUEST)) return false; // قدیمی: ناشناخته → TRUE +0
     return true;
+}
+
+// C6: آیا unwind واقعاً ثبت شده؟ drv.sys جدید فقط وقتی لود می‌شود که جدول
+// ثبت شده باشد (fail-fast در DriverEntry)؛ drv.sys قدیمی این IOCTL را ندارد
+// و مانند بقیه دستورهای ناشناخته SUCCESS + 0 بایت برمی‌گرداند.
+// خروجی: 0=OK (status/entries پر می‌شوند) | 1=OLD driver | 2=FAILED
+inline int unwind_status(int32_t* status_out, unsigned long long* entries_out) {
+    if (!is_connected()) return 2;
+    UW_REQUEST req = { 0 };
+    req.security = CODE_SECURITY;
+    DWORD bytes = 0;
+    BOOL ok = DeviceIoControl(driver_handle, CTL_CODE_UNWIND, &req, sizeof(req), &req, sizeof(req), &bytes, nullptr);
+    if (!ok || bytes < sizeof(UW_REQUEST)) return 1; // قدیمی: ناشناخته → TRUE +0
+    if (status_out) *status_out = req.status;
+    if (entries_out) *entries_out = req.entries;
+    return (req.status == 0 && req.entries > 0) ? 0 : 2;
 }
 
 // باز کردن هندل به درایور (باید درایور livaexternal.sys لود شده باشد)

@@ -97,8 +97,8 @@ function Invoke-Diag {
         $be = Get-Service BEDaisy -ErrorAction Stop
         $info += "BEDaisy: $($be.Status)"
     } catch { $info += "BEDaisy: not found" }
-    $info += "kdmapper has --no-cleanup string: $(Test-ExeString $Targets[0] 'no-cleanup')"
-    $info += "kminject runs kdmapper STOCK (#56 behavior, cleanup ON)"
+    $info += "kdmapper has --no-cleanup string (False=banned, OK): $(Test-ExeString $Targets[0] 'no-cleanup')"
+    $info += "kminject runs kdmapper with --copy-header (C6: headers kept)"
     $info += ""
     $info += "BlueScreenView: Options -> Lower Pane Mode -> Blue Screen Analysis (screenshot the stack)"
     $info | Out-File (Join-Path $stage "status.txt") -Encoding UTF8
@@ -139,7 +139,7 @@ if ($Mode -eq "fix") {
         OK "repo updated"
     } catch { WARN "git pull failed - continuing with local files" }
 
-    STEP "2) kdmapper source (optional --no-cleanup flag - NEVER passed at runtime)"
+    STEP "2) kdmapper source (headers kept BY DEFAULT; --no-cleanup removed/banned)"
     if (-not (Test-Path $KdmSln)) { BAD "kdmapper not found: $KdmSln"; exit 1 }
     try {
         $global:LASTEXITCODE = 0
@@ -172,22 +172,24 @@ if ($Mode -eq "fix") {
         } catch { BAD "copy failed -> $t : $($_.Exception.Message)" }
     }
 
-    STEP "5) VERIFY kdmapper exe is fresh (no --no-cleanup ever; kminject passes --copy-header)"
+    STEP "5) VERIFY kdmapper exe (headers kept by default; --no-cleanup absent)"
     $kdmOk = $false
-    foreach ($t in $Targets) { if (Test-ExeString $t "no-cleanup") { $kdmOk = $true } }
-    if ($kdmOk) { OK "kdmapper exe built (cleanup stays ON; kminject passes --copy-header)" }
+    foreach ($t in $Targets) {
+        if ((Test-ExeString $t "no-header") -and -not (Test-ExeString $t "no-cleanup")) { $kdmOk = $true }
+    }
+    if ($kdmOk) { OK "kdmapper exe fresh: headers kept by default (patch v3); --no-cleanup absent" }
     else {
-        BAD "kdmapper exe looks wrong (old exe?)"
+        BAD "kdmapper exe looks wrong (missing 'no-header' default, or still has --no-cleanup)"
         W "       Re-run fix.bat; if it persists, check steps 2-3 output."
         exit 1
     }
 
-    STEP "6) build kminject (stock kdmapper invocation - #56)"
+    STEP "6) build kminject (passes --copy-header - C6)"
     $buildBat = Join-Path $Repo "internal\build_internal.bat"
     & $buildBat
     if (Test-Path $KminExe) { OK "kminject.exe exists: $KminExe" }
     else { BAD "kminject.exe not produced"; exit 1 }
-    OK "kminject uses stock kdmapper invocation (cleanup ON - PR#56 behavior)"
+    OK "kminject passes --copy-header (C6: headers kept, unwind registered)"
 
     STEP "7) rebuild kernel driver (drv.sys)"
     $drvProj = Get-ChildItem -Path $Repo -Filter "drv.vcxproj" -Recurse -ErrorAction SilentlyContinue |
