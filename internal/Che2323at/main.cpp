@@ -32,6 +32,10 @@ static char g_phase[80] = "pre-dllmain";
 // شناسهٔ ترد هر مسیر مهم — موقع کرش می‌گوید کرش روی کدام ترد رخ داده
 // (LoopMatrix = ویو/ماتریکس، render = حلقهٔ ESP/منو، GU = راه‌اندازی hook)
 static DWORD g_tidGU = 0, g_tidMatrix = 0, g_tidRender = 0;
+// #115 (درس #56): وقتی GU روی ترد پنجرهٔ بازی inline اجرا می‌شود، Sleepهای
+// کور پمپ پیام‌ها را قفل می‌کنند — در #56 این Sleepها بی‌ضرر بودند چون GU روی
+// ترد جدا می‌خوابید
+static bool g_guInline = false;
 static HMODULE g_selfBase = NULL;   // base تصویر manual-mapped خودِ ما
 static DWORD g_selfSize = 0;
 
@@ -2699,6 +2703,16 @@ void InstallCrashLogger(HMODULE self) {
 	g_selfBase = self;
 	g_selfSize = ReadImageSize(self);
 	if (!g_selfSize) g_selfSize = 0x200000;
+	// آزمایش #115 (درس #56): در کدِ «بی‌نقص» #56 هیچ VEH وجود نداشت —
+	// با CHE2323AT_NOVEH=1 فقط interceptor استثنا خاموش می‌شود (لاگ فایلی
+	// می‌ماند) تا A/B کنیم آیا خودِ VEH در مرگ بازی دخیل است
+	{
+		char noveh[8] = { 0 };
+		if (GetEnvironmentVariableA("CHE2323AT_NOVEH", noveh, sizeof(noveh)) > 0 && noveh[0] == '1') {
+			LogMessage("[crashlog] VEH DISABLED by CHE2323AT_NOVEH=1 (A/B: #56 had no logger)");
+			return;
+		}
+	}
 	AddVectoredExceptionHandler(1, CrashVeh);
 	LogMessage("[crashlog] VEH installed: every exception -> log with phase/module/thread/stack");
 }
@@ -2766,7 +2780,13 @@ DWORD WINAPI GU(LPVOID)
 	g_tidGU = GetCurrentThreadId();
 	SetPhase("gu-start");
 	LogMessage("GU: start (offline)");
-	Sleep(10000);
+	if (g_guInline) {
+		// inline: بازی منتظر دستور ماست (پمپ متوقف است) — شرط واقعی همان
+		// wait-d3d9 پایین است، نه10 ثانیه کور
+		LogMessage("GU: inline - skipping 10s sleep (game window pump is blocked)");
+	} else {
+		Sleep(10000);
+	}
 	SetPhase("waiting-d3d9");
 	LogMessage("GU: waiting for d3d9.dll...");
 	{
@@ -2852,7 +2872,8 @@ DWORD WINAPI GU(LPVOID)
 	presento = (Present)dVtable[17];
 	endsceneo = (EndScene)dVtable[42];
 	Reset_orig = (Reset)dVtable[16];
-	Sleep(2000);
+	// در مسیر inline فقط500ms (پمپ بازی بند نماند)؛ در مسیر تردِ جدا مثل #56:2s
+	Sleep(g_guInline ? 500 : 2000);
 	// گرفتن آدرس‌های اصلی قبل از attach (برای گزارش کرش)
 	// #111: hook های SetStreamSource/SetVertexDeclaration/SetVertexShader حذف شدند —
 	// state آن‌ها (Stride/decl/vShader) در هیچ‌جای پروژه خوانده نمی‌شد (dead) و کد
@@ -2995,6 +3016,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 		DWORD wndTid = gwnd ? GetWindowThreadProcessId(gwnd, NULL) : 0;
 		if (wndTid != 0 && wndTid == GetCurrentThreadId()) {
 			LogMessage("DllMain: on game window thread - running GU inline (thread affinity)");
+			g_guInline = true;
 			GU(NULL);
 		} else {
 			CreateThread(NULL, 0, GU, NULL, 0, NULL);
