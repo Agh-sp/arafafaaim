@@ -1538,6 +1538,7 @@ void loop()
 
 HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const RGNDATA* pDirtyRegion)
 {
+	CheHookLog("Present", 5);
 	// اگر Device معتبر نیست، عمل پیش‌فرض را انجام می‌دهیم
 	if (pDevice == nullptr) return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
 
@@ -1730,6 +1731,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 }
 HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount)
 {
+	CheHookLog("DrawIndexedPrimitive", 4);
 	static float rainbow;
 	rainbow += 0.0001f;
 	if (rainbow > 1.f) rainbow = 0.f;
@@ -2215,6 +2217,7 @@ void CLeft(float dwx, float dwy) {
 
 HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 {
+	CheHookLog("EndScene", 6);
 	if (cPlayerManual.size() != NULL && Aimbot == true && ShowMenu == false)
 	{
 		UINT BestTarget = -1;
@@ -2365,6 +2368,18 @@ void SetPhase(const char* p) {
 	LogMessage(std::string("[phase] ") + p);
 }
 
+// first-call هر hook دقیقاً یک‌بار (id در include.h) — ۷ خط در لاگ نشان می‌دهد
+// بازی قبل از کرش کدام hook را صدا زده است
+static volatile LONG s_hookMask = 0;
+void CheHookLog(const char* name, int id) {
+	if (id < 0 || id > 31) return;
+	LONG bit = 1L << id;
+	if (InterlockedOr((volatile LONG*)&s_hookMask, bit) & bit) return;
+	char b[128];
+	snprintf(b, sizeof(b), "[hook] first-call: %s tid=%u", name, (unsigned)GetCurrentThreadId());
+	LogMessage(b);
+}
+
 // ================= crash logger (VEH) =================
 // AddVectoredExceptionHandler قبل از SEH خودِ بازی اجرا می‌شود → دلیل واقعی
 // کرش را لحظه‌ای می‌نویسد (کد، آدرس، ماژول، ترد، فاز، استک) و بعد
@@ -2459,6 +2474,33 @@ static void CrashFileLine(const char* s) {
 	}
 }
 
+// اطلاعات کامل حافظهٔ یک آدرس برای گزارش کرش (State/Type/Protect/اندازه)
+static void CrashMemInfo(const char* tag, DWORD a, char* out, int n) {
+	MEMORY_BASIC_INFORMATION mbi = {};
+	if (VirtualQuery((void*)a, &mbi, sizeof(mbi)) && mbi.AllocationBase) {
+		snprintf(out, n, "%s=0x%08lX base=0x%08lX st=0x%X ty=0x%X prot=0x%X size=0x%lX",
+			tag, a, (DWORD)mbi.AllocationBase, (unsigned)mbi.State,
+			(unsigned)mbi.Type, (unsigned)mbi.Protect, (unsigned long)mbi.RegionSize);
+	} else {
+		snprintf(out, n, "%s=0x%08lX MEM-FREE(unmapped)", tag, a);
+	}
+}
+
+// لیست کامل ماژول‌ها در لحظهٔ کرش — آدرس خراب (مثل 0x7B8C0000) باید همین‌جا
+// نسبت به ماژول‌های شناخته (d3d9/acknex/zula/…) قابل‌شناسایی شود
+static void DumpModsAtCrash() {
+	MiniMod mods[64];
+	int c = EnumMods(mods, 64);
+	char lb[200];
+	snprintf(lb, sizeof(lb), "[CRASH] modules=%d", c);
+	CrashFileLine(lb);
+	for (int i = 0; i < c; i++) {
+		snprintf(lb, sizeof(lb), "[CRASH] mod %-24s base=0x%08lX size=0x%lX",
+			mods[i].name, mods[i].base, mods[i].size);
+		CrashFileLine(lb);
+	}
+}
+
 static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 	if (!ep || !ep->ExceptionRecord) return EXCEPTION_CONTINUE_SEARCH;
 	DWORD code = ep->ExceptionRecord->ExceptionCode;
@@ -2468,28 +2510,59 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 	if (InterlockedIncrement(&g_crashN) > 40) return EXCEPTION_CONTINUE_SEARCH;
 	__try {
 		EXCEPTION_RECORD* er = ep->ExceptionRecord;
-		char ipb[128] = { 0 }, fb[128] = { 0 };
-		ResolveAddr((DWORD)er->ExceptionAddress, ipb, sizeof(ipb));
-		bool isAV = (code == 0xC0000005 && er->NumberParameters >= 2);
-		const char* rw = isAV ? (er->ExceptionInformation[0] ? "WRITE" : "READ") : "-";
-		if (isAV) ResolveAddr((DWORD)er->ExceptionInformation[1], fb, sizeof(fb));
-		else snprintf(fb, sizeof(fb), "-");
+		CONTEXT* ctx = ep->ContextRecord;
 		DWORD tid = GetCurrentThreadId();
 		const char* who = (tid == g_tidMatrix) ? "LoopMatrix-thread" :
 			(tid == g_tidRender) ? "render-thread" :
 			(tid == g_tidGU) ? "GU-thread" : "other-thread";
+		// مرحله ۱ - خام و کامل: کد، op واقعی (0=READ 1=WRITE 8=FETCH/NX)، رجیسترها، ترد، فاز
+		unsigned op = (er->NumberParameters >= 1) ? (unsigned)er->ExceptionInformation[0] : 99;
+		DWORD fa = (er->NumberParameters >= 2) ? (DWORD)er->ExceptionInformation[1] : 0;
+		DWORD eip = ctx ? (DWORD)ctx->Eip : (DWORD)er->ExceptionAddress;
+		DWORD ebp = ctx ? (DWORD)ctx->Ebp : 0;
+		DWORD esp = ctx ? (DWORD)ctx->Esp : 0;
 		char line[640];
 		snprintf(line, sizeof(line),
-			"[CRASH] code=0x%08X(%s) ip=%s access=%s faultaddr=%s thread=%s tid=%u phase=%s",
-			code, ExcName(code), ipb, rw, fb, who, (unsigned)tid, g_phase);
+			"[CRASH] code=0x%08X(%s) op=%u(0=RD,1=WR,8=FETCH) params=%u EIP=0x%08lX EBP=0x%08lX ESP=0x%08lX",
+			code, ExcName(code), op, (unsigned)er->NumberParameters, eip, ebp, esp);
 		CrashFileLine(line);
-		// استک تردِ خطا — هر آدرس را هم به ماژول ترجمه می‌کنیم
+		snprintf(line, sizeof(line), "[CRASH] thread=%s tid=%u phase=%s",
+			who, (unsigned)tid, g_phase);
+		CrashFileLine(line);
+		// مرحله ۲ - حافظه: خودِ آدرس خطا + مقصد نوشتن (State/Type/Protect/اندازه)
+		char m1[200] = { 0 }, m2[200] = { 0 };
+		CrashMemInfo("ip-mem", (DWORD)er->ExceptionAddress, m1, sizeof(m1));
+		CrashMemInfo("fault-mem", fa, m2, sizeof(m2));
+		char l2[460];
+		snprintf(l2, sizeof(l2), "[CRASH] %s", m1); CrashFileLine(l2);
+		snprintf(l2, sizeof(l2), "[CRASH] %s", m2); CrashFileLine(l2);
+		// مرحله ۳ - ماژول‌ها — تا آدرس خراب نسبت به d3d9/acknex/zula قابل‌شناسایی شود
+		DumpModsAtCrash();
+		// مرحله ۴ - استک دستی EBP با ReadProcessMemory (بدون exception حتی وقتی استک خراب است)
+		int si = 0;
+		DWORD f = ebp;
+		while (si < 20 && f >= 0x10000 && f < 0x7FFF0000) {
+			DWORD prev = 0, ret = 0;
+			if (!ReadProcessMemory(GetCurrentProcess(), (void*)f, &prev, 4, NULL)) break;
+			if (!ReadProcessMemory(GetCurrentProcess(), (void*)(f + 4), &ret, 4, NULL)) break;
+			char b[128] = { 0 }, lb[220];
+			ResolveAddr(ret, b, sizeof(b));
+			snprintf(lb, sizeof(lb), "[CRASH] stack#%d ret=0x%08lX %s", si, ret, b);
+			CrashFileLine(lb);
+			if (prev <= f) break;
+			f = prev;
+			si++;
+		}
+		if (si == 0) CrashFileLine("[CRASH] stack# ebp-walk EMPTY (stack maybe trashed)");
 		void* frames[20];
 		USHORT nf = CaptureStackBackTrace(0, 20, frames, NULL);
+		char nb[96];
+		snprintf(nb, sizeof(nb), "[CRASH] CaptureStackBackTrace nf=%u", (unsigned)nf);
+		CrashFileLine(nb);
 		for (USHORT i = 0; i < nf; i++) {
-			char b[128] = { 0 }, lb[200];
+			char b[128] = { 0 }, lb[220];
 			ResolveAddr((DWORD)frames[i], b, sizeof(b));
-			snprintf(lb, sizeof(lb), "[CRASH] stack#%u %s", (unsigned)i, b);
+			snprintf(lb, sizeof(lb), "[CRASH] bt#%u %s", (unsigned)i, b);
 			CrashFileLine(lb);
 		}
 		CrashFileLine("[CRASH] ---- end of crash report ----");
