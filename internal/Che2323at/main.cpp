@@ -2612,6 +2612,20 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 				CrashMemInfo("ecx-mem", (DWORD)ctx->Ecx, m3, sizeof(m3));
 				snprintf(l3, sizeof(l3), "[CRASH] %s", m3);
 				CrashFileLine(l3);
+				// slot دوم dispatch روی همین شیء — از decode caller-pre (v8):
+				//   mov ebp,[abs-global]; ... mov eax,[edi+0x1E4]; call eax
+				//   و مسیر دیگر: mov ecx,[edi+0x44]; call ecx
+				// + همین decode ثابت کرد EBP در این تابع قاب نیست (مقدار global
+				// است) ⇒ ebp-walk عمداً بی‌نتیجه است، نشانهٔ خرابی استک نیست
+				DWORD cb2 = 0;
+				if (ReadProcessMemory(GetCurrentProcess(), (void*)(ediv + 0x1E4), &cb2, 4, NULL)) {
+					char c2b[80] = { 0 }, l4[300];
+					ResolveAddr(cb2, c2b, sizeof(c2b));
+					snprintf(l4, sizeof(l4),
+						"[CRASH] fnptr+0x1E4=0x%08lX %s (call-eax target, 2nd dispatch slot)", cb2, c2b);
+					CrashFileLine(l4);
+					CrashHex("obj+1E4", ediv + 0x1E4, 16);
+				}
 			}
 		}
 		// مرحله ۲ - حافظه: خودِ آدرس خطا + مقصد نوشتن (State/Type/Protect/اندازه)
