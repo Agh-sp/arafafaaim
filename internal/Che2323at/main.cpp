@@ -36,6 +36,9 @@ static DWORD g_tidGU = 0, g_tidMatrix = 0, g_tidRender = 0;
 // کور پمپ پیام‌ها را قفل می‌کنند — در #56 این Sleepها بی‌ضرر بودند چون GU روی
 // ترد جدا می‌خوابید
 static bool g_guInline = false;
+// #119: حالت ORIGINAL (CHE2323AT_ORIGINAL=1) — معماریِ قبل از اضافه‌های ما:
+// GU روی تردِ جدا (مثل کد اولیه)، بدون race-fix، بدون VEH، بدون idle fast-path
+static bool s_origMode = false;
 static HMODULE g_selfBase = NULL;   // base تصویر manual-mapped خودِ ما
 static DWORD g_selfSize = 0;
 
@@ -1567,7 +1570,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		SetPhase(ShowMenu ? "menu-open" : "menu-closed");
 	}
 	// #117 idle: منو بسته و هیچ فیچری روشن نیست → بی‌صدا از کنار برو
-	if (!ShowMenu && !PresentWorkNeeded()) {
+	if (!s_origMode && !ShowMenu && !PresentWorkNeeded()) {
 		static bool s_idleLogged = false;
 		if (!g_tidRender) g_tidRender = GetCurrentThreadId();
 		if (!s_idleLogged) {
@@ -1712,7 +1715,8 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			if (s_noLoop) LogMessage("presentt: loop() SKIPPED by CHE2323AT_NOLOOP=1 (zero engine calls from Present hook)");
 		}
 		// #117: حتی با منوی باز — اگر هیچ فیچری روشن نیست، engine call نزن
-		if (!s_noLoop && PresentWorkNeeded()) loop(); // اجرای حلقه اصلی برای رندر
+		// #119: در حالت ORIGINAL مثل کد اولیه همیشه اجرا می‌شود
+		if (!s_noLoop && (s_origMode || PresentWorkNeeded())) loop(); // اجرای حلقه اصلی برای رندر
 	}
 	auto draw = ImGui::GetOverlayDrawList();
 
@@ -2735,6 +2739,11 @@ void InstallCrashLogger(HMODULE self) {
 	g_selfBase = self;
 	g_selfSize = ReadImageSize(self);
 	if (!g_selfSize) g_selfSize = 0x200000;
+	// #119: حالت ORIGINAL — لاگر استثنا اصلاً نصب نشود
+	if (s_origMode) {
+		LogMessage("[crashlog] skipped - ORIGINAL mode (pre-additions method)");
+		return;
+	}
 	// آزمایش #115 (درس #56): در کدِ «بی‌نقص» #56 هیچ VEH وجود نداشت —
 	// با CHE2323AT_NOVEH=1 فقط interceptor استثنا خاموش می‌شود (لاگ فایلی
 	// می‌ماند) تا A/B کنیم آیا خودِ VEH در مرگ بازی دخیل است
@@ -2930,11 +2939,13 @@ DWORD WINAPI GU(LPVOID)
 		return 0;
 	}
 	DetourUpdateThread(GetCurrentThread());
-	// (ثبت همه تردهای دیگر — بدون این مسابقهٔ پاره‌شدن دستور وجود دارد؛ علت کرش میدانی)
 	DetourThreads dth = { };
-	int nthr = RegisterOtherThreads(&dth);
-	g_detourThreads = nthr;
-	{
+	int nthr = 0;
+	// #119: حالت ORIGINAL — بدون RegisterOtherThreads (کد اولیه فقط ترد جاری را ثبت می‌کرد)
+	if (!s_origMode) {
+		// (ثبت همه تردهای دیگر — بدون این مسابقهٔ پاره‌شدن دستور وجود دارد؛ علت کرش میدانی)
+		nthr = RegisterOtherThreads(&dth);
+		g_detourThreads = nthr;
 		char tb[144];
 		snprintf(tb, sizeof(tb), "GU: detour transaction registered %d extra thread(s) (race fix)", nthr);
 		LogMessage(tb);
@@ -3033,6 +3044,12 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH: { // آکولاد — تعریف gwnd/wndTid نباید از case بعدی رد شود (C2360)
 		g_selfMod = hModule;
+		// #119: حالت ORIGINAL — همهٔ اضافه‌های معماریِ ما خاموش می‌شوند
+		{
+			char orv[8] = { 0 };
+			s_origMode = GetEnvironmentVariableA("CHE2323AT_ORIGINAL", orv, sizeof(orv)) > 0 && orv[0] == '1';
+			if (s_origMode) LogMessage("ORIGINAL mode ON: background GU + no race-fix + no VEH + full Present (pre-additions method)");
+		}
 		// درس کد مرجع (Mr33): اعلان‌های THREAD_ATTACH/DETACH را خاموش کن —
 		// handlerهای ما خالی‌اند؛ فقط نویز کم می‌شود (اگر TLS استاتیک داشته
 		// باشیم فقط FALSE برمی‌گرداند، بی‌خطر)
@@ -3054,7 +3071,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 		HWND gwnd = NULL;
 		EnumWindows(FindGameWndProc, (LPARAM)&gwnd);
 		DWORD wndTid = gwnd ? GetWindowThreadProcessId(gwnd, NULL) : 0;
-		if (wndTid != 0 && wndTid == GetCurrentThreadId()) {
+		if (!s_origMode && wndTid != 0 && wndTid == GetCurrentThreadId()) {
 			LogMessage("DllMain: on game window thread - running GU inline (thread affinity)");
 			g_guInline = true;
 			GU(NULL);
