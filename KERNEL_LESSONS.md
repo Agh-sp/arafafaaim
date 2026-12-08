@@ -85,6 +85,27 @@
   its tail is appended to `kminject.log` on success AND failure; failure text
   now lists the real checklist (admin / close game first / manual order).
 
+### C6 — the manual-mapped driver had NO unwind info (the real recurring BSOD, fixed #91)
+
+- kdmapper's default `destroyHeader` strips the PE headers from the mapped
+  image, and a manually mapped driver is not in `PsLoadedModuleList` — so the
+  kernel can **never** discover the driver's `.pdata` unwind directory.
+- Consequence: **every `__try/__except` in `drv.cpp` was dead.** Any exception
+  raised inside our frames (or inside nt code called by us — the old
+  `ZwQueryVirtualMemory` walk was just the most frequent trigger) made the
+  unwinder treat our frame as a leaf, pop a garbage "return address"
+  (`0x7fffffff0000` — the param1 of ALL our crashes — is exactly that garbage)
+  and jump into it → BSOD `0x0A` with param4 inside `nt!RtlpxVirtualUnwind`.
+- This is why guards/SEH attempts (#66/#80) could not work — the SEH machinery
+  itself was broken — and why removing the walk (#86) only reduced frequency
+  (other `__try` sites, e.g. `frw` reading game pages, still faulted).
+- **Correction:** param4 was always `nt!RtlpxVirtualUnwind`, never `fmb+0x919`
+  — that low-16 match was a coincidence (rule 12's old example was wrong).
+- **Fix (#91):** run kdmapper with `--copy-header` (keeps headers) and call
+  `RtlAddFunctionTable()` from `DriverEntry` on the exception directory.
+  Verify: kdmapper output must contain `success` and must NOT contain
+  `Skipped ... PE Header` (kminject warns if it sees it).
+
 ### Operational failures (not bugchecks, but blocked us)
 
 | Symptom | Meaning | Fix |
@@ -130,13 +151,18 @@
 10. **x86↔x86 same boot: a system image has ONE base in every process.**
     Get it locally (`SysBase`) — never re-derive system DLL bases in the
     target. Game-specific DLLs fall back to the proven LoadLibrary chain.
-11. **kdmapper stays stock, NO flags.** `--no-cleanup` is banned (disproven
+11. **kdmapper flags: `--copy-header` REQUIRED, `--no-cleanup` banned.**
+    `--copy-header` keeps the PE headers so `DriverEntry` can register unwind
+    info (`RtlAddFunctionTable`) - without it every `__try` in `drv.cpp` is
+    dead and any exception = BSOD (C6). `--no-cleanup` stays banned (disproven
     as a crash cause AND it was a scope distraction). Never re-add it.
 12. **Evidence over theory.** Before proposing a cause: run
     `.\full_diag.bat`, build the crash table (bugcheck code + param1 +
     param4), correlate with `kminject.log` timestamps.
     `param4 − known_offset` = module base → identifies the *exact* function.
-    We found `fmb+0x919` this way after two wrong theories.
+    (C6 correction: in our crashes param4 was always `nt!RtlpxVirtualUnwind`
+    - the unwinder - never `fmb`; the old `fmb+0x919` example was a wrong
+    low-16 coincidence.)
 13. **Order of operations (BE exists):** build with game CLOSED →
     `fix.bat` (checkpoint `drv.sys built`) → kdmapper (admin, **before** the
     game) → game to full **MENU** → kminject (`[1/7] driver: loaded` →

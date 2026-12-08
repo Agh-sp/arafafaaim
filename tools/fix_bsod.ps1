@@ -172,10 +172,10 @@ if ($Mode -eq "fix") {
         } catch { BAD "copy failed -> $t : $($_.Exception.Message)" }
     }
 
-    STEP "5) VERIFY kdmapper exe is fresh (flag optional - we never pass it)"
+    STEP "5) VERIFY kdmapper exe is fresh (no --no-cleanup ever; kminject passes --copy-header)"
     $kdmOk = $false
     foreach ($t in $Targets) { if (Test-ExeString $t "no-cleanup") { $kdmOk = $true } }
-    if ($kdmOk) { OK "kdmapper exe built (cleanup stays ON - invoked WITHOUT flags, #56)" }
+    if ($kdmOk) { OK "kdmapper exe built (cleanup stays ON; kminject passes --copy-header)" }
     else {
         BAD "kdmapper exe looks wrong (old exe?)"
         W "       Re-run fix.bat; if it persists, check steps 2-3 output."
@@ -225,15 +225,15 @@ if ($Mode -eq "fix") {
     $drvArg = Get-DrvArg
     W "############ NEXT STEPS (stock #56 order - reboot NOT needed while BEDaisy is stopped) ############" Cyan
     W "  1. game CLOSED + this PowerShell as Administrator, at the repo root - kdmapper FIRST:"
-    W "       & `"C:\Users\Aftab shargh\Downloads\KDMapper-master\kdmapper\x64\Release\kdmapper_Release.exe`" `"$drvArg`" *> .\kdmapper_out.txt"
-    W "       checkpoint:  Get-Content .\kdmapper_out.txt -Tail 25   -> must contain 'success'"
+    W "       & `"C:\Users\Aftab shargh\Downloads\KDMapper-master\kdmapper\x64\Release\kdmapper_Release.exe`" `"$drvArg`" --copy-header *> .\kdmapper_out.txt"
+    W "       checkpoint:  Get-Content .\kdmapper_out.txt -Tail 25   -> 'success' + NO 'Skipped' line"
     W "  2. start the game and wait for the FULL MENU:"
     W "       & `"$Game`""
     W "  3. inject:"
     W "       .\internal\kminject.exe"
     W "       checkpoints: [1/7] driver: loaded  ->  [7/7] DONE"
     W "  4. in-game key: INSERT (Fast Step menu)"
-    W "  5. kdmapper runs WITHOUT flags (stock #56) - output must NOT contain 'cleanup DISABLED'"
+    W "  5. kdmapper runs with --copy-header ONLY (keeps headers for unwind - C6) - no 'cleanup DISABLED'"
     W "  6. if it blue-screens:  .\full_diag.bat  -> paste faststep_diag.txt (+ the diag zip)"
     W ""
 }
@@ -250,7 +250,7 @@ if ($Mode -eq "test") {
     $km = $Targets | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $km) { BAD "kdmapper_Release.exe not found - run 'fix.bat' first"; exit 1 }
     if (-not (Test-Path -LiteralPath $KminExe)) { BAD "kminject.exe missing - run 'fix.bat' first"; exit 1 }
-    OK "kdmapper present (will be invoked WITHOUT flags - #56)"
+    OK "kdmapper present (kminject passes --copy-header - headers stay)"
     OK "kminject present (stock #56 invocation)"
 
     try {
@@ -268,8 +268,8 @@ if ($Mode -eq "test") {
     $drvArg = Get-DrvArg
     W "############ NOW (stock #56 order) ############" Cyan
     W "  1. kdmapper FIRST (Admin shell, game closed):"
-    W "       & `"C:\Users\Aftab shargh\Downloads\KDMapper-master\kdmapper\x64\Release\kdmapper_Release.exe`" `"$drvArg`" *> .\kdmapper_out.txt"
-    W "       checkpoint: 'success' in kdmapper_out.txt (NO 'cleanup DISABLED' line)"
+    W "       & `"C:\Users\Aftab shargh\Downloads\KDMapper-master\kdmapper\x64\Release\kdmapper_Release.exe`" `"$drvArg`" --copy-header *> .\kdmapper_out.txt"
+    W "       checkpoint: 'success' in kdmapper_out.txt (NO 'Skipped' and NO 'cleanup DISABLED' lines)"
     W "  2. start the game -> wait for FULL MENU:"
     W "       & `"$Game`""
     W "  3. .\internal\kminject.exe   -> [1/7] driver: loaded  ->  [7/7] DONE"
