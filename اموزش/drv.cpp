@@ -117,6 +117,10 @@ typedef struct _uw {
 	ULONGLONG entries;  // خروجی: تعداد ورودی‌های RUNTIME_FUNCTION
 } uw, * puw;
 
+// وضعیت ثبت unwind (C6) — باید قبل از fuw تعریف شود (ترتیب تعریف در C++)
+static ULONG g_unwind_entries = 0;
+static NTSTATUS g_unwind_status = STATUS_UNSUCCESSFUL;
+
 // ---- anti-BSOD validation ------------------------------------------------
 // الگو از: UC thread "Determining if a memory location in a process is valid"
 // (unknowncheats t=415565) + juniorjacob/readwrite-kernel-stable:
@@ -799,9 +803,7 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 // باید با --copy-header (یا پیش‌فرض جدید patch_kdmapper) اجرا شده باشد.
 // اگر ثبت نشود STATUS برمی‌گرداند و DriverEntry از لود شدن امتناع می‌کند
 // (fail-fast): درایورِ بدون SEH فعال یعنی BSOD تضمینی بعداً در بازی.
-static ULONG g_unwind_entries = 0;
-static NTSTATUS g_unwind_status = STATUS_UNSUCCESSFUL;
-
+// (g_unwind_entries/g_unwind_status بالای فایل، بعد از struct _uw تعریف شده‌اند)
 static NTSTATUS register_unwind(void) {
 	PBYTE base = (PBYTE)&__ImageBase;
 	if (!MmIsAddressValid(base))
