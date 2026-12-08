@@ -430,5 +430,48 @@ BSOD (any) ?
 
 ---
 
-*Last updated: PR #98 (path C: fault-free driver, phase B deleted, mode-3
-contract). Main = `91ba96c` or later.*
+## 7. User-mode reference cheats (user-pasted Liva / Medusa / Mr33)
+
+The user pasted three public Zula cheat sources asking for anti-crash lessons.
+Audit result: almost everything good was ALREADY in our code; the rest is
+stale or buggy. Recorded so nobody "re-learns" it.
+
+**Already applied before the paste (proof):**
+- `cPlayerManual[i] == nullptr` guard in `endscenee` (same Persian comment family).
+- `pDevice == nullptr` early-out at the top of `presentt`.
+- Reset = `InvalidateDeviceObjects -> orig -> CreateDeviceObjects` (ImGui device-lost).
+- HRESULT device-lost check after orig Present — **none of the three do this**
+  (they discard the Present HRESULT entirely).
+- Live minimal hook set: campeo's working `Hook()` attaches exactly
+  {Reset, Present, DrawIndexedPrimitive} — third confirmation of PR #111
+  (ours: DIP/Present/Reset/EndScene).
+- Per-hook `DetourTransactionAbort()` on failure — same fail-closed pattern.
+- Background thread (their LoopMatrix) does raw reads only — no engine calls
+  off the render thread; our stance is stricter (zero engine calls).
+- Dummy-device vtable grab — same as ours; their `FindDevice` byte-pattern
+  scan of d3d9.dll is strictly worse.
+- Their LoopMatrix derefs `AckBase+0x243F8C` unchecked every 1ms; ours
+  validates the pointer first (phase `matrix-OK`) — keep that.
+
+**New lesson extracted (PR #113):**
+- `DisableThreadLibraryCalls(hModule)` in DllMain (Mr33) — silences empty
+  THREAD_ATTACH noise; harmless with static TLS (just returns FALSE).
+
+**Anti-lessons — do NOT copy:**
+- campeo `EndScene_hook` has the DrawIndexedPrimitive signature — dead code
+  (never attached); attaching it would stdcall-stack-corrupt every frame.
+- campeo fov patch block sets `afkptr = 1` instead of `fovptr = 1` (copy-paste
+  bug in their state machine).
+- Mr33 `DLL_PROCESS_DETACH` restores GWLP_WNDPROC with its OWN WndProc instead
+  of the saved original — hijacks the game window on unload.
+- License GU (`zulaapimr3366.ir`) calls `ExitProcess(0)` on a bad response —
+  we explicitly have NO server/license (see GU's first comment).
+- `engine_getscript("PNL_DrawPlayerNameAll")` invoked EVERY frame even when
+  the feature is off.
+- Version-stale offsets: viewmatrix `0x243F8C` (Mr33/ours) vs `0x246FF4`
+  (Liva) — numbers differ per patch generation; never hardcode blindly.
+
+---
+
+*Last updated: PR #113 (reference-cheat audit: DisableThreadLibraryCalls +
+section 7). Main = `29165c1` or later.*
