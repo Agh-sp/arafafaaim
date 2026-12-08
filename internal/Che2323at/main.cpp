@@ -2562,7 +2562,7 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 		CrashFileLine(line);
 		// آیا فیکس مسابقه فعال بود + کدام hook ها قبل از کرش اجرا شده‌اند؟
 		snprintf(line, sizeof(line),
-			"[CRASH] detour-threads=%ld hookmask=0x%08lX (bit0..6=Reset,SS,VD,VS,DIP,Present,EndScene)",
+			"[CRASH] detour-threads=%ld hookmask=0x%08lX (bit0..6=Reset,SS,VD,VS,DIP,Present,EndScene; SS/VD/VS removed #111 -> bits1-3 stay 0)",
 			(long)g_detourThreads, (unsigned long)s_hookMask);
 		CrashFileLine(line);
 		// سلامت زنجیرهٔ هر hook: orig (اگر E9 نبود → دیگری هم پچ زده) + trampoline
@@ -2840,9 +2840,10 @@ DWORD WINAPI GU(LPVOID)
 	Reset_orig = (Reset)dVtable[16];
 	Sleep(2000);
 	// گرفتن آدرس‌های اصلی قبل از attach (برای گزارش کرش)
-	g_origFn[0] = (PVOID)SetStreamSource_orig;
-	g_origFn[1] = (PVOID)SetVertexDeclaration_orig;
-	g_origFn[2] = (PVOID)SetVertexShader_orig;
+	// #111: hook های SetStreamSource/SetVertexDeclaration/SetVertexShader حذف شدند —
+	// state آن‌ها (Stride/decl/vShader) در هیچ‌جای پروژه خوانده نمی‌شد (dead) و کد
+	// مرجعِ همین بازی (liva) با فقط۳ hook (Reset/Present/DIP) کار می‌کند؛ هرچه
+	// detour کمتر، سطح حمله کمتر. ایندکس‌ها ثابت مانده (0..2 خالی = حذف‌شده).
 	g_origFn[3] = (PVOID)draww;
 	g_origFn[4] = (PVOID)presento;
 	g_origFn[5] = (PVOID)Reset_orig;
@@ -2865,18 +2866,7 @@ DWORD WINAPI GU(LPVOID)
 		snprintf(tb, sizeof(tb), "GU: detour transaction registered %d extra thread(s) (race fix)", nthr);
 		LogMessage(tb);
 	}
-	if (DetourAttach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook) != NO_ERROR) {
-		LogMessage("GU: hook FAILED SetStreamSource");
-		DetourTransactionAbort();
-	}
-	if (DetourAttach(&(LPVOID&)SetVertexDeclaration_orig, (PBYTE)SetVertexDeclaration_hook) != NO_ERROR) {
-		LogMessage("GU: hook FAILED SetVertexDeclaration");
-		DetourTransactionAbort();
-	}
-	if (DetourAttach(&(LPVOID&)SetVertexShader_orig, (PBYTE)SetVertexShader_hook) != NO_ERROR) {
-		LogMessage("GU: hook FAILED SetVertexShader");
-		DetourTransactionAbort();
-	}
+	// #111: SS/VD/VS دیگر attach نمی‌شوند (stateِ مرده + الگوی کد liva برای همین بازی)
 	if (DetourAttach(&(LPVOID&)draww, (PBYTE)drawindexed) != NO_ERROR) {
 		LogMessage("GU: hook FAILED DrawIndexedPrimitive");
 		DetourTransactionAbort();
@@ -2904,9 +2894,7 @@ DWORD WINAPI GU(LPVOID)
 		return 0;
 	}
 	// موفق — متغیرها حالا به trampoline اشاره می‌کنند
-	g_trampFn[0] = (PVOID)SetStreamSource_orig;
-	g_trampFn[1] = (PVOID)SetVertexDeclaration_orig;
-	g_trampFn[2] = (PVOID)SetVertexShader_orig;
+	// g_trampFn[0..2] عمداً خالی می‌مانند (hook های SS/VD/VS حذف — #111)
 	g_trampFn[3] = (PVOID)draww;
 	g_trampFn[4] = (PVOID)presento;
 	g_trampFn[5] = (PVOID)Reset_orig;
