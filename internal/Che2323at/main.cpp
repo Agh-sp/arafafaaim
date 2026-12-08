@@ -2372,6 +2372,9 @@ void SetPhase(const char* p) {
 // first-call هر hook دقیقاً یک‌بار (id در include.h) — ۷ خط در لاگ نشان می‌دهد
 // بازی قبل از کرش کدام hook را صدا زده است
 static volatile LONG s_hookMask = 0;
+// تعداد تردهای ثبت‌شده در تراکنش Detours (در GU ست می‌شود) — در گزارش کرش
+// دیده می‌شود تا مشخص شود فیکس مسابقه فعال بوده یا نه
+static volatile LONG g_detourThreads = 0;
 void CheHookLog(const char* name, int id) {
 	if (id < 0 || id > 31) return;
 	LONG bit = 1L << id;
@@ -2475,6 +2478,25 @@ static void CrashFileLine(const char* s) {
 	}
 }
 
+// هگز دامپ چند بایت از یک آدرس (RPM — حتی روی صفحهٔ reserved هم exception نمی‌دهد)
+static void CrashHex(const char* tag, DWORD a, int n) {
+	unsigned char b[24];
+	if (n > 24) n = 24;
+	SIZE_T got = 0;
+	if (!ReadProcessMemory(GetCurrentProcess(), (void*)a, b, (SIZE_T)n, &got) || got == 0) {
+		char m[112];
+		snprintf(m, sizeof(m), "[CRASH] %s @0x%08lX: unreadable", tag, a);
+		CrashFileLine(m);
+		return;
+	}
+	char hex[80]; int p = 0;
+	for (SIZE_T i = 0; i < got && p < (int)sizeof(hex) - 4; i++)
+		p += snprintf(hex + p, sizeof(hex) - p, "%02X ", b[i]);
+	char line[176];
+	snprintf(line, sizeof(line), "[CRASH] %s @0x%08lX: %s", tag, a, hex);
+	CrashFileLine(line);
+}
+
 // اطلاعات کامل حافظهٔ یک آدرس برای گزارش کرش (State/Type/Protect/اندازه)
 static void CrashMemInfo(const char* tag, DWORD a, char* out, int n) {
 	MEMORY_BASIC_INFORMATION mbi = {};
@@ -2530,6 +2552,21 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 		snprintf(line, sizeof(line), "[CRASH] thread=%s tid=%u phase=%s",
 			who, (unsigned)tid, g_phase);
 		CrashFileLine(line);
+		// آیا فیکس مسابقه فعال بود + کدام hook ها قبل از کرش اجرا شده‌اند؟
+		snprintf(line, sizeof(line),
+			"[CRASH] detour-threads=%ld hookmask=0x%08lX (bit0..6=Reset,SS,VD,VS,DIP,Present,EndScene)",
+			(long)g_detourThreads, (unsigned long)s_hookMask);
+		CrashFileLine(line);
+		// همهٔ رجیسترها — برای تشخیص call reg / اشاره‌گر مقصد خراب
+		if (ctx) {
+			snprintf(line, sizeof(line),
+				"[CRASH] EAX=0x%08lX EBX=0x%08lX ECX=0x%08lX EDX=0x%08lX ESI=0x%08lX EDI=0x%08lX",
+				(DWORD)ctx->Eax, (DWORD)ctx->Ebx, (DWORD)ctx->Ecx, (DWORD)ctx->Edx,
+				(DWORD)ctx->Esi, (DWORD)ctx->Edi);
+			CrashFileLine(line);
+		}
+		// بایت‌های محل فرود (EIP) — معمولاً ناخوانا (reserved) ولی اگر خوانا شد، زبالهٔ اجراشده است
+		CrashHex("eip-bytes", eip, 16);
 		// مرحله ۲ - حافظه: خودِ آدرس خطا + مقصد نوشتن (State/Type/Protect/اندازه)
 		char m1[200] = { 0 }, m2[200] = { 0 };
 		CrashMemInfo("ip-mem", (DWORD)er->ExceptionAddress, m1, sizeof(m1));
@@ -2550,6 +2587,8 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS* ep) {
 			ResolveAddr(ret, b, sizeof(b));
 			snprintf(lb, sizeof(lb), "[CRASH] stack#%d ret=0x%08lX %s", si, ret, b);
 			CrashFileLine(lb);
+			// بایت‌های محل فراخوانی در فریم اول (ret-8 تا ret+16) — نوع call را نشان می‌دهد
+			if (si == 0) CrashHex("caller-bytes", ret - 8, 24);
 			if (prev <= f) break;
 			f = prev;
 			si++;
@@ -2757,6 +2796,7 @@ DWORD WINAPI GU(LPVOID)
 	// (ثبت همه تردهای دیگر — بدون این مسابقهٔ پاره‌شدن دستور وجود دارد؛ علت کرش میدانی)
 	DetourThreads dth = { };
 	int nthr = RegisterOtherThreads(&dth);
+	g_detourThreads = nthr;
 	{
 		char tb[144];
 		snprintf(tb, sizeof(tb), "GU: detour transaction registered %d extra thread(s) (race fix)", nthr);
