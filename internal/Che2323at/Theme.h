@@ -1,4 +1,4 @@
-#include "main.h"
+﻿#include "main.h"
 #include "enc.h"
 #include "icons.h"
 #include <Windows.h> 
@@ -88,8 +88,6 @@ char ReplaceTarget[] = "\x8B\x85\x7C\x09\x00\x00\x50\xE8\x42\x06\x2A\xFF\x81\xC4
 char ReplaceWith[] = "\x90\x90\x90\x90\x90\x90\x50\xE8\x42\x06\x2A\xFF\x81\xC4\x04\x00\x00\x00";
 char ReplaceMask[] = "xxxxxxxxxxxxxxxxxx";
 char* ReplaceAddress = nullptr;
-char* ReplaceAddressSpeed = nullptr;   // جدا شد: بازیابی هنگام OFF (قبلا مشترک و بدون restore بود)
-char* ReplaceAddressKnife = nullptr;
 
 char* CurrentSpeedHack = nullptr;
 char* CSpeedHack = nullptr;
@@ -215,7 +213,7 @@ ImU32 boxCornerColorB = IM_COL32(255, 128, 0, 255);
 const char* radarColors[3] = { "Magenta", "Cyan", "Yellow" };
 int radarPrimaryColor = 0;
 int radarSecondaryColor = 0;
-const char* box[4] = { "2D", "3D", "Corner", "Circle" };
+const char* box[3] = { "2D", "3D", "Corner" };
 const char* bones[3] = { "Head", "Body", "Foot" };
 const char* radars[2] = { "Square", "Circle" };
 int radartype = 0;
@@ -247,96 +245,49 @@ static ImVec4 primary5Color = ImVec4(0.7f, 0.6f, 0.0f, 1.0f); // Gold
 static ImVec4 secondary5Color = ImVec4(0.9f, 0.9f, 0.9f, 1.0f); // Soft White
 static ImVec4 highlight5Color = ImVec4(0.8f, 0.2f, 0.2f, 1.0f); // Soft Red
 void Tema() {
-	// ================= FAST STEP — تم مدرن: ذغالی تیره + نارنجی زولا =================
 	ImGuiStyle* style = &ImGui::GetStyle();
-	ImVec4* c = style->Colors;
 
-	// ---- هندسی ----
-	style->WindowBorderSize = 1.0f;
-	style->WindowRounding = 8.0f;
-	style->ChildRounding = 6.0f;
-	style->PopupRounding = 6.0f;
-	style->FrameRounding = 4.0f;
+	// تنظیم مقادیر کلی استایل
+	style->WindowBorderSize = 1;
+	style->WindowRounding = 10.0f;
+	style->FrameRounding = 6.0f;
 	style->GrabRounding = 4.0f;
-	style->ScrollbarRounding = 6.0f;
-	style->TabRounding = 6.0f;
-	style->ScrollbarSize = 11.0f;
-	style->WindowPadding = ImVec2(12, 12);
-	style->FramePadding = ImVec2(11, 7);
-	style->ItemSpacing = ImVec2(10, 8);
-	style->ItemInnerSpacing = ImVec2(7, 5);
+	style->ScrollbarRounding = 8.0f;
+	style->FramePadding = ImVec2(10, 8);
+	style->ItemSpacing = ImVec2(12, 8);
 
-	// ---- پالت رنگ ----
-	const ImVec4 bg          = ImVec4(0.075f, 0.082f, 0.100f, 0.97f); // پس‌زمینه اصلی
-	const ImVec4 child       = ImVec4(0.098f, 0.108f, 0.130f, 1.00f); // کودک‌ها (سایدبار/محتوا)
-	const ImVec4 popup       = ImVec4(0.086f, 0.094f, 0.114f, 0.99f);
-	const ImVec4 border      = ImVec4(0.240f, 0.260f, 0.310f, 0.55f);
-	const ImVec4 text        = ImVec4(0.930f, 0.940f, 0.950f, 1.00f);
-	const ImVec4 textDis     = ImVec4(0.470f, 0.500f, 0.550f, 1.00f);
-	const ImVec4 frame       = ImVec4(0.125f, 0.140f, 0.170f, 1.00f);
-	const ImVec4 frameH      = ImVec4(0.165f, 0.185f, 0.225f, 1.00f);
-	const ImVec4 frameA      = ImVec4(0.210f, 0.235f, 0.280f, 1.00f);
-	const ImVec4 accent      = ImVec4(1.000f, 0.550f, 0.200f, 1.00f); // نارنجی زولا
-	const ImVec4 accentH     = ImVec4(1.000f, 0.650f, 0.350f, 1.00f);
-	const ImVec4 accentA     = ImVec4(0.860f, 0.470f, 0.150f, 1.00f);
-	const ImVec4 btn         = ImVec4(0.145f, 0.160f, 0.200f, 1.00f);
-	const ImVec4 btnH        = ImVec4(0.195f, 0.220f, 0.265f, 1.00f);
-	const ImVec4 btnA        = ImVec4(0.240f, 0.270f, 0.330f, 1.00f);
-	const ImVec4 header      = ImVec4(0.165f, 0.190f, 0.235f, 1.00f);
-	const ImVec4 titleBg     = ImVec4(0.110f, 0.120f, 0.145f, 1.00f);
-	const ImVec4 titleActive = ImVec4(0.720f, 0.340f, 0.090f, 1.00f); // نوار عنوان نارنجی
-	const ImVec4 sep         = ImVec4(0.240f, 0.260f, 0.310f, 0.70f);
-	const ImVec4 scrollBg    = ImVec4(0.090f, 0.100f, 0.120f, 0.85f);
-	const ImVec4 scrollG     = ImVec4(0.300f, 0.330f, 0.390f, 0.90f);
-	const ImVec4 scrollGH    = ImVec4(0.380f, 0.420f, 0.500f, 1.00f);
-	const ImVec4 tooltip     = ImVec4(0.100f, 0.110f, 0.130f, 0.96f);
+	// رنگ‌های اصلی
+	ImVec4 backgroundColor = ImColor(50, 50, 60, 255);
+	ImVec4 textColor = ImColor(255, 255, 240, 255);
+	ImVec4 frameBgColor = ImColor(60, 60, 70, 255);
+	ImVec4 frameBgHoveredColor = ImColor(80, 80, 100, 255);
+	ImVec4 frameBgActiveColor = ImColor(100, 100, 120, 255);
 
-	// ---- اعمال رنگ‌ها ----
-	c[ImGuiCol_Text]                 = text;
-	c[ImGuiCol_TextDisabled]         = textDis;
-	c[ImGuiCol_WindowBg]             = bg;
-	c[ImGuiCol_ChildBg]              = child;
-	c[ImGuiCol_PopupBg]              = popup;
-	c[ImGuiCol_Border]               = border;
-	c[ImGuiCol_BorderShadow]         = ImVec4(0, 0, 0, 0);
-	c[ImGuiCol_FrameBg]              = frame;
-	c[ImGuiCol_FrameBgHovered]       = frameH;
-	c[ImGuiCol_FrameBgActive]        = frameA;
-	c[ImGuiCol_TitleBg]              = titleBg;
-	c[ImGuiCol_TitleBgActive]        = titleActive;
-	c[ImGuiCol_TitleBgCollapsed]     = titleBg;
-	c[ImGuiCol_MenuBarBg]            = child;
-	c[ImGuiCol_ScrollbarBg]          = scrollBg;
-	c[ImGuiCol_ScrollbarGrab]        = scrollG;
-	c[ImGuiCol_ScrollbarGrabHovered] = scrollGH;
-	c[ImGuiCol_ScrollbarGrabActive]  = accent;
-	c[ImGuiCol_CheckMark]            = accent;
-	c[ImGuiCol_SliderGrab]           = accent;
-	c[ImGuiCol_SliderGrabActive]     = accentH;
-	c[ImGuiCol_Button]               = btn;
-	c[ImGuiCol_ButtonHovered]        = btnH;
-	c[ImGuiCol_ButtonActive]         = btnA;
-	c[ImGuiCol_Header]               = header;
-	c[ImGuiCol_HeaderHovered]        = btnH;
-	c[ImGuiCol_HeaderActive]         = accentA;
-	c[ImGuiCol_Separator]            = sep;
-	c[ImGuiCol_SeparatorHovered]     = accent;
-	c[ImGuiCol_SeparatorActive]      = accentA;
-	c[ImGuiCol_ResizeGrip]           = btn;
-	c[ImGuiCol_ResizeGripHovered]    = btnH;
-	c[ImGuiCol_ResizeGripActive]     = accentA;
-	c[ImGuiCol_Tab]                  = btn;
-	c[ImGuiCol_TabHovered]           = btnH;
-	c[ImGuiCol_TabActive]            = accentA;
-	c[ImGuiCol_TabUnfocused]         = btn;
-	c[ImGuiCol_TabUnfocusedActive]   = header;
-	c[ImGuiCol_PlotHistogram]        = accent;
-	c[ImGuiCol_PlotHistogramHovered] = accentH;
-	c[ImGuiCol_TextSelectedBg]       = ImVec4(accent.x, accent.y, accent.z, 0.35f);
-	c[ImGuiCol_DragDropTarget]       = accent;
-	c[ImGuiCol_NavHighlight]         = accent;
-	c[ImGuiCol_NavWindowingHighlight]= ImVec4(1, 1, 1, 0.70f);
-	c[ImGuiCol_ModalWindowDimBg]     = ImVec4(0, 0, 0, 0.55f);
+	// تنظیم رنگ‌ها برای خوانایی بهتر
+	style->Colors[ImGuiCol_Text] = textColor;
+	style->Colors[ImGuiCol_WindowBg] = backgroundColor;
+	style->Colors[ImGuiCol_FrameBg] = frameBgColor;
+	style->Colors[ImGuiCol_FrameBgHovered] = frameBgHoveredColor;
+	style->Colors[ImGuiCol_FrameBgActive] = frameBgActiveColor;
+
+	// رنگ دکمه‌ها
+	style->Colors[ImGuiCol_Button] = ImColor(90, 150, 200, 255);
+	style->Colors[ImGuiCol_ButtonHovered] = ImColor(100, 170, 220, 255);
+	style->Colors[ImGuiCol_ButtonActive] = ImColor(70, 130, 180, 255);
+
+	// رنگ هدرها
+	style->Colors[ImGuiCol_Header] = ImColor(70, 120, 180, 255);
+	style->Colors[ImGuiCol_HeaderHovered] = ImColor(80, 140, 200, 255);
+	style->Colors[ImGuiCol_HeaderActive] = ImColor(90, 160, 220, 255);
+
+	// رنگ اسلایدرها
+	style->Colors[ImGuiCol_SliderGrab] = ImColor(255, 120, 80, 255);
+	style->Colors[ImGuiCol_SliderGrabActive] = ImColor(255, 140, 100, 255);
+
+	// رنگ تب‌ها
+	style->Colors[ImGuiCol_Tab] = ImColor(100, 150, 200, 180);
+	style->Colors[ImGuiCol_TabHovered] = ImColor(120, 170, 220, 200);
+	style->Colors[ImGuiCol_TabActive] = ImColor(140, 190, 240, 255);
 }
 #include <Windows.h>
 #include <vector>
@@ -421,7 +372,7 @@ void ApplyFeatures() {
 				if (CSpeedHack) {
 					char OriginalBytes[22];
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), OriginalBytes, sizeof(OriginalBytes), NULL);
-					ReplaceAddressSpeed = ScanProc(ReplaceTarget, ReplaceMask);
+					ReplaceAddress = ScanProc(ReplaceTarget, ReplaceMask);
 					speedhackptr = 1;
 				}
 			}
@@ -429,10 +380,10 @@ void ApplyFeatures() {
 
 		if (speedhackptr == 1) {
 			UpdateSpeedHackOffset(SpeedPercentage);
-			SafeSelfPatch(CSpeedHack, CurrentSpeedHack, 22);
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), CurrentSpeedHack, 22, NULL);
 
-			if (ReplaceAddressSpeed) {
-				SafeSelfPatch(ReplaceAddressSpeed, ReplaceWith, sizeof(ReplaceWith) - 1);
+			if (ReplaceAddress) {
+				WriteProcessMemory(GetCurrentProcess(), (LPVOID)(ReplaceAddress), ReplaceWith, sizeof(ReplaceWith) - 1, NULL);
 			}
 
 			speedhackptr = 2;
@@ -441,12 +392,7 @@ void ApplyFeatures() {
 	else {
 		if (speedhackptr == 1 || speedhackptr == 2) {
 			char OriginalBytes[] = "\x8B\x85\x74\x09\x00\x00\x8B\x95\x78\x09\x00\x00\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
-			SafeSelfPatch(CSpeedHack, OriginalBytes, 22);
-			if (ReplaceAddressSpeed) {
-				BYTE origR[18] = {0x8B,0x85,0x7C,0x09,0x00,0x00,0x50,0xE8,0x42,0x06,0x2A,0xFF,0x81,0xC4,0x04,0x00,0x00,0x00};
-				SafeSelfPatch(ReplaceAddressSpeed, origR, 18);
-				ReplaceAddressSpeed = nullptr;
-			}
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), OriginalBytes, 22, NULL);
 
 			speedhackptr = 0;
 		}
@@ -460,7 +406,7 @@ void ApplyFeatures() {
 			else {
 				CFastKnife = ScanProc(FastKnifeSignature, FastKnifeMask);
 				if (CFastKnife) {
-					ReplaceAddressKnife = ScanProc(const_cast<char*>("\x8B\x85\x14\x01\x00\x00\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A"), const_cast<char*>("xxxxxxxxxxxxxxxxxxxxx"));
+					ReplaceAddress = ScanProc(const_cast<char*>("\x8B\x85\x14\x01\x00\x00\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A"), const_cast<char*>("xxxxxxxxxxxxxxxxxxxxx"));
 
 					fastknifeptr = 1;
 				}
@@ -469,11 +415,11 @@ void ApplyFeatures() {
 
 		if (fastknifeptr == 1) {
 			UpdateFastKnifeOffset(FastKnifeLevel);
-			SafeSelfPatch(CFastKnife, CurrentFastKnife, 28);
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastKnife), CurrentFastKnife, 28, NULL);
 
-			if (ReplaceAddressKnife) {
+			if (ReplaceAddress) {
 				char ReplaceWith[] = "\x90\x90\x90\x90\x90\x90\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A";
-				SafeSelfPatch(ReplaceAddressKnife, ReplaceWith, sizeof(ReplaceWith) - 1);
+				WriteProcessMemory(GetCurrentProcess(), (LPVOID)(ReplaceAddress), ReplaceWith, sizeof(ReplaceWith) - 1, NULL);
 			}
 
 			fastknifeptr = 2;
@@ -482,12 +428,7 @@ void ApplyFeatures() {
 	else {
 		if (fastknifeptr == 1 || fastknifeptr == 2) {
 			char OriginalBytes[] = "\x89\x85\x10\x01\x00\x00\x8B\x85\xF4\x00\x00\x00\x8B\x95\x10\x01\x00\x00\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
-			SafeSelfPatch(CFastKnife, OriginalBytes, 28);
-			if (ReplaceAddressKnife) {
-				BYTE origK[21] = {0x8B,0x85,0x14,0x01,0x00,0x00,0x89,0x85,0x34,0x00,0x00,0x00,0x8B,0x83,0x84,0xD1,0x06,0x02,0xC1,0xE0,0x0A};
-				SafeSelfPatch(ReplaceAddressKnife, origK, 21);
-				ReplaceAddressKnife = nullptr;
-			}
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastKnife), OriginalBytes, 28, NULL);
 
 			fastknifeptr = 0;
 		}
@@ -508,14 +449,14 @@ void ApplyFeatures() {
 
 		if (fastreloadptr == 1) {
 			UpdateFastReloadOffset(FastReloadLevel);
-			SafeSelfPatch(CFastReload, CurrentFastReload, 22);
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastReload), CurrentFastReload, 22, NULL);
 			fastreloadptr = 2;
 		}
 	}
 	else {
 		if (fastreloadptr == 1 || fastreloadptr == 2) {
 			char OriginalBytes[] = "\x8B\x85\xBC\x05\x00\x00\x8B\x93\x38\xFC\x86\x01\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
-			SafeSelfPatch(CFastReload, OriginalBytes, 22);
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastReload), OriginalBytes, 22, NULL);
 
 			fastreloadptr = 0;
 		}
@@ -539,14 +480,14 @@ void ApplyFeatures() {
 		}
 
 		if (pauseHeightPtr == 1) {
-			SafeSelfPatch(CPauseHeight, PauseHeightBytes, sizeof(PauseHeightBytes));
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CPauseHeight), PauseHeightBytes, sizeof(PauseHeightBytes), NULL);
 			pauseHeightPtr = 2;
 		}
 	}
 	else {
 		if (pauseHeightPtr == 1 || pauseHeightPtr == 2) {
 
-			SafeSelfPatch(CPauseHeight, OriginalPauseHeightBytes, sizeof(OriginalPauseHeightBytes));
+			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CPauseHeight), OriginalPauseHeightBytes, sizeof(OriginalPauseHeightBytes), NULL);
 			pauseHeightPtr = 0;
 		}
 	}
@@ -572,29 +513,11 @@ void HmenuRender() {
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 8));
 
 	ImGui::BeginChild("##LeftTabs", ImVec2(150, 0), true);
-	// ---- برند FAST STEP ----
-	ImGui::Dummy(ImVec2(0, 4));
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.00f, 0.55f, 0.20f, 1.00f));
-	ImGui::Text("  FAST STEP");
-	ImGui::PopStyleColor();
-	ImGui::Spacing();
-	// ---- دکمه‌های تب با هایلایت نارنجی برای تب فعال ----
-	auto TabBtn = [](const char* label, int id) {
-		bool act = (HexSettings::Tab == id);
-		if (act) {
-			ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(1.00f, 0.55f, 0.20f, 1.00f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.00f, 0.65f, 0.35f, 1.00f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.86f, 0.47f, 0.15f, 1.00f));
-			ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(0.10f, 0.10f, 0.10f, 1.00f));
-		}
-		if (ImGui::Button(label, ImVec2(-1, 40))) HexSettings::Tab = id;
-		if (act) ImGui::PopStyleColor(4);
-	};
-	TabBtn("ESP", 1);
-	TabBtn("Aimbot", 2);
-	TabBtn("Misc", 3);
-	TabBtn("B22", 4);
-	TabBtn("coloring", 5);
+	if (ImGui::Button("ESP", ImVec2(-1, 40))) HexSettings::Tab = 1;
+	if (ImGui::Button("Aimbot", ImVec2(-1, 40))) HexSettings::Tab = 2;
+	if (ImGui::Button("Misc", ImVec2(-1, 40))) HexSettings::Tab = 3;
+	if (ImGui::Button("B22", ImVec2(-1, 40))) HexSettings::Tab = 4;
+	if (ImGui::Button("coloring", ImVec2(-1, 40))) HexSettings::Tab = 5;
 	ImGui::EndChild();
 
 	ImGui::SameLine();
@@ -681,7 +604,6 @@ void HmenuRender() {
 		ImGui::Checkbox(("Spam Limit Unlocker"), &Spammmm);
 		ImGui::Checkbox(("Anti AFK"), &AntiAFK);
 		ImGui::Checkbox(("Fov Changer"), &FovChanger);
-		ImGui::Checkbox(("Spinbot"), &Spinbot);   // UC: nop 5 bytes (acknex+0xAAC2)
 		ImGui::Columns(1);  // بازگشت به حالت تک‌ستونی
 	}
 	if (HexSettings::Tab == 4) {
@@ -768,7 +690,7 @@ void HmenuRender() {
 			}
 
 			if (ReloadFixAddress) {
-				SafeSelfPatch(ReloadFixAddress, ReloadFixWith, sizeof(ReloadFixWith) - 1);
+				WriteProcessMemory(GetCurrentProcess(), (LPVOID)(ReloadFixAddress), ReloadFixWith, sizeof(ReloadFixWith) - 1, NULL);
 			}
 		}
 
