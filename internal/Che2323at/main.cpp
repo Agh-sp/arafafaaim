@@ -2935,7 +2935,6 @@ DWORD WINAPI GU(LPVOID)
 }
 
 
-extern "C" __declspec(dllexport)
 // پیدا کردن پنجرهٔ همین پروسه (برای تشخیص تردِ بازی)
 static BOOL CALLBACK FindGameWndProc(HWND h, LPARAM l) {
 	DWORD pid = 0;
@@ -2952,9 +2951,12 @@ static DWORD WINAPI MsgBoxThread(LPVOID) {
 	return 0;
 }
 
+// مثل قبل — DllMain باید extern "C" dllexport بماند (جایگزینی در #110 اشتباه
+// بین این خط و DllMain نشسته بود → C2201)
+extern "C" __declspec(dllexport)
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
 	switch (ul_reason_for_call) {
-	case DLL_PROCESS_ATTACH:
+	case DLL_PROCESS_ATTACH: { // آکولاد — تعریف gwnd/wndTid نباید از case بعدی رد شود (C2360)
 		g_selfMod = hModule;
 		// اول از همه: crash logger لحظه‌ای — از همین لحظه هر exception با
 		// فاز/ماژول/ترد/استک در che2323at.log و crash_reason.txt ثبت می‌شود
@@ -2980,6 +2982,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 			CreateThread(NULL, 0, GU, NULL, 0, NULL);
 		}
 		break;
+	}
 	case DLL_THREAD_ATTACH:
 	case DLL_THREAD_DETACH:
 		break;
