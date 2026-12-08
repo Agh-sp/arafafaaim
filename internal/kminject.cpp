@@ -343,11 +343,13 @@ static bool EnsureDriver()
                         if (deVal) {
                             JLogf("[C6] DriverEntry FAILED 0x%08lX - register_unwind refused to load:", deVal);
                             if (deVal == 0xC000007Aul)        // STATUS_PROCEDURE_NOT_FOUND
-                                JLog("       RtlAddFunctionTable NOT exported by ntoskrnl (usermode-only API) - alternative registration needed (C6 phase B)");
+                                JLog("       required ntoskrnl export not resolvable (RtlLookupFunctionEntry) - see DbgPrint c6_fail step");
                             else if (deVal == 0xC000007Bul)        // STATUS_INVALID_IMAGE_FORMAT
-                                JLog("       headers missing/stripped -> run kdmapper with --copy-header");
+                                JLog("       header/PE/scan step failed - see DbgPrint c6_fail step=...");
                             else if (deVal == 0xC0000225ul)   // STATUS_NOT_FOUND
-                                JLog("       .pdata (exception directory) missing in drv.sys");
+                                JLog("       .pdata missing OR dynamic list discovery failed - see DbgPrint c6_fail step=...");
+                            else if (deVal == 0xC00000BBul)   // STATUS_NOT_SUPPORTED
+                                JLog("       VERIFY failed: kernel RtlLookupFunctionEntry does not see our dynamic entry (see KERNEL_LESSONS C6 phase B)");
                             else if (deVal == 0xC0000035ul)   // STATUS_OBJECT_NAME_COLLISION
                                 JLog("       OLD driver instance already loaded this boot -> REBOOT, then kdmapper");
                             else

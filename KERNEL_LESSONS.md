@@ -156,6 +156,63 @@
     module-list walk with cached `ExceptionTable` fields), Alex Ionescu's
     `0x109` Arg4 table, WhatPatchguardProtects, 0xcpu README, TDL/overlayhack
     kernel-SEH recipes.
+- **Phase B implemented (#96): dynamic-function-table insert + mandatory verify.**
+  - `RtlAddFunctionTable` path **removed** (usermode-only, not exported — #95).
+    `register_unwind` now: same PE/.pdata parse → `c6_register_dynamic()`:
+    1. resolve `RtlLookupFunctionEntry` (exported; NULL → `0xC000007A`);
+    2. **discover the list head with no hardcoded addresses**: walk down from
+       the resolved function to ntoskrnl's MZ/PE (range-validated), then scan
+       rip-relative LEA/MOV operands (`ModRM & 0xC7 == 0x05` = exclusively
+       `[rip+disp32]`) in that function **and its direct call/jmp rel32
+       targets**, keeping only targets in WRITABLE ntoskrnl sections; accept
+       exactly one **empty self-referential LIST_ENTRY** (the dynamic list on a
+       stock system; `PsLoadedModuleList` is never empty), else exactly one
+       bounded-walkable list of `_DYNAMIC_FUNCTION_TABLE`-shaped entries —
+       anything else → `0xC0000225` with a distinct `c6_fail step=`;
+    3. allocate one `C6_DFT` (0x88 = `dt nt!_DYNAMIC_FUNCTION_TABLE` from the
+       user's 22621 dump; `static_assert`ed), fill `FunctionTable/.pdata`,
+       absolute `MinimumAddress/MaximumAddress` from the `.pdata` min/max,
+       `BaseAddress`, `Type=RF_SORTED(0)`, `EntryCount`; `Callback=NULL`
+       (a non-NULL callback would be CALLED by the walker), trees zeroed;
+    4. append with `InterlockedExchangePointer` (empty-list-gated, no lock —
+       see PG bullet for why this is acceptable);
+    5. **verify**: `RtlLookupFunctionEntry(&register_unwind)` must return
+       non-NULL with `ImageBase == our base` → else unlink, free, and refuse
+       with `0xC00000BB` (`STATUS_NOT_SUPPORTED` = "kernel lookup does not see
+       dynamic entries" — i.e. this OS has no dynamic fallback in lookup and
+       the whole phase-B path must pivot).
+  - Status map: `0xC000007A` resolve / `0xC000007B` PE-scan / `0xC00000225`
+    .pdata+discovery / `0xC00000BB` verify-refused / `0xC0000001` reserved;
+    every step logs `c6_fail step=<name>`; kminject maps all five.
+  - **Why no lock (documented deviation):** the two zeroed 8-byte globals the
+    lookup can reference (`PsLoadedModuleSpinLock` vs the dynamic SRW/pushlock)
+    are indistinguishable without the symbol-annotated disasm, and taking the
+    WRONG lock corrupts unrelated kernel state. On x64 (TSO) a tail-append that
+    writes all node fields BEFORE the single-pointer `InterlockedExchangePointer`
+    publish is safe for Flink/Blink walkers; the empty-list gate means no
+    concurrent inserter exists on a stock system (nothing registers kernel
+    dynamic tables — that is why the list is empty). If the list is found
+    non-empty, the bounded shape-walk proves it is really a DFT list first.
+- **PatchGuard risk of phase B (what we evaluated, #96):** the insert performs
+  data-only writes: our own pool allocation + two pointer stores into
+  ntoskrnl's dynamic-function-table list head/tail. It does **not** touch any
+  structure in PG's enumerated `0x109` Arg4 checks — kernel text (`0x01`),
+  SSDT (`0x0A`), callouts (`0x18`), **`PsLoadedModuleList` (`0x19`)**,
+  **`PsInvertedFunctionTable` (`0x24`)**, driver-object IRP tables (`0x1C`),
+  callback objects (`0x1D`) (Ionescu table + WhatPatchguardProtects; the
+  dynamic list does not appear in any published PG check, and overlayhack's
+  observed `0x109_19` came from touching the module/inverted lists, which we
+  never write). Residual risks, stated honestly: (a) PG's check set rotates
+  per servicing release — if a future build ever bugchecks `0x109` shortly
+  after our load, suspect this insert first; (b) the list walk used by
+  `RtlLookupFunctionEntryForStackWalks` (the separate stack-walk variant,
+  HyperDbg #716) is a different function from the exception-dispatch lookup we
+  verify — stack-trace printing through our frames may still leaf-fail, which
+  does not affect the exception/BSOD path; (c) WRK-era source compiled the
+  dynamic list usermode-only (`#if !defined(NTOS_KERNEL_RUNTIME)`) — modern
+  ntoskrnl clearly carries the type (user's `dt nt!_DYNAMIC_FUNCTION_TABLE`
+  worked), but whether lookup consults it is exactly what the verify gate
+  tests; failure comes back as `0xC00000BB` instead of a BSOD.
 
 ### Operational failures (not bugchecks, but blocked us)
 

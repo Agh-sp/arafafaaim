@@ -41,9 +41,12 @@ extern "C" NTSTATUS NTAPI ZwQuerySystemInformation(SYSTEM_INFORMATION_CLASS syst
 // nt!RtlpxVirtualUnwind. Requires kdmapper --copy-header, which keeps the
 // headers so this function can locate the exception directory. The km headers
 // do not expose IMAGE_*/RUNTIME_FUNCTION, so register_unwind() parses the PE
-// headers by raw offset and resolves RtlAddFunctionTable at runtime
+// headers by raw offset and resolves RtlLookupFunctionEntry at runtime
 // (rule 8: MmGetSystemRoutineAddress, never a hard extern).
-typedef BOOLEAN (NTAPI* fnAddFunctionTable)(void* FunctionTable, ULONG EntryCount, ULONG64 BaseAddress);
+// RtlAddFunctionTable is usermode-only and NOT exported by ntoskrnl (#95) -
+// phase B registers unwind via the kernel's dynamic function table instead.
+typedef PVOID (*fnLookupFunctionEntry)(unsigned long long ControlPc,
+	unsigned long long* ImageBase, void* HistoryTable);
 extern "C" BYTE __ImageBase; // linker label at the image base
 
 #include <intrin.h> // __readcr0/__writecr0/_disable — برای نوشتن صفحههای ReadOnly
@@ -804,11 +807,308 @@ NTSTATUS initialize_driver(PDRIVER_OBJECT drv_obj, PUNICODE_STRING path) {
 // اگر ثبت نشود STATUS برمی‌گرداند و DriverEntry از لود شدن امتناع می‌کند
 // (fail-fast): درایورِ بدون SEH فعال یعنی BSOD تضمینی بعداً در بازی.
 // (g_unwind_entries/g_unwind_status بالای فایل، بعد از struct _uw تعریف شده‌اند)
+// ======================= C6 phase B: dynamic function table =======================
+// (#95 research): RtlAddFunctionTable is usermode-only - ntoskrnl does NOT
+// export it. The kernel's RtlLookupFunctionEntry falls back to an internal
+// dynamic-function-table list; we insert one entry for our image (layout from
+// the user's symbolized Win11 22621 dump: 0x88 bytes) and MUST verify with the
+// exported RtlLookupFunctionEntry before the driver may load.
+// NO hardcoded addresses: the list head is discovered by scanning rip-relative
+// LEA/MOV operands inside RtlLookupFunctionEntry (and its direct call/jmp
+// targets) - targets must sit in a WRITABLE ntoskrnl section and be a
+// self-referential (empty) LIST_ENTRY, or a bounded-walkable list of
+// DYNAMIC_FUNCTION_TABLE-shaped entries. Anything ambiguous -> fail-fast.
+// Locking: append-only, empty-list-gated, published with
+// InterlockedExchangePointer (x64 store ordering keeps Flink-walkers
+// consistent); concurrent kernel inserters into this list do not exist on a
+// stock system (that is exactly why the list is empty). Verification is the
+// final gate: if the kernel's own lookup cannot see us, we unlink and refuse
+// to load. PatchGuard: none of PG's enumerated 0x109 structures are touched
+// (no PsLoadedModuleList / PsInvertedFunctionTable / kernel text / SSDT /
+// callbacks) - see KERNEL_LESSONS C6.
+
+typedef struct _C6_DFT {
+	LIST_ENTRY ListEntry;               // +0x00
+	void* FunctionTable;                // +0x10  our .pdata
+	LARGE_INTEGER TimeStamp;            // +0x18
+	unsigned long long MinimumAddress;  // +0x20  absolute = base + min(BeginAddress)
+	unsigned long long MaximumAddress;  // +0x28  absolute = base + max(EndAddress)
+	unsigned long long BaseAddress;     // +0x30  our image base
+	void* Callback;                     // +0x38  MUST stay NULL (else walker calls it)
+	void* Context;                      // +0x40
+	void* OutOfProcessCallbackDll;      // +0x48
+	unsigned long Type;                 // +0x50  RF_SORTED = 0 (linker sorts .pdata)
+	unsigned long EntryCount;           // +0x54
+	unsigned long long TreeNodeMin[3];  // +0x58  _RTL_BALANCED_NODE (0x18) - left zeroed
+	unsigned long long TreeNodeMax[3];  // +0x70  _RTL_BALANCED_NODE (0x18) - left zeroed
+} C6_DFT;                              // 0x88: dt nt!_DYNAMIC_FUNCTION_TABLE (22621)
+static_assert(sizeof(C6_DFT) == 0x88, "C6_DFT layout must match nt!_DYNAMIC_FUNCTION_TABLE");
+
+#define C6_MAX_CAND 48
+#define C6_MAX_WIN 10
+static unsigned long long g_c6_cand[C6_MAX_CAND];
+static int g_c6_ncand;
+static unsigned long long g_c6_win[C6_MAX_WIN];
+static int g_c6_nwin;
+static PBYTE g_c6_nt;                   // discovered ntoskrnl base
+static ULONG g_c6_ntsz;                 // its SizeOfImage
+
+// characteristics of the ntoskrnl section containing addr (0 = none)
+static ULONG c6_nt_sect_chars(unsigned long long addr) {
+	if (!g_c6_nt || addr < (unsigned long long)g_c6_nt ||
+		addr >= (unsigned long long)g_c6_nt + g_c6_ntsz)
+		return 0;
+	LONG lf = *(LONG*)(g_c6_nt + 0x3C);
+	PBYTE nt = g_c6_nt + lf;
+	USHORT nsec = *(USHORT*)(nt + 6);        // FileHeader.NumberOfSections
+	USHORT optsz = *(USHORT*)(nt + 20);      // SizeOfOptionalHeader
+	PBYTE sh = nt + 24 + optsz;
+	ULONG rva = (ULONG)(addr - (unsigned long long)g_c6_nt);
+	for (USHORT i = 0; i < nsec; i++) {
+		PBYTE s = sh + (ULONG)i * 40;
+		ULONG va = *(ULONG*)(s + 12);        // VirtualAddress
+		ULONG vsz = *(ULONG*)(s + 8);        // VirtualSize
+		ULONG rsz = *(ULONG*)(s + 16);       // SizeOfRawData
+		ULONG sz = vsz > rsz ? vsz : rsz;
+		if (rva >= va && rva < va + sz)
+			return *(ULONG*)(s + 36);        // Characteristics
+	}
+	return 0;
+}
+
+static int c6_sect_writable(unsigned long long a) {
+	ULONG c = c6_nt_sect_chars(a);
+	return c != 0 && (c & 0x80000000u) != 0; // IMAGE_SCN_MEM_WRITE
+}
+static int c6_sect_exec(unsigned long long a) {
+	ULONG c = c6_nt_sect_chars(a);
+	return c != 0 && (c & 0x20000000u) != 0; // IMAGE_SCN_MEM_EXECUTE
+}
+
+// walk down from an address inside ntoskrnl to its MZ/PE header; validates the
+// address really lies inside that image (so a lower module's MZ can't win).
+static PBYTE c6_nt_base_from(void* addr, ULONG* outSize) {
+	PBYTE p = (PBYTE)((ULONG_PTR)addr & ~(ULONG_PTR)0xFFF);
+	for (int i = 0; i < 0x4000; i++, p -= 0x1000) {
+		if (!MmIsAddressValid(p) || *(USHORT*)p != 0x5A4D)
+			continue;
+		LONG lf = *(LONG*)(p + 0x3C);
+		if (lf < 0x40 || lf > 0x400 || !MmIsAddressValid(p + lf + 6))
+			continue;
+		if (*(ULONG*)(p + lf) != 0x00004550)   // 'PE\0\0'
+			continue;
+		if (*(USHORT*)(p + lf + 24) != 0x20B)  // PE32+
+			continue;
+		ULONG sz = *(ULONG*)(p + lf + 24 + 56); // Optional.SizeOfImage
+		if (sz < 0x10000 || sz > 0x4000000)
+			continue;
+		if ((ULONG_PTR)addr < (ULONG_PTR)p || (ULONG_PTR)addr >= (ULONG_PTR)p + sz)
+			continue;
+		*outSize = sz;
+		return p;
+	}
+	return NULL;
+}
+
+static void c6_cand_add(unsigned long long t) {
+	if (!c6_sect_writable(t))
+		return;
+	for (int i = 0; i < g_c6_ncand; i++)
+		if (g_c6_cand[i] == t)
+			return;
+	if (g_c6_ncand < C6_MAX_CAND)
+		g_c6_cand[g_c6_ncand++] = t;
+}
+
+// Scan one code window: (1) rip-relative LEA(8D)/MOV(8B/89) operands whose
+// ModRM is mod=00 rm=101 (that encoding is exclusively [rip+disp32]) and whose
+// target lands in a writable ntoskrnl section -> candidates; (2) direct
+// call/jmp rel32 into ntoskrnl .text -> extra windows (depth grows via
+// g_c6_nwin, capped by caller).
+static void c6_scan_window(unsigned long long w, unsigned long wlen) {
+	if (wlen < 8 || !MmIsAddressValid((PVOID)w))
+		return;
+	PBYTE b = (PBYTE)w;
+	for (unsigned long p = 3; p + 4 <= wlen; p++) {
+		if ((b[p - 1] & 0xC7) != 0x05)         // ModRM: mod=00 rm=101
+			continue;
+		unsigned char op = b[p - 2];
+		if (op != 0x8D && op != 0x8B && op != 0x89)
+			continue;
+		long disp = *(long*)(b + p);
+		unsigned long long tgt = w + p + 4 + (long long)disp;
+		c6_cand_add(tgt);
+	}
+	for (unsigned long p = 0; p + 5 <= wlen; p++) {
+		if (b[p] != 0xE8 && b[p] != 0xE9)      // call rel32 / jmp rel32
+			continue;
+		long disp = *(long*)(b + p + 1);
+		unsigned long long tgt = w + p + 5 + (long long)disp;
+		if (!c6_sect_exec(tgt))
+			continue;
+		int seen = 0;
+		for (int i = 0; i < g_c6_nwin; i++)
+			if (g_c6_win[i] == tgt) { seen = 1; break; }
+		if (!seen && g_c6_nwin < C6_MAX_WIN)
+			g_c6_win[g_c6_nwin++] = tgt;
+	}
+}
+
+// Walk a candidate list head and require every entry to look like a
+// DYNAMIC_FUNCTION_TABLE, closing back at the head within `limit` steps.
+// PsLoadedModuleList fails this (hundreds of entries / different shape).
+static int c6_list_is_dft(unsigned long long head, int limit) {
+	unsigned long long e = *(unsigned long long*)head;
+	int n = 0;
+	while (e != head) {
+		if (++n > limit)
+			return 0;
+		if (e < 0xFFFF000000000000ULL || !MmIsAddressValid((PVOID)e) ||
+			!MmIsAddressValid((PVOID)(e + 0x58)))
+			return 0;
+		unsigned long long ftab = *(unsigned long long*)(e + 0x10);
+		unsigned long long mn = *(unsigned long long*)(e + 0x20);
+		unsigned long long mx = *(unsigned long long*)(e + 0x28);
+		unsigned long long ba = *(unsigned long long*)(e + 0x30);
+		unsigned long typ = *(unsigned long*)(e + 0x50);
+		unsigned long cnt = *(unsigned long*)(e + 0x54);
+		if (ftab < 0xFFFF000000000000ULL || ba < 0xFFFF000000000000ULL)
+			return 0;
+		if (mn >= mx || typ > 3 || cnt == 0 || cnt > 0x10000)
+			return 0;
+		e = *(unsigned long long*)e;           // Flink
+	}
+	return n >= 1;
+}
+
+// Discover the kernel dynamic-function-table list head. Sets *step to the
+// failing sub-step name for c6_fail. Returns 0 on failure.
+static unsigned long long c6_discover_list(void* fn, const char** step) {
+	g_c6_ncand = 0;
+	g_c6_nwin = 0;
+	*step = "ntoskrnl_base_scan";
+	g_c6_nt = c6_nt_base_from(fn, &g_c6_ntsz);
+	if (!g_c6_nt)
+		return 0;
+	*step = "scan_lookup_windows";
+	g_c6_win[g_c6_nwin++] = (unsigned long long)fn;
+	for (int i = 0; i < g_c6_nwin; i++)       // windows may grow while scanning
+		c6_scan_window(g_c6_win[i], i == 0 ? 0x400 : 0x300);
+	*step = "discover_list_none";
+	// preferred: an EMPTY self-referential list (the dynamic list on stock
+	// systems; PsLoadedModuleList is never empty)
+	int empties = 0;
+	unsigned long long found = 0;
+	for (int i = 0; i < g_c6_ncand; i++) {
+		unsigned long long t = g_c6_cand[i];
+		if (!MmIsAddressValid((PVOID)(t + 8)))
+			continue;
+		if (*(unsigned long long*)t == t && *(unsigned long long*)(t + 8) == t) {
+			empties++;
+			found = t;
+		}
+	}
+	if (empties == 1)
+		return found;
+	if (empties > 1) {
+		*step = "discover_list_ambiguous";
+		return 0;
+	}
+	// fallback: a non-empty list whose entries all parse as DYNAMIC_FUNCTION_TABLE
+	int shaped = 0;
+	found = 0;
+	for (int i = 0; i < g_c6_ncand; i++) {
+		unsigned long long t = g_c6_cand[i];
+		if (!MmIsAddressValid((PVOID)t))
+			continue;
+		if (c6_list_is_dft(t, 8)) {
+			shaped++;
+			found = t;
+		}
+	}
+	if (shaped == 1)
+		return found;
+	if (shaped > 1)
+		*step = "discover_list_ambiguous";
+	return 0;
+}
+
 // هر شکست با نام مرحله + STATUS جداگانه لاگ می‌شود (کانال اصلی دیدنِ status:
 // kdmapper output "DriverEntry returned 0x..." و IOCTL code_unwind در kminject.log)
 static NTSTATUS c6_fail(const char* step, NTSTATUS st) {
 	DbgPrint("faststep: C6 register_unwind FAILED at step=%s status=0x%08X\n", step, (unsigned)st);
 	return st;
+}
+
+static NTSTATUS register_unwind(void);      // defined below (used for its address in verify)
+
+// Phase B: fill one DYNAMIC_FUNCTION_TABLE for our image, append it to the
+// discovered list, then verify with the kernel's own RtlLookupFunctionEntry.
+// Any failure unlinks/frees what we touched and returns a distinct status.
+static NTSTATUS c6_register_dynamic(PBYTE base, ULONG dirRva, ULONG entries, ULONG* outEntries) {
+	const char* step = "";
+	UNICODE_STRING uLookup;
+	RtlInitUnicodeString(&uLookup, L"RtlLookupFunctionEntry");
+	fnLookupFunctionEntry pLookup =
+		(fnLookupFunctionEntry)MmGetSystemRoutineAddress(&uLookup);
+	if (!pLookup)
+		return c6_fail("resolve_RtlLookupFunctionEntry", STATUS_PROCEDURE_NOT_FOUND);
+
+	unsigned long long head = c6_discover_list((void*)pLookup, &step);
+	if (!head)
+		return c6_fail(step, STATUS_NOT_FOUND);
+	DbgPrint("faststep: C6 discovered dynamic list head=%p (cand=%d win=%d)\n",
+		(void*)head, g_c6_ncand, g_c6_nwin);
+
+	// min/max over our .pdata entries (absolute addresses)
+	unsigned long long mn = ~0ULL, mx = 0;
+	PBYTE pd = base + dirRva;
+	for (ULONG i = 0; i < entries; i++) {
+		ULONG b0 = *(ULONG*)(pd + (ULONG)i * 12);
+		ULONG e0 = *(ULONG*)(pd + (ULONG)i * 12 + 4);
+		if (b0 < mn) mn = b0;
+		if (e0 > mx) mx = e0;
+	}
+	if (mn >= mx)
+		return c6_fail("pdata_minmax", STATUS_NOT_FOUND);
+
+	C6_DFT* d = (C6_DFT*)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(C6_DFT), 'C6wf');
+	if (!d)
+		return c6_fail("alloc_dft", STATUS_INSUFFICIENT_RESOURCES);
+	RtlZeroMemory(d, sizeof(*d));           // Callback/Context/TimeStamp/TreeNode* stay 0
+	d->FunctionTable = pd;
+	d->MinimumAddress = (unsigned long long)base + mn;
+	d->MaximumAddress = (unsigned long long)base + mx;
+	d->BaseAddress = (unsigned long long)base;
+	d->Type = 0;                            // RF_SORTED
+	d->EntryCount = entries;
+
+	// Append at tail (empty-list-gated design - see block comment above).
+	// Publish with interlocked stores: field writes above are ordered before
+	// the link becomes visible to Flink-walkers on x64.
+	PLIST_ENTRY headE = (PLIST_ENTRY)head;
+	PLIST_ENTRY tail = headE->Blink;        // empty => tail == head
+	d->ListEntry.Flink = headE;
+	d->ListEntry.Blink = tail;
+	InterlockedExchangePointer((PVOID volatile*)&tail->Flink, &d->ListEntry);
+	InterlockedExchangePointer((PVOID volatile*)&headE->Blink, &d->ListEntry);
+
+	// ---- the gate: the kernel's own lookup must see us ----
+	unsigned long long imgBase = 0;
+	void* found = pLookup((unsigned long long)(ULONG_PTR)&register_unwind, &imgBase, NULL);
+	if (!found || imgBase != (unsigned long long)base) {
+		PLIST_ENTRY f = d->ListEntry.Flink;
+		PLIST_ENTRY b = d->ListEntry.Blink;
+		b->Flink = f;                       // RemoveEntryList - nobody else modifies
+		f->Blink = b;                       // this list while we are the only entry
+		ExFreePool(d);
+		return c6_fail("verify_RtlLookupFunctionEntry (kernel lookup does not see dynamic entries)",
+			STATUS_NOT_SUPPORTED);
+	}
+	*outEntries = entries;
+	DbgPrint("faststep: C6 dynamic entry dft=%p verified by RtlLookupFunctionEntry (entries=%lu)\n",
+		d, entries);
+	return STATUS_SUCCESS;
 }
 
 static NTSTATUS register_unwind(void) {
@@ -835,22 +1135,18 @@ static NTSTATUS register_unwind(void) {
 		return c6_fail("exception_directory_empty", STATUS_NOT_FOUND); // no/broken .pdata
 	if (!MmIsAddressValid(base + dirRva))
 		return c6_fail("pdata_not_mapped", STATUS_INVALID_IMAGE_FORMAT);
-	static fnAddFunctionTable pAdd = NULL;
-	if (!pAdd) {
-		UNICODE_STRING u;
-		RtlInitUnicodeString(&u, L"RtlAddFunctionTable");
-		pAdd = (fnAddFunctionTable)MmGetSystemRoutineAddress(&u);
-	}
-	if (!pAdd)
-		// تحقیق (OSR2024 + export enumeration ntoskrnl + MS docs): این API
-		// فقط در ntdll/kernel32 کاربری وجود دارد و ntoskrnl export نمی‌کند.
-		return c6_fail("resolve_RtlAddFunctionTable (NOT exported by ntoskrnl)", STATUS_PROCEDURE_NOT_FOUND);
 	ULONG entries = dirSize / 12;                 // RUNTIME_FUNCTION = 12 bytes (x64)
-	if (!pAdd(base + dirRva, entries, (ULONG64)base))
-		return c6_fail("call_RtlAddFunctionTable_returned_FALSE", STATUS_UNSUCCESSFUL);
-	g_unwind_entries = entries;
+	if (entries == 0 || entries > 0x10000)
+		return c6_fail("entries_range", STATUS_INVALID_IMAGE_FORMAT);
+	// فاز B: مسیر RtlAddFunctionTable کنار رفت (export نیست، #95) - درج در
+	// لیست dynamic function table هسته + تأیید اجباری با RtlLookupFunctionEntry
+	ULONG got = 0;
+	NTSTATUS st = c6_register_dynamic(base, dirRva, entries, &got);
+	if (!NT_SUCCESS(st))
+		return st;                               // distinct status per step (see c6_fail log)
+	g_unwind_entries = got;
 	g_unwind_status = STATUS_SUCCESS;
-	DbgPrint("faststep: C6 unwind registered (%lu entries) base=%p\n", entries, base);
+	DbgPrint("faststep: C6 unwind registered (%lu entries) via dynamic function table\n", got);
 	return STATUS_SUCCESS;
 }
 
