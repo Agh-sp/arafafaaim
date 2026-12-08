@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "imgui\imgui.h"
 #include "imgui\imgui_internal.h"
 #include "imgui\imgui_impl_dx9.h"
@@ -18,14 +18,14 @@
 #include <string>
 #include <ShlObj.h>
 // Detours از حالا به‌صورت سورس (detours-src\) با پروژه بیلد می‌شود؛
-// دیگر نیازی به detours.lib نیست.
+// دیگر نیازی به detours.lib نیست. (#121: پک pragma lib می‌خواست — نسخهٔ build ما source است)
 #pragma warning (disable: 4244) 
 #include "include.h"
 #include "xor.h"
 #include "Cheats.h"
 #include "actv.h"
 bool Deneme = 0;
-bool ShowMenu = true;  // منو از اول دیده بشه — INSERT فقط toggle می‌کنه
+bool ShowMenu = false;
 bool imguiStarted = false;
 /* DETOURS <3 */
 D3DVIEWPORT9 viewport;
@@ -60,7 +60,6 @@ static bool Spammmm = false;
 static bool EspAntenna = false;
 static bool antiping = false;
 static bool FastTrigger = false;
-static bool Spinbot = false;   // UC: nop acknex.dll+0xAAC2 (E8 89 A8 16 00 -> NOP5)
 static bool BurstPistol = false;
 static bool EspBox3D = false;
 static bool EspLine = false;

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #define NOMINMAX 
 #include <iostream>
 #include <Windows.h>
@@ -50,16 +50,10 @@ inline std::vector<MEMORY_BASIC_INFORMATION> GetReadableWritableRegions(char* be
             continue;
         }
 
-        // صفحات «اجرایی» (R/RX/RWX/WCX) — قبلاً فقط RWX بود و کد عادی بازی
-        // (PAGE_EXECUTE_READ) کاملاً نادیده گرفته می‌شد؛ GUARD هم رد می‌شود
-        if (mbi.State == MEM_COMMIT && !(mbi.Protect & PAGE_GUARD))
+        if (mbi.State == MEM_COMMIT &&
+            (mbi.Protect & PAGE_EXECUTE_READWRITE))
         {
-            DWORD p = mbi.Protect & 0xFF;
-            if (p == PAGE_EXECUTE || p == PAGE_EXECUTE_READ ||
-                p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY)
-            {
-                regions.push_back(mbi);
-            }
+            regions.push_back(mbi);
         }
 
         addr += mbi.RegionSize;
@@ -131,46 +125,20 @@ inline char* Scan(char* pattern, char* mask, char* begin, uintptr_t size)
 
 inline char* ScanProc(char* pattern, char* mask)
 {
-    // جلوگیری از طوفان ترد: قبلاً وقتی الگو پیدا نمی‌شد، «هر DrawIndexedPrimitive»
-    // (صدها بار در ثانیه) دوباره کل512MB رو با8 ترد اسکن می‌کرد → freeze/کرش
-    // هنگام روشن کردن feature (مخصوصاً FastTrigger). حالا حداکثر هر2 ثانیه1 بار.
-    static char* lastFailedPattern = nullptr;
-    static DWORD lastFailedTick = 0;
-    if (pattern == lastFailedPattern && (GetTickCount() - lastFailedTick) < 2000)
-        return nullptr;
-
+    uintptr_t maxAddress;
     char* begin = reinterpret_cast<char*>(0x20000000);
-    uintptr_t maxAddress = 0x40000000;
-    uintptr_t size = maxAddress - reinterpret_cast<uintptr_t>(begin);
 
-    char* result = Scan(pattern, mask, begin, size);
-    if (result)
+    if (sizeof(void*) == 8)
     {
-        if (lastFailedPattern == pattern)
-            lastFailedPattern = nullptr;
+        maxAddress = 0x40000000;
     }
     else
     {
-        lastFailedPattern = pattern;
-        lastFailedTick = GetTickCount();
+        maxAddress = 0x40000000; 
     }
-    return result;
-}
 
-// پچ امن روی حافظهٔ خودِ پروسه:
-// VirtualProtectEx موقت RWX → نوشتن → بازگردانی protect قبلی.
-// (WPM خالی روی صفحات RX شکست می‌خورد و بی‌صدا هیچی نمی‌نوشت)
-inline bool SafeSelfPatch(void* addr, const void* data, size_t len)
-{
-    if (!addr || !data || !len)
-        return false;
-    DWORD oldProt = 0;
-    if (!VirtualProtectEx(GetCurrentProcess(), addr, len, PAGE_EXECUTE_READWRITE, &oldProt))
-        return false;
-    SIZE_T written = 0;
-    BOOL ok = WriteProcessMemory(GetCurrentProcess(), addr, data, len, &written);
-    DWORD tmp;
-    VirtualProtectEx(GetCurrentProcess(), addr, len, oldProt, &tmp);
-    return (ok && written == len);
+    uintptr_t size = maxAddress - reinterpret_cast<uintptr_t>(begin);
+
+    return Scan(pattern, mask, begin, size);
 }
 
