@@ -2745,6 +2745,7 @@ static int RegisterOtherThreads(DetourThreads* d) {
 	return n;
 }
 
+static DWORD WINAPI MsgBoxThread(LPVOID); // تعریف بعد از GU — اعلام اولیه اینجا
 DWORD WINAPI GU(LPVOID)
 {
 	// هیچ درخواست سروری/چک لایسنسی وجود ندارد — مستقیم شروع کن و ادامه بده.
@@ -2938,13 +2939,31 @@ DWORD WINAPI GU(LPVOID)
 	DestroyWindow(d3dpp.hDeviceWindow);
 	d3ddev = NULL;
 	SetPhase("msgbox");
-	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
+	// messagebox روی تردِ جدا — فقط UI است (D3D تمام شده و device آزاد شده)؛
+	// با اجرای هم‌ترازِ GU روی ترد بازی، اینجا نباید ترد بازی را نگه داریم
+	CreateThread(NULL, 0, MsgBoxThread, NULL, 0, NULL);
 
 	return 1;
 }
 
 
 extern "C" __declspec(dllexport)
+// پیدا کردن پنجرهٔ همین پروسه (برای تشخیص تردِ بازی)
+static BOOL CALLBACK FindGameWndProc(HWND h, LPARAM l) {
+	DWORD pid = 0;
+	GetWindowThreadProcessId(h, &pid);
+	if (pid == GetCurrentProcessId() && IsWindowVisible(h)) {
+		*(HWND*)l = h;
+		return FALSE;
+	}
+	return TRUE;
+}
+// فقط UI — بعد از اتمام کار D3D، روی هر تردی بی‌خطر است
+static DWORD WINAPI MsgBoxThread(LPVOID) {
+	MessageBoxA(NULL, "Hooks attached OK - press INSERT in-game", "d3dref9", MB_OK | MB_ICONINFORMATION);
+	return 0;
+}
+
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH:
@@ -2959,7 +2978,19 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 		if (s_evAttach) SetEvent(s_evAttach);
 		// first proof-of-life line: DLL actually got loaded (proxy or injector)
 		LogMessage("DllMain: PROCESS_ATTACH (dll loaded into game)");
-		CreateThread(NULL, 0, GU, NULL, 0, NULL);
+		// درس UC (thread affinity): تعامل D3D — ساخت dummy device و DetourAttach —
+		// فقط روی ترد اصلی بازی. مسیر manual-map کمینجکت DllMain را روی تردِ پنجرهٔ
+		// بازی صدا می‌زند ⇒ GU همین‌جا هم‌تراز اجرا می‌شود؛ مسیر proxy/LoadLibrary روی
+		// ترد دیگری است ⇒ مثل قبل تردِ جدا می‌سازیم (fallback)
+		HWND gwnd = NULL;
+		EnumWindows(FindGameWndProc, (LPARAM)&gwnd);
+		DWORD wndTid = gwnd ? GetWindowThreadProcessId(gwnd, NULL) : 0;
+		if (wndTid != 0 && wndTid == GetCurrentThreadId()) {
+			LogMessage("DllMain: on game window thread - running GU inline (thread affinity)");
+			GU(NULL);
+		} else {
+			CreateThread(NULL, 0, GU, NULL, 0, NULL);
+		}
 		break;
 	case DLL_THREAD_ATTACH:
 	case DLL_THREAD_DETACH:
