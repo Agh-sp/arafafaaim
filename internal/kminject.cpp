@@ -342,7 +342,9 @@ static bool EnsureDriver()
                         unsigned long deVal = strtoul(de + strlen(deTag), NULL, 16);
                         if (deVal) {
                             JLogf("[C6] DriverEntry FAILED 0x%08lX - register_unwind refused to load:", deVal);
-                            if (deVal == 0xC000007Bul)        // STATUS_INVALID_IMAGE_FORMAT
+                            if (deVal == 0xC000007Aul)        // STATUS_PROCEDURE_NOT_FOUND
+                                JLog("       RtlAddFunctionTable NOT exported by ntoskrnl (usermode-only API) - alternative registration needed (C6 phase B)");
+                            else if (deVal == 0xC000007Bul)        // STATUS_INVALID_IMAGE_FORMAT
                                 JLog("       headers missing/stripped -> run kdmapper with --copy-header");
                             else if (deVal == 0xC0000225ul)   // STATUS_NOT_FOUND
                                 JLog("       .pdata (exception directory) missing in drv.sys");
