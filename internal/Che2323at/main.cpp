@@ -1541,11 +1541,40 @@ void loop()
 }
 
 
+// #117: آیا hook های ما (با منوی بسته) کاری برای انجام دارند؟ — دقیقاً فلگ‌هایی
+// که داخل loop()/presentt خوانده می‌شوند. وقتی همه خاموش‌اند: صفر engine call
+// (ent_next/vec_for_bone)، صفر ImGui، صفر perturb — فقط orig. کرش‌ها همیشه در
+// همین حالتِ «فیچرها OFF» می‌آیند؛ در این حالت DLL باید نامرئی باشد.
+static bool PresentWorkNeeded(void)
+{
+	return Aimbot || EspBox2D || espline || espdistance || espskeleton ||
+		EspAntenna || lookdirection || radar || bombesp || nosmoke ||
+		antiping || NameEspAktif || circlefov;
+}
+
 HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const RGNDATA* pDirtyRegion)
 {
 	CheHookLog("Present", 5);
 	// اگر Device معتبر نیست، عمل پیش‌فرض را انجام می‌دهیم
 	if (pDevice == nullptr) return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+
+	// INSERT همیشه اول — قبل از هر early-return تا منو باز شود
+	if (GetAsyncKeyState(VK_INSERT) & 1)
+	{
+		ShowMenu = !ShowMenu;
+		create = false;  // جلوگیری از دوباره‌سازی منابع اضافی هنگام باز/بسته شدن منو
+		SetPhase(ShowMenu ? "menu-open" : "menu-closed");
+	}
+	// #117 idle: منو بسته و هیچ فیچری روشن نیست → بی‌صدا از کنار برو
+	if (!ShowMenu && !PresentWorkNeeded()) {
+		static bool s_idleLogged = false;
+		if (!g_tidRender) g_tidRender = GetCurrentThreadId();
+		if (!s_idleLogged) {
+			s_idleLogged = true;
+			LogMessage("presentt: IDLE fast-path active (menu closed, no features) - DLL invisible");
+		}
+		return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+	}
 
 	// یک بار Setup و خط ایجاد شود
 	if (setup) {
@@ -1633,14 +1662,6 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	// تنظیم نمایش کرسر موس IMGUI
 	ImGui::GetIO().MouseDrawCursor = ShowMenu ? 1 : 0;
 
-	// بررسی وجود کلید INSERT برای نمایش/پنهان کردن منو
-	if (GetAsyncKeyState(VK_INSERT) & 1)
-	{
-		ShowMenu = !ShowMenu;
-		create = false;  // جلوگیری از دوباره‌سازی منابع اضافی هنگام باز/بسته شدن منو
-		SetPhase(ShowMenu ? "menu-open" : "menu-closed");
-	}
-
 	// آماده کردن فریم ImGui
 	ImGui_ImplDX9_NewFrame();
 	ImGui_ImplWin32_NewFrame();
@@ -1690,7 +1711,8 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			s_noLoop = (GetEnvironmentVariableA("CHE2323AT_NOLOOP", nl, sizeof(nl)) > 0 && nl[0] == '1') ? 1 : 0;
 			if (s_noLoop) LogMessage("presentt: loop() SKIPPED by CHE2323AT_NOLOOP=1 (zero engine calls from Present hook)");
 		}
-		if (!s_noLoop) loop(); // اجرای حلقه اصلی برای رندر
+		// #117: حتی با منوی باز — اگر هیچ فیچری روشن نیست، engine call نزن
+		if (!s_noLoop && PresentWorkNeeded()) loop(); // اجرای حلقه اصلی برای رندر
 	}
 	auto draw = ImGui::GetOverlayDrawList();
 
