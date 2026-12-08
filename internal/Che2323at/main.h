@@ -343,6 +343,7 @@ T readmem(uintptr_t address)
 	T buffer{ };
 	if (ReadProcessMemory(GetCurrentProcess(), (LPVOID)address, &buffer, sizeof(T), 0))
 		return buffer;
+	return T{};
 }
 
 template <typename T>
