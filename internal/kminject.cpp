@@ -243,6 +243,11 @@ static bool EnsureDriver()
             JLogf("[C6] unwind: registered (%llu entries) - SEH active", uwent);
             return true;
         }
+        if (uw == 3) {
+            JLog("[1/7] driver: loaded (new IOCTLs ready)");
+            JLog("[C6] fault-free mode (SEH dependency removed - C path)");
+            return true;
+        }
         // IOCTL وضعیت unwind ندارد = drv.sys قدیمی → همین پایین دوباره مپ می‌شود
         JLog("[C6] loaded driver has NO unwind IOCTL (old drv.sys) - re-mapping with new drv.sys ...");
     }
@@ -406,12 +411,16 @@ static bool EnsureDriver()
             JLog("       fix: .\\fix.bat (game closed) -> REBOOT -> kdmapper --copy-header");
             return false;
         }
-        if (uw != 0) {
-            JLogf("[FAIL] unwind NOT registered (status=0x%08lX entries=%llu) - C6", (unsigned long)uwst, uwent);
+        if (uw != 0 && uw != 3) {
+            JLogf("[FAIL] driver not usable (status=0x%08lX entries=%llu) - C6", (unsigned long)uwst, uwent);
             JLog("       kdmapper output above must show 'Copying driver header enabled'");
             return false;
         }
-        JLogf("[C6] unwind: registered (%llu entries) - SEH active", uwent);
+        if (uw == 3) {
+            JLog("[C6] fault-free mode (SEH dependency removed - C path)");
+        } else {
+            JLogf("[C6] unwind: registered (%llu entries) - SEH active", uwent);
+        }
     }
     JLog("[1/7] driver: loaded OK (new IOCTLs via kdmapper)");
     return true;
