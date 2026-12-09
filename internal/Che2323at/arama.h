@@ -125,20 +125,38 @@ inline char* Scan(char* pattern, char* mask, char* begin, uintptr_t size)
 
 inline char* ScanProc(char* pattern, char* mask)
 {
-    uintptr_t maxAddress;
-    char* begin = reinterpret_cast<char*>(0x20000000);
+    // #141: کشِ نتیجه — قبلاً اسکنِ شکست‌خورده در هر فریم (ApplyFeatures) یا به‌ازای
+    // هر فراخوانی DIP دوباره اجرا می‌شد: VirtualQuery روی پنجرهٔ512MB + ساختِ تا8
+    // ترد ≈ صدها میلی‌ثانیه به‌ازای هر بار → FPS:2. حالا هر امضا فقط یک‌بار اسکن
+    // می‌شود (موفق یا ناموفق) و بقیهٔ فراخوانی‌ها فقط lookup هستند.
+    static struct { char* p; char* m; char* r; } cache[64];
+    static volatile LONG cacheN = 0; // تک‌تردی: همه از ترد رندر صدا می‌زنند
+    LONG cn = cacheN;
+    for (LONG i = 0; i < cn; i++)
+        if (cache[i].p == pattern && cache[i].m == mask)
+            return cache[i].r;
 
-    if (sizeof(void*) == 8)
-    {
-        maxAddress = 0x40000000;
+    // اول: تصویرِ خودِ بازی (چند MB — سریع). امضاهای چیت معمولاً همین‌جاست.
+    char* result = NULL;
+    HMODULE exe = GetModuleHandleA(NULL);
+    if (exe) {
+        IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)exe;
+        if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
+            IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)((char*)exe + dos->e_lfanew);
+            if (nt->Signature == IMAGE_NT_SIGNATURE)
+                result = Scan(pattern, mask, (char*)exe, nt->OptionalHeader.SizeOfImage);
+        }
     }
-    else
-    {
-        maxAddress = 0x40000000; 
+    // fallback: پنجرهٔ قدیمی — فقط در صورت نبود در exe و فقط یک‌بار (بعد کش می‌شود)
+    if (!result)
+        result = Scan(pattern, mask, reinterpret_cast<char*>(0x20000000), 0x20000000u);
+
+    if (cn < 64) {
+        cache[cn].p = pattern;
+        cache[cn].m = mask;
+        cache[cn].r = result;
+        cacheN = cn + 1;
     }
-
-    uintptr_t size = maxAddress - reinterpret_cast<uintptr_t>(begin);
-
-    return Scan(pattern, mask, begin, size);
+    return result;
 }
 
