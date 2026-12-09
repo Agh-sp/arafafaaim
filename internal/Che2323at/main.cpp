@@ -10,6 +10,7 @@
 #include <fstream>
 #include <Windows.h>
 #include <dbghelp.h> // #127: MiniDumpWriteDump
+#include <intrin.h> // #132: __readfsdword برای PEB-walk در گزارش TXT
 #include <thread>
 #include <iostream>
 #include "Cursor.h"
@@ -2281,40 +2282,197 @@ DWORD WINAPI GU(LPVOID)
 }
 
 
-// #127/#130: نویسندهٔ minidump برای کرشِ دست‌نخوردهٔ بازی — تنها راهِ اثباتِ مقصر با استکِ واقعی.
-// ثبت با SetUnhandledExceptionFilter (top-levelِ پروسه — فقط استثنایِ دست‌نخورده fire می‌شود؛
-// استثناهای SEHِ خودمان هرگز اینجا نمی‌آیند) و از طریق GetProcAddress چون headerها با
-// WINVER پیش‌فرض gate شده‌اند (C3861). AddVectoredSecondChanceHandler اصلاً وجود ندارد (LNK2019).
+// #127/#130/#132: مدرکِ کرش — سه لایه:
+//  [1] گزارشِ TXT با بافرِ استک و WriteFile — بدون heap، بدون dbghelp → همیشه ساخته می‌شود.
+//     (علتِ فایلِ0 بایتِ #127: MiniDumpWriteDump/LogMessage روی خودِ تردِ کرش → قفل/خرابیِ heap =
+//     خشکیدن یا مرگِ بی‌لاگ. داخلِ فیلتر دیگر هیچ heap/dbghelp نیست.)
+//  [2] minidump در تردِ جدا (CrashDumpWorker) با سقفِ8 ثانیه — قفلِ heap فریز نمی‌دهد؛
+//     فایلِ .part تا کامل شدن rename نمی‌شود (دامپِ ناقص دیگر «0 بایتِ گمراه‌کننده» نیست).
+//  [3] ثبت با SetUnhandledExceptionFilter (top-levelِ پروسه، فقط استثنایِ دست‌نخورده) از طریق
+//     GetProcAddress (headerها gate شده‌اند — C3861).
+#define CRASH_MAX_MODS 64
+#define CRASH_MAX_HITS 40
+
+struct CrashMod { uint32_t base; uint32_t size; char name[48]; };
+static CrashMod g_crashMods[CRASH_MAX_MODS];
+static volatile LONG g_crashModN = 0;
+static EXCEPTION_POINTERS g_epCopy; // فقط pointerها کپی می‌شود؛ اهداف در تردِ کرش‌اند و آن ترد زیر Sleep می‌خوابد
+static DWORD g_crashTid = 0;
+static char g_crashBase[MAX_PATH] = { 0 }; // بدون پسوند — فیلتر می‌سازد، worker می‌خواند
+static HANDLE g_dumpReq = NULL;
+static volatile LONG g_dumpPhase = 0; // 0=در انتظار 1=درخواست شد 2=تمام
+
+static const char* CrashModOf(uint32_t addr, uint32_t* rva)
+{
+	for (LONG i = 0; i < g_crashModN; i++)
+		if (addr >= g_crashMods[i].base && addr < g_crashMods[i].base + g_crashMods[i].size)
+		{
+			if (rva) *rva = addr - g_crashMods[i].base;
+			return g_crashMods[i].name;
+		}
+	return NULL;
+}
+
+// لیستِ ماژول‌ها از PEB (x86: FS:[0x30]) — بدون heap؛ فقط از داخلِ __tryِ CrashWriteTxt صدا زده می‌شود
+static void CrashCollectMods()
+{
+	g_crashModN = 0;
+	uint32_t peb = __readfsdword(0x30);
+	if (!peb) return;
+	uint32_t ldr = *(uint32_t*)(peb + 0x0C);
+	if (!ldr) return;
+	uint32_t head = ldr + 0x14; // InMemoryOrderModuleList
+	uint32_t flink = *(uint32_t*)head;
+	for (int i = 0; i < CRASH_MAX_MODS && flink && flink != head; i++)
+	{
+		uint32_t e = flink - 0x08; // InMemoryOrderLinks در LDR+0x08
+		uint32_t base = *(uint32_t*)(e + 0x18);
+		uint32_t size = *(uint32_t*)(e + 0x20); // SizeOfImage (x86)
+		if (base && size >= 0x1000 && size < 0x40000000u)
+		{
+			CrashMod& m = g_crashMods[g_crashModN];
+			m.base = base;
+			m.size = size;
+			uint32_t buf = *(uint32_t*)(e + 0x30); // BaseDllName.Buffer
+			int n = (int)(*(uint16_t*)(e + 0x2C)) / 2; // Length (بایت)
+			if (n > 47) n = 47;
+			if (n < 0) n = 0;
+			for (int c = 0; c < n; c++)
+			{
+				unsigned int w = ((const unsigned short*)buf)[c];
+				m.name[c] = (w >= 32 && w < 127) ? (char)w : '?';
+			}
+			m.name[n] = 0;
+			if (!m.name[0]) wsprintfA(m.name, "mod%d", g_crashModN);
+			g_crashModN++;
+		}
+		flink = *(uint32_t*)flink;
+	}
+}
+
+// گزارشِ TXT — کاملاً POD (فقط بافرِ استک + WriteFile)؛ کل بدنه زیر SEH تا هرگز کرش را بدتر نکند
+static void CrashWriteTxt(PEXCEPTION_POINTERS ep, const char* base)
+{
+	__try
+	{
+		char path[MAX_PATH], line[640];
+		DWORD w = 0;
+		wsprintfA(path, "%s.txt", base);
+		HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (h == INVALID_HANDLE_VALUE) return;
+		CrashCollectMods();
+		wsprintfA(line, "=== zula crash report (#132 in-DLL) ===\r\n"); WriteFile(h, line, lstrlenA(line), &w, NULL);
+		wsprintfA(line, "uptime: %lu ms | modules: %ld\r\n", GetTickCount(), g_crashModN); WriteFile(h, line, lstrlenA(line), &w, NULL);
+		if (ep && ep->ExceptionRecord)
+		{
+			uint32_t ea = (uint32_t)(ULONG_PTR)ep->ExceptionRecord->ExceptionAddress;
+			uint32_t rva = 0;
+			const char* mn = CrashModOf(ea, &rva);
+			wsprintfA(line, "ExceptionCode: 0x%08lX\r\nExceptionAddress: 0x%08lX -> %s+0x%X\r\n",
+				(unsigned long)ep->ExceptionRecord->ExceptionCode, ea, mn ? mn : "?", rva);
+			WriteFile(h, line, lstrlenA(line), &w, NULL);
+			if (ep->ExceptionRecord->ExceptionCode == 0xC0000005 && ep->ExceptionRecord->ExceptionInformationCount >= 2)
+			{
+				uint32_t fa = (uint32_t)(ULONG_PTR)ep->ExceptionRecord->ExceptionInformation[1];
+				uint32_t frva = 0;
+				const char* fmn = CrashModOf(fa, &frva);
+				wsprintfA(line, "AV: %s at 0x%08lX -> %s+0x%X\r\n",
+					ep->ExceptionRecord->ExceptionInformation[0] ? "WRITE" : "READ", fa, fmn ? fmn : "?", frva);
+				WriteFile(h, line, lstrlenA(line), &w, NULL);
+			}
+		}
+		if (ep && ep->ContextRecord)
+		{
+			wsprintfA(line, "Eip=0x%08lX Esp=0x%08lX Ebp=0x%08lX\r\n",
+				(unsigned long)ep->ContextRecord->Eip, (unsigned long)ep->ContextRecord->Esp, (unsigned long)ep->ContextRecord->Ebp);
+			WriteFile(h, line, lstrlenA(line), &w, NULL);
+		}
+		for (LONG i = 0; i < g_crashModN; i++)
+		{
+			wsprintfA(line, "mod: %s base=0x%08lX size=0x%08lX\r\n",
+				g_crashMods[i].name, (unsigned long)g_crashMods[i].base, (unsigned long)g_crashMods[i].size);
+			WriteFile(h, line, lstrlenA(line), &w, NULL);
+		}
+		// اسکنِ استک: کلماتی که داخلِ ماژول‌اند = کاندیدای return-address
+		// (ebp این کدِ بازی گلوبال است — frame-walk ممکن نیست؛ PR #114)
+		if (ep && ep->ContextRecord)
+		{
+			uint32_t sp = ep->ContextRecord->Esp & ~3u;
+			int hits = 0;
+			for (uint32_t a = sp; a < sp + 0x4000 && hits < CRASH_MAX_HITS; a += 4)
+			{
+				if (!IsMemReadable((const void*)a, 4)) continue;
+				uint32_t v = *(uint32_t*)a;
+				uint32_t rva = 0;
+				const char* mn = CrashModOf(v, &rva);
+				if (mn)
+				{
+					wsprintfA(line, "stack: %s+0x%X\r\n", mn, rva);
+					WriteFile(h, line, lstrlenA(line), &w, NULL);
+					hits++;
+				}
+			}
+		}
+		wsprintfA(line, "=== end ===\r\n"); WriteFile(h, line, lstrlenA(line), &w, NULL);
+		CloseHandle(h);
+	}
+	__except (1) {} // گزارش best-effort است — هرگز خودش کرش را بدتر نکند
+}
+
+// تردِ جدا برای dbghelp — اگر heapِ تردِ کرش قفل باشد اینجا هم می‌خشکد، ولی فیلتر بعد از8 ثانیه
+// رها می‌شود (فریز نمی‌دهد) و TXT ساخته‌شده سرِ جایش است
+static DWORD WINAPI CrashDumpWorker(LPVOID)
+{
+	for (;;)
+	{
+		WaitForSingleObject(g_dumpReq, INFINITE);
+		if (!g_crashBase[0]) { InterlockedExchange(&g_dumpPhase, 2); continue; }
+		char part[MAX_PATH], fin[MAX_PATH];
+		wsprintfA(part, "%s.dmp.part", g_crashBase);
+		wsprintfA(fin, "%s.dmp", g_crashBase);
+		HANDLE h = CreateFileA(part, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			MINIDUMP_EXCEPTION_INFORMATION mei;
+			mei.ThreadId = g_crashTid;
+			mei.ExceptionPointers = &g_epCopy;
+			mei.ClientPointers = FALSE;
+			MINIDUMP_TYPE type = (MINIDUMP_TYPE)(
+				MiniDumpWithThreadInfo |
+				MiniDumpWithIndirectlyReferencedMemory |
+				MiniDumpWithUnloadedModules);
+			BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), h, type, &mei, NULL, NULL);
+			CloseHandle(h);
+			DeleteFileA(fin);
+			if (ok && MoveFileA(part, fin)) { /* کامل شد */ }
+			else DeleteFileA(part); // ناقص → پاک، نه0 بایتِ گمراه‌کننده
+		}
+		InterlockedExchange(&g_dumpPhase, 2);
+	}
+	return 0;
+}
+
 static LONG CALLBACK CrashDumpWriter(PEXCEPTION_POINTERS ep)
 {
 	static volatile LONG done = 0;
 	if (InterlockedCompareExchange(&done, 1, 0) != 0)
-		return EXCEPTION_CONTINUE_SEARCH; // فقط یک‌بار بنویس
+		return EXCEPTION_CONTINUE_SEARCH; // فقط یک‌بار
 	char dir[MAX_PATH] = { 0 };
 	if (!GetTempPathA(MAX_PATH, dir))
 		return EXCEPTION_CONTINUE_SEARCH;
 	SYSTEMTIME st;
 	GetLocalTime(&st);
-	char file[MAX_PATH];
-	wsprintfA(file, "%szula_crash_%04d-%02d-%02d_%02d-%02d-%02d.dmp",
+	wsprintfA(g_crashBase, "%szula_crash_%04d-%02d-%02d_%02d-%02d-%02d",
 		dir, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-	HANDLE h = CreateFileA(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (h != INVALID_HANDLE_VALUE)
+	CrashWriteTxt(ep, g_crashBase); // لایهٔ1: همیشه — بدون heap/dbghelp
+	if (g_dumpReq && ep && ep->ExceptionRecord && ep->ContextRecord) // لایهٔ2: دامپِ جدا
 	{
-		MINIDUMP_EXCEPTION_INFORMATION mei;
-		mei.ThreadId = GetCurrentThreadId();
-		mei.ExceptionPointers = ep;
-		mei.ClientPointers = FALSE;
-		MINIDUMP_TYPE type = (MINIDUMP_TYPE)(
-			MiniDumpWithThreadInfo |
-			MiniDumpWithIndirectlyReferencedMemory |
-			MiniDumpWithUnloadedModules);
-		BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), h, type,
-			ep ? &mei : NULL, NULL, NULL);
-		CloseHandle(h);
-		// لاگ AFTER dump — اگر heap در لحظهٔ کرش قفل باشد، dump ساخته شده و فقط لاگ می‌ماند
-		if (ok) LogMessage(std::string("CrashDump written: ") + file);
-		else LogMessage(std::string("CrashDump: MiniDumpWriteDump failed GLE=") + std::to_string(GetLastError()));
+		g_epCopy = *ep;
+		g_crashTid = GetCurrentThreadId();
+		InterlockedExchange(&g_dumpPhase, 1);
+		SetEvent(g_dumpReq);
+		for (int i = 0; i < 80 && g_dumpPhase != 2; i++) // حداکثر8 ثانیه
+			Sleep(100);
 	}
 	return EXCEPTION_CONTINUE_SEARCH; // رفتارِ مرگِ بازی عوض نشود — WER ادامه می‌دهد
 }
@@ -2338,6 +2496,14 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 		if (setFilter)
 		{
 			setFilter(CrashDumpWriter);
+			g_dumpReq = CreateEventA(NULL, FALSE, FALSE, NULL); // #132: سیگنالِ تردِ جدا برای dbghelp
+			if (g_dumpReq)
+			{
+				HANDLE wt = CreateThread(NULL, 0, CrashDumpWorker, NULL, 0, NULL);
+				if (wt) CloseHandle(wt);
+				else LogMessage("CrashDump: worker thread FAILED");
+			}
+			else LogMessage("CrashDump: dump event FAILED");
 			LogMessage("CrashDump: unhandled-exception filter installed");
 		}
 		else
