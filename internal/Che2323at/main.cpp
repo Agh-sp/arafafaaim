@@ -1533,6 +1533,10 @@ void loop()
 }
 
 
+// #143: اعلانِ LogMessage — تعریفِ بدنه در انتهای فایل (~2211) است؛
+// فراخوانیِ FPS-timing داخل presentt پیش از آن می‌آید، پس اعلان لازم است
+void LogMessage(const std::string& message);
+
 HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride, const RGNDATA* pDirtyRegion)
 {
 	// اگر Device معتبر نیست، عمل پیش‌فرض را انجام می‌دهیم
