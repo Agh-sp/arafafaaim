@@ -2301,6 +2301,7 @@ static DWORD g_crashTid = 0;
 static char g_crashBase[MAX_PATH] = { 0 }; // بدون پسوند — فیلتر می‌سازد، worker می‌خواند
 static HANDLE g_dumpReq = NULL;
 static volatile LONG g_dumpPhase = 0; // 0=در انتظار 1=درخواست شد 2=تمام
+static LONG (WINAPI* g_oldFilter)(PEXCEPTION_POINTERS) = NULL; // #134: فیلترِ قبلیِ خودِ بازی
 
 static const char* CrashModOf(uint32_t addr, uint32_t* rva)
 {
@@ -2456,10 +2457,10 @@ static LONG CALLBACK CrashDumpWriter(PEXCEPTION_POINTERS ep)
 {
 	static volatile LONG done = 0;
 	if (InterlockedCompareExchange(&done, 1, 0) != 0)
-		return EXCEPTION_CONTINUE_SEARCH; // فقط یک‌بار
+		return g_oldFilter ? g_oldFilter(ep) : EXCEPTION_CONTINUE_SEARCH; // فقط یک‌بار + #134 زنجیره
 	char dir[MAX_PATH] = { 0 };
 	if (!GetTempPathA(MAX_PATH, dir))
-		return EXCEPTION_CONTINUE_SEARCH;
+		return g_oldFilter ? g_oldFilter(ep) : EXCEPTION_CONTINUE_SEARCH; // #134
 	SYSTEMTIME st;
 	GetLocalTime(&st);
 	wsprintfA(g_crashBase, "%szula_crash_%04d-%02d-%02d_%02d-%02d-%02d",
@@ -2474,7 +2475,10 @@ static LONG CALLBACK CrashDumpWriter(PEXCEPTION_POINTERS ep)
 		for (int i = 0; i < 80 && g_dumpPhase != 2; i++) // حداکثر8 ثانیه
 			Sleep(100);
 	}
-	return EXCEPTION_CONTINUE_SEARCH; // رفتارِ مرگِ بازی عوض نشود — WER ادامه می‌دهد
+	// #134: فیلترِ قبلیِ بازی را زنجیره بزن — رفتارِ اصلیِ بازی (پیام/گزارشِ خودش) حفظ شود
+	if (g_oldFilter)
+		return g_oldFilter(ep);
+	return EXCEPTION_CONTINUE_SEARCH; // بدون فیلترِ قبلی: رفتارِ پیش‌فرضِ سیستم (WER)
 }
 
 extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
@@ -2495,7 +2499,7 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 		SetFilterFn setFilter = k32f ? (SetFilterFn)GetProcAddress(k32f, "SetUnhandledExceptionFilter") : NULL;
 		if (setFilter)
 		{
-			setFilter(CrashDumpWriter);
+			g_oldFilter = setFilter(CrashDumpWriter); // #134: overwrite نکن — فیلترِ قبلیِ بازی برگردد و زنجیره شود
 			g_dumpReq = CreateEventA(NULL, FALSE, FALSE, NULL); // #132: سیگنالِ تردِ جدا برای dbghelp
 			if (g_dumpReq)
 			{
