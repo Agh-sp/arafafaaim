@@ -2371,7 +2371,7 @@ static void CrashWriteTxt(PEXCEPTION_POINTERS ep, const char* base)
 			wsprintfA(line, "ExceptionCode: 0x%08lX\r\nExceptionAddress: 0x%08lX -> %s+0x%X\r\n",
 				(unsigned long)ep->ExceptionRecord->ExceptionCode, ea, mn ? mn : "?", rva);
 			WriteFile(h, line, lstrlenA(line), &w, NULL);
-			if (ep->ExceptionRecord->ExceptionCode == 0xC0000005 && ep->ExceptionRecord->ExceptionInformationCount >= 2)
+			if (ep->ExceptionRecord->ExceptionCode == 0xC0000005 && ep->ExceptionRecord->NumberParameters >= 2)
 			{
 				uint32_t fa = (uint32_t)(ULONG_PTR)ep->ExceptionRecord->ExceptionInformation[1];
 				uint32_t frva = 0;
