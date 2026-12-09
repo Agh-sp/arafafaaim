@@ -12,6 +12,7 @@
 #include <dbghelp.h> // #127: MiniDumpWriteDump
 #include <intrin.h> // #132: __readfsdword برای PEB-walk در گزارش TXT
 #include <thread>
+#include <tlhelp32.h> // #137: snapshot تردها براي DetourUpdateThread همه
 #include <iostream>
 #include "Cursor.h"
 #include <windows.h>
@@ -2145,6 +2146,11 @@ static std::string SelfLogFile(const char* name) {
 	return m.substr(0, pos + 1) + name;
 }
 
+// #137: وضعيت مالكيت/unload — قبل از GU/UnhookEverything تعريف شود (C2065)
+static HANDLE g_ownerMutex = NULL;
+static bool   g_ownerHere = false;
+static bool   g_hooksLive = false;
+
 void LogMessage(const std::string& message) {
 	std::string line = "[" + std::to_string(GetTickCount()) + "ms] " + message;
 	char exePath[MAX_PATH] = { 0 };
@@ -2267,6 +2273,7 @@ DWORD WINAPI GU(LPVOID)
 		return 0;
 	}
 
+	g_hooksLive = true; // #137: فقط وقتی واقعاً attach شد — UnhookEverything حق ندارد detach نزند
 	// #121: سیگنال hooks-OK برای probe کمینجکت (ایونت Local\che_dll_hooks)
 	{
 		HANDLE he = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_hooks");
@@ -2282,6 +2289,22 @@ DWORD WINAPI GU(LPVOID)
 }
 
 
+// #137: آزادسازی آبجکت‌های وابسته به دستگاه — UC301579/65979: قبل از Reset حتماً
+// آزاد کن؛ بازسازی تنبل در presentt (چک‌های NULL) فقط روی دستگاهِ سالم انجام می‌شود.
+// نگه‌داشتنِ آبجکتِ دستگاهِ قدیمی بعد از Reset (alt-tab/رزولوشن) = AV در اولین Draw.
+void ReleaseD3DXObjects()
+{
+	__try
+	{
+		if (Line1) { Line1->Release(); Line1 = NULL; }
+		if (Line2) { Line2->Release(); Line2 = NULL; }
+		if (g_pLine) { g_pLine->Release(); g_pLine = NULL; }
+		if (g_pFont) { g_pFont->Release(); g_pFont = NULL; }
+		if (DrawCursor) { DrawCursor->Release(); DrawCursor = NULL; }
+	}
+	__except (1) {}
+	setup = true; // تا presentt دوباره Line2 را بسازد
+}
 // #127/#130/#132: مدرکِ کرش — سه لایه:
 //  [1] گزارشِ TXT با بافرِ استک و WriteFile — بدون heap، بدون dbghelp → همیشه ساخته می‌شود.
 //     (علتِ فایلِ0 بایتِ #127: MiniDumpWriteDump/LogMessage روی خودِ تردِ کرش → قفل/خرابیِ heap =
@@ -2491,6 +2514,67 @@ static LONG CALLBACK CrashDumpWriter(PEXCEPTION_POINTERS ep)
 	return EXCEPTION_CONTINUE_SEARCH; // بدون فیلترِ قبلی: رفتارِ پیش‌فرضِ سیستم (WER)
 }
 
+// #137: بازکردنِ ایمنِ هوک‌ها (مکملِ پین) — سه درس از منبع:
+//  [1] microsoft/Detours#364: همهٔ تردهای در حال اجرا را DetourUpdateThread کن
+//      (فقط تردِ خودِ ما کافی نیست — تردِ دیگری وسطِ تابعِ هدف = کرش بعد از unload).
+//  [2] UC csgo-unload: بازگرداندنِ WndProc کور = race — فقط اگر هنوز مالکیم برگردان.
+//  [3] detach فقط وقتی واقعاً وصل است (g_hooksLive)؛ کپیِ دومِ DLL مالک نیست.
+static void UnhookEverything(){
+	if (g_hooksLive)
+	{
+		__try
+		{
+			if (DetourTransactionBegin() == NO_ERROR) {
+				DetourUpdateThread(GetCurrentThread());
+				HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+				if (snap != INVALID_HANDLE_VALUE)
+				{
+					THREADENTRY32 te;
+					te.dwSize = sizeof(te);
+					DWORD selfPid = GetCurrentProcessId();
+					DWORD selfTid = GetCurrentThreadId();
+					if (Thread32First(snap, &te))
+					{
+						do
+						{
+							if (te.th32OwnerProcessID == selfPid && te.th32ThreadID != selfTid)
+							{
+								HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+								if (th)
+								{
+									DetourUpdateThread(th);
+									CloseHandle(th);
+								}
+							}
+						} while (Thread32Next(snap, &te));
+					}
+					CloseHandle(snap);
+				}
+				DetourDetach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook);
+				DetourDetach(&(LPVOID&)SetVertexDeclaration_orig, (PBYTE)SetVertexDeclaration_hook);
+				DetourDetach(&(LPVOID&)SetVertexShader_orig, (PBYTE)SetVertexShader_hook);
+				DetourDetach(&(LPVOID&)draww, (PBYTE)drawindexed);
+				DetourDetach(&(LPVOID&)presento, (PBYTE)presentt);
+				DetourDetach(&(LPVOID&)Reset_orig, (PBYTE)Reset_hook);
+				DetourDetach(&(LPVOID&)endsceneo, (PBYTE)endscenee);
+				DetourTransactionCommit();
+			}
+		}
+		__except (1) {}
+		g_hooksLive = false;
+	}
+	if (game_hwnd && game_wndproc) {
+		if ((WNDPROC)GetWindowLongPtr(game_hwnd, GWLP_WNDPROC) == WndProc)
+			SetWindowLongPtr(game_hwnd, GWLP_WNDPROC, (LONG_PTR)game_wndproc);
+		game_wndproc = NULL;
+	}
+	if (g_ownerMutex) {
+		CloseHandle(g_ownerMutex);
+		g_ownerMutex = NULL;
+	}
+	g_ownerHere = false;
+}
+
 extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH: { // آکولاد — محلی‌ها از case بعدی رد نشوند (C2360)
@@ -2510,6 +2594,17 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 		HANDLE ea = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
 		if (ea) SetEvent(ea);
 		LogMessage("DllMain: PROCESS_ATTACH (pack structure)");
+		// #137: مالکیت تکی — کپی دوم (تزریق مجدد) نباید دوباره هوک بزند؛
+		// زنجیرهٔ detour روی کدِ کپیِ قبلی = کرش (الگوی UC unload).
+		g_ownerMutex = CreateMutexA(NULL, FALSE, "Local\\che2323at_owner");
+		if (g_ownerMutex && GetLastError() == ERROR_ALREADY_EXISTS)
+		{
+			LogMessage("DllMain: duplicate load - hooks skipped (previous copy owns the hooks)");
+			CloseHandle(g_ownerMutex);
+			g_ownerMutex = NULL;
+			return TRUE;
+		}
+		g_ownerHere = true;
 		// #130/#131: ثبتِ سراسریِ top-level filter — GetProcAddress تا به gate بودنِ headerها (WINVER) وابسته نباشیم.
 		// #131: امضای درست: SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER) → LPTOP_LEVEL_EXCEPTION_FILTER
 		// یعنی «گیرنده» خودش pointer به filter است — typedef قبلی «filterِ خام» بود و C2664 می‌داد.
@@ -2539,26 +2634,10 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 	case DLL_THREAD_DETACH:
 		break;
 	case DLL_PROCESS_DETACH:
-		// #136: فقط unloadِ دینامیک (lpReserved==NULL) — در پایان پروسه loader-lock
-		// است و d3d9 ممکن است از قبل رفته باشد؛ پین، این مسیر را عملاً غیرفعال می‌کند.
-		if (lpReserved == NULL)
-		{
-			if (DetourTransactionBegin() == NO_ERROR) {
-				DetourUpdateThread(GetCurrentThread());
-				DetourDetach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook);
-				DetourDetach(&(LPVOID&)SetVertexDeclaration_orig, (PBYTE)SetVertexDeclaration_hook);
-				DetourDetach(&(LPVOID&)SetVertexShader_orig, (PBYTE)SetVertexShader_hook);
-				DetourDetach(&(LPVOID&)draww, (PBYTE)drawindexed);
-				DetourDetach(&(LPVOID&)presento, (PBYTE)presentt);
-				DetourDetach(&(LPVOID&)Reset_orig, (PBYTE)Reset_hook);
-				DetourDetach(&(LPVOID&)endsceneo, (PBYTE)endscenee);
-				DetourTransactionCommit();
-			}
-			if (game_hwnd && game_wndproc) {
-				SetWindowLongPtr(game_hwnd, GWLP_WNDPROC, (LONG_PTR)game_wndproc);
-				game_wndproc = NULL;
-			}
-		}
+		// #136/#137: فقط unloadِ دینامیک (lpReserved==NULL) و فقط نسخهٔ مالک؛
+		// pin این مسیر را عملاً غیرفعال می‌کند (شل‌کد FreeLibrary نمی‌تواند unmap کند).
+		if (lpReserved == NULL && g_ownerHere)
+			UnhookEverything();
 		break;
 	}
 	return TRUE;

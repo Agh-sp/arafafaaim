@@ -61,14 +61,20 @@ Reset Reset_orig = 0;
 
 //==========================================================================================================================
 
+void ReleaseD3DXObjects(); // #137: در main.cpp — آزادسازی آبجکت‌های دستگاه قبل از Reset
+
 HRESULT APIENTRY Reset_hook(IDirect3DDevice9* pDevice, D3DPRESENT_PARAMETERS* pPresentationParameters)
 {
+	// #137: UC301579/65979 — قبل از Reset حتماً آزاد کن؛ بازسازی تنبل در presentt
+	// (چک‌های NULL) فقط بعد از دستگاهِ سالم انجام می‌شود — الگوی «صبر تا Reset موفق».
+	ReleaseD3DXObjects();
 	ImGui_ImplDX9_InvalidateDeviceObjects();
 
 	HRESULT ResetReturn = Reset_orig(pDevice, pPresentationParameters);
 
-	ImGui_ImplDX9_CreateDeviceObjects();
-
+	if (SUCCEEDED(ResetReturn))
+		ImGui_ImplDX9_CreateDeviceObjects();
+	// اگر Reset شکست خورد (device lost) بازسازی نکن — بعداً در presentt تنبل ساخته می‌شود
 	return ResetReturn;
 }
 
