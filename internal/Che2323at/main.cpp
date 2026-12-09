@@ -528,16 +528,19 @@ void DrawESPBox(Vector Head, Vector Foot, Vector dwColor)
 
 void LoopMatrix()
 {
-	uint32_t matrix_ptr = *(uint32_t*)(AckBase + 0x243F8C); //5916C0 //0x246FF4
-
 	while (true)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		D3DXMATRIX Draw = *(D3DXMATRIX*)(matrix_ptr);
-		if (Draw._44 != 0.0f)
-			TempMatrix = Draw;
-		else
-			Draw = TempMatrix;
+		// #123: اشاره‌گر هر بار دوباره خوانده می‌شود (آفست قدیمی0x243F8C درس ثبت‌شده بود) + SEH
+		uint32_t matrix_ptr = AckBase ? *(uint32_t*)(AckBase + 0x243F8C) : 0; //5916C0 //0x246FF4
+		if (!matrix_ptr) continue;
+		__try
+		{
+			D3DXMATRIX Draw = *(D3DXMATRIX*)(matrix_ptr);
+			if (Draw._44 != 0.0f)
+				TempMatrix = Draw;
+		}
+		__except (1) {} // آدرس خراب → این ترد کل پروسه را نکشد
 	}
 }
 
@@ -657,21 +660,36 @@ struct BoneData
 };
 
 
+// #123: بررسی خوانا بودن حافظه قبل از دسترسی‌های خام (strstr / نوشتن مستقیم)
+static bool IsMemReadable(const void* p, size_t n)
+{
+	if (!p || n == 0) return false;
+	MEMORY_BASIC_INFORMATION mbi;
+	if (VirtualQuery(p, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
+	if (mbi.State != MEM_COMMIT) return false;
+	DWORD prot = mbi.Protect & 0xFF;
+	if (prot == PAGE_NOACCESS || prot == 0) return false;
+	const unsigned char* end = (const unsigned char*)p + n;
+	const unsigned char* mend = (const unsigned char*)mbi.BaseAddress + mbi.RegionSize;
+	return end <= mend;
+}
+
 void loop()
 {
 	{
+		// #123: یک‌بار در هر فریم — قبلاً به‌ازای هر entity اجرا می‌شد (صدها بار در فریم)
+		HandleHotkeysTab4();
+		ApplyFeatures();
+
 		pent = ent_next(NULL);
 		while (pent)
 		{
-			HandleHotkeysTab4();
-			ApplyFeatures();
-
 			pent = ent_next(pent); //get entity offsets
-			if (pent != NULL)
+			if (pent != NULL && IsMemReadable((const void*)pent, 0x400)) // #123
 			{
 				auto dwEntityHandle = readmem<uint32_t>(pent + 0xC);
 
-				if (dwEntityHandle != NULL)
+				if (dwEntityHandle != NULL && IsMemReadable((const void*)dwEntityHandle, 64)) // #123: strstr نباید به حافظهٔ ناخوانا بزند
 				{
 					const char* entity_handle = (const char*)(dwEntityHandle);
 
@@ -737,7 +755,6 @@ void loop()
 							int die = readmem<int>(readmem<DWORD>(readmem<DWORD>((uintptr_t)pent + 0x4) + 0x4) + 0x34);
 							int DieCustom = readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>((uintptr_t)pent + 0x4) + 0x4) + 0x4) + 0x34);
 
-							BYTE ctrl = *(BYTE*)(*(DWORD*)(*(DWORD*)(pent + 0x4) + 0x4) + 0x10D);
 							if (die == 67109120 || DieCustom == 67109120) // 
 							{
 
@@ -895,7 +912,7 @@ void loop()
 
 									if (antiping) {
 										ANetBase = (DWORD)GetModuleHandleA("ANet.dll");
-										*(int*)(ANetBase + 0x2A4D4) = 0;
+										if (ANetBase) *(int*)(ANetBase + 0x2A4D4) = 0; // #123: ANet.dll ممکن است load نشده باشد → write به0+0x2A4D4
 									}
 
 									if (radar)
@@ -1630,7 +1647,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		//int ColName = (orgColorName)+24;
 		//*(int*)(ZulaOffsetName) = (ColName);
 		//*(int*)(GladyoOffsetName) = (ColName);
-		esseknameactive();
+		if (engine_getscript && esseknameactive) esseknameactive(); // #123: بدون null-check صدا زده می‌شد (اگر اسکریپت نبود → call NULL)
 	}
 
 	// رندر فریم ImGui با استفاده از DirectX 9
@@ -2079,6 +2096,7 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 				}
 			}
 		}
+		for (size_t i = 0; i < cPlayerManual.size(); i++) delete cPlayerManual[i]; // #123: قبلاً clear بدون delete = نشتِ هر فریم
 		cPlayerManual.clear();
 	}
 
