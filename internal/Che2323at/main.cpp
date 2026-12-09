@@ -2195,6 +2195,51 @@ void LogMessage(const std::string& message) {
 	std::ofstream logFile("C:\\Users\\Public\\che2323at.log", std::ios_base::app);
 	if (logFile.is_open()) { logFile << message << std::endl; logFile.close(); }
 }
+// #140: IAT خودمان را با حقیقتِ داخلِ بازی پر می‌کنیم. کمینجکت (درایورِ walk-free،
+// فقط اسمِ اِکسِ اصلی را جواب می‌دهد — GLE=1168) نمی‌تواند base های dll را ببیند و
+// ممکن است آدرسِ محلیِ خودش را در IAT نوشته باشد. GetModuleHandle/GetProcAddress
+// داخلِ خودِ بازی همیشه درست‌اند — باید قبل از اولین استفاده اجرا شود:
+// Direct3DCreate9 / هوک‌ها / MiniDumpWriteDump.
+static void PatchOurImports()
+{
+	if (!Hand) return;
+	BYTE* img = (BYTE*)Hand;
+	IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)img;
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+	IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(img + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+	DWORD ilt = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+	if (!ilt) return;
+	int patched = 0, missing = 0;
+	for (IMAGE_IMPORT_DESCRIPTOR* desc = (IMAGE_IMPORT_DESCRIPTOR*)(img + ilt); desc->Name; desc++)
+	{
+		const char* mod = (const char*)(img + desc->Name);
+		HMODULE hm = GetModuleHandleA(mod);
+		if (!hm) { missing++; continue; }
+		DWORD* thunks = desc->OriginalFirstThunk
+			? (DWORD*)(img + desc->OriginalFirstThunk) : (DWORD*)(img + desc->FirstThunk);
+		DWORD* iat = (DWORD*)(img + desc->FirstThunk);
+		DWORD oldProt = 0;
+		VirtualProtect(iat, 0x2000, PAGE_EXECUTE_READWRITE, &oldProt); // best-effort
+		for (DWORD t = 0; thunks[t]; t++)
+		{
+			FARPROC p = NULL;
+			if (thunks[t] & IMAGE_ORDINAL_FLAG32)
+				p = GetProcAddress(hm, MAKEINTRESOURCEA(thunks[t] & 0xFFFF));
+			else {
+				IMAGE_IMPORT_BY_NAME* ibn = (IMAGE_IMPORT_BY_NAME*)(img + (thunks[t] & 0x7FFFFFFF));
+				p = GetProcAddress(hm, ibn->Name);
+			}
+			if (p && (DWORD)(ULONG_PTR)p != iat[t]) {
+				iat[t] = (DWORD)(ULONG_PTR)p;
+				patched++;
+			}
+		}
+	}
+	LogMessage("IAT-patch: " + std::to_string(patched) + " slot(s) corrected, "
+		+ std::to_string(missing) + " module(s) not loaded yet");
+}
+
 DWORD WINAPI GU(LPVOID)
 {
 	// #121: license/kill-switch block removed - a dead server would ExitProcess the game
@@ -2204,6 +2249,15 @@ DWORD WINAPI GU(LPVOID)
 	}
 	AckBase = (DWORD)GetModuleHandleA("acknex.dll");
 	LogMessage("GU: d3d9 loaded, acknex resolved");
+	// #140: ماژول‌هایی که کمینجکت هنگام map ندید (هنوز لود نشده بودند) را همین‌جا
+	// از داخلِ بازی لود/صبر می‌کنیم، بعد کل IAT را با حقیقتِ بازی اصلاح می‌کنیم.
+	// GU روی تردِ جدا می‌رود (CreateThread داخل DllMain → Sleep(1000) اول) پس
+	// loader lock آزاد است و LoadLibrary امن است.
+	if (!GetModuleHandleA("d3dx9_43.dll")) LoadLibraryA("d3dx9_43.dll");
+	if (!GetModuleHandleA("dbghelp.dll")) LoadLibraryA("dbghelp.dll");
+	for (int i = 0; i < 25 && (!GetModuleHandleA("d3dx9_43.dll") || !GetModuleHandleA("dbghelp.dll")); i++)
+		Sleep(200); // حداکثر5ثانیه — اگر LoadLibrary هم نشد، بازی خودش لودشان می‌کند
+	PatchOurImports();
 	std::thread(LoopMatrix).detach();
 	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	if (d3d == NULL)
