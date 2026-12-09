@@ -2281,6 +2281,10 @@ DWORD WINAPI GU(LPVOID)
 }
 
 
+// #128: C3861 — با این SDK/تنظیمات build این نام در headerها declare نشده؛ نماد در kernel32.lib هست (XP+).
+// prototype دستی با همان امضا (stdcall = NTAPI روی x86، ULONG_PTR) — تغییرِ WINVER کل پروژه side-effect دارد.
+extern "C" __declspec(dllimport) PVOID WINAPI AddVectoredSecondChanceHandler(LONG (WINAPI *Handler)(PEXCEPTION_POINTERS), ULONG_PTR First);
+
 // #127: نویسندهٔ minidump برای کرشِ دست‌نخوردهٔ بازی — تنها راهِ اثباتِ مقصر با استکِ واقعی.
 // AddVectoredSecondChanceHandler سراسری است (SetUnhandledExceptionFilter فقط تردِ خودش را می‌گیرد)
 // و فقط روی استثنایِ دست‌نخورده fire می‌شود — استثناهای SEHِ خودمان هرگز اینجا نمی‌آیند.
