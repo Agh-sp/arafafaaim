@@ -478,6 +478,25 @@ static bool AttachEventExists()
     return false;
 }
 
+// #136: سیگنال hooks-OK — «لود شدن» به‌تنهایی کافی نیست؛ باید هوك‌ها هم وصل شده باشند
+static bool HooksEventExists()
+{
+    HANDLE ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, "Local\\che_dll_hooks");
+    if (ev) { CloseHandle(ev); return true; }
+    return false;
+}
+
+// #136: ریست ایونت‌های دستیِ نشستِ قبلی قبل از تزریقِ تازه —
+// ایونت‌ها manual-reset هستند و تا آخر پروسه signaled می‌مانند
+static void ResetInjectEvents()
+{
+    const char* names[2] = { "Local\\che_dll_attach", "Local\\che_dll_hooks" };
+    for (int i = 0; i < 2; i++) {
+        HANDLE e = OpenEventA(EVENT_MODIFY_STATE, FALSE, names[i]);
+        if (e) { ResetEvent(e); CloseHandle(e); }
+    }
+}
+
 // Base of a SYSTEM image in this x86 process == its base in the x86 game:
 // ASLR randomizes per image per boot, and both processes map the same file
 // (System32/SysWOW64). Never walks the target - walking crashed the kernel.
@@ -1359,6 +1378,16 @@ int wmain(int argc, wchar_t** argv)
     if (!EnsureDriver()) return 1;
     driver::process_id = pid;
 
+    // #136: قبلاً تزریق شده؟ → دوباره اجرا نکن. تزریقِ دوباره در شل‌کد، کپیِ زنده را
+    // FreeLibrary می‌کرد ولی هوك‌ها می‌ماندند = use-after-unload (کرش EIP=...8C5C).
+    if (LoadedOurs(pid, ourStamp) || HooksEventExists()) {
+        JLog("[info] already injected - OUR d3dref9.dll is live (stamp/hooks signal) - skip");
+        JLog("[7/7] DONE - menu key INSERT (ready in ~3 seconds)");
+        printf("\n>>> SUCCESS - menu key: INSERT (already injected)\n");
+        return 0;
+    }
+    ResetInjectEvents(); // ایونت‌های دستیِ نشستِ قبلی نباید تزریقِ تازه را «موفق» نشان دهند
+
     // d3dref9 سیستمی (SysWOW64) از قبل توی پروسه هست — مشکلی نیست:
     // شل‌کد اول FreeLibrary می‌زنه بعد DLL خودِ ما رو لود می‌کنه
     uintptr_t pre = driver::module_base(pid, L"d3dref9.dll");
@@ -1534,7 +1563,10 @@ int wmain(int argc, wchar_t** argv)
         if (!ours) Sleep(500);
     }
     if (ours) {
-        JLog("[6/7] VERIFY OK: OUR d3dref9.dll loaded (DllMain event present)");
+        if (LoadedOurs(pid, ourStamp))
+            JLog("[6/7] VERIFY OK: OUR d3dref9.dll loaded (TimeDateStamp match)");
+        else
+            JLog("[6/7] VERIFY OK: OUR d3dref9.dll loaded (DllMain event present)");
     } else {
         uintptr_t vb = driver::module_base(pid, L"d3dref9.dll");
         if (!vb) {

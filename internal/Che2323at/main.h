@@ -144,6 +144,7 @@ void DrawBorder(int x, int y, int w, int h, int px, D3DCOLOR BorderColor, IDirec
 LPD3DXLINE Line2;
 void DrawLine2(float StartX, float StartY, float EndX, float EndY, D3DCOLOR dColor,int width)
 {
+	if (!Line2) return; // #136: قبل از اولین Present ساخته نشده — صدا از NULL
 	Line2[0].SetWidth(width);
 	Line2[0].SetGLLines(0);
 	Line2[0].SetAntialias(0);

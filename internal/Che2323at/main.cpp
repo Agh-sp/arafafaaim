@@ -2448,6 +2448,11 @@ static DWORD WINAPI CrashDumpWorker(LPVOID)
 				MiniDumpWithIndirectlyReferencedMemory |
 				MiniDumpWithUnloadedModules);
 			BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), h, type, &mei, NULL, NULL);
+			if (!ok) {
+				char em[96];
+				wsprintfA(em, "CrashDump: MiniDumpWriteDump FAILED GLE=%lu", GetLastError());
+				LogMessage(em); // #136: چرا دامپ ناقص می‌شد؟ علت را لاگ کن
+			}
 			CloseHandle(h);
 			DeleteFileA(fin);
 			if (ok && MoveFileA(part, fin)) { /* کامل شد */ }
@@ -2491,6 +2496,16 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 	case DLL_PROCESS_ATTACH: { // آکولاد — محلی‌ها از case بعدی رد نشوند (C2360)
 		Hand = hModule;
 		DisableThreadLibraryCalls(hModule);
+		// #136: پینِ image — شل‌کدِ fallback (FreeLibrary با اسم d3dref9.dll) حق ندارد
+		// کپیِ زندهٔ هوک‌شده را unmap کند؛ refcount هرگز به صفر نمی‌رسد.
+		{
+			HMODULE hPin = NULL;
+			if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+				(LPCWSTR)&DllMain, &hPin))
+				LogMessage("DllMain: module pinned (FreeLibrary-safe)");
+			else
+				LogMessage("DllMain: pin FAILED (GetModuleHandleExW)");
+		}
 		// #121: سیگنال DllMain-attach برای probe کمینجکت (ایونت Local\che_dll_attach)
 		HANDLE ea = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
 		if (ea) SetEvent(ea);
@@ -2522,7 +2537,28 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 	}
 	case DLL_THREAD_ATTACH:
 	case DLL_THREAD_DETACH:
+		break;
 	case DLL_PROCESS_DETACH:
+		// #136: فقط unloadِ دینامیک (lpReserved==NULL) — در پایان پروسه loader-lock
+		// است و d3d9 ممکن است از قبل رفته باشد؛ پین، این مسیر را عملاً غیرفعال می‌کند.
+		if (lpReserved == NULL)
+		{
+			if (DetourTransactionBegin() == NO_ERROR) {
+				DetourUpdateThread(GetCurrentThread());
+				DetourDetach(&(LPVOID&)SetStreamSource_orig, (PBYTE)SetStreamSource_hook);
+				DetourDetach(&(LPVOID&)SetVertexDeclaration_orig, (PBYTE)SetVertexDeclaration_hook);
+				DetourDetach(&(LPVOID&)SetVertexShader_orig, (PBYTE)SetVertexShader_hook);
+				DetourDetach(&(LPVOID&)draww, (PBYTE)drawindexed);
+				DetourDetach(&(LPVOID&)presento, (PBYTE)presentt);
+				DetourDetach(&(LPVOID&)Reset_orig, (PBYTE)Reset_hook);
+				DetourDetach(&(LPVOID&)endsceneo, (PBYTE)endscenee);
+				DetourTransactionCommit();
+			}
+			if (game_hwnd && game_wndproc) {
+				SetWindowLongPtr(game_hwnd, GWLP_WNDPROC, (LONG_PTR)game_wndproc);
+				game_wndproc = NULL;
+			}
+		}
 		break;
 	}
 	return TRUE;
