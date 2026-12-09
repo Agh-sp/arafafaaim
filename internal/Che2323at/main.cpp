@@ -540,6 +540,21 @@ static bool IsMemReadable(const void* p, size_t n)
 	return end <= mend;
 }
 
+// #126: خوانا ≠ نوشتن‌پذیر — PAGE_READONLY از IsMemReadable رد می‌شود ولی write روش AV می‌زند
+static bool IsMemWritable(const void* p, size_t n)
+{
+	if (!p || n == 0) return false;
+	MEMORY_BASIC_INFORMATION mbi;
+	if (VirtualQuery(p, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
+	if (mbi.State != MEM_COMMIT) return false;
+	if (mbi.Protect & PAGE_GUARD) return false;
+	DWORD prot = mbi.Protect & 0xFF;
+	if (prot == PAGE_READONLY || prot == PAGE_EXECUTE || prot == PAGE_NOACCESS || prot == 0) return false;
+	const unsigned char* end = (const unsigned char*)p + n;
+	const unsigned char* mend = (const unsigned char*)mbi.BaseAddress + mbi.RegionSize;
+	return end <= mend;
+}
+
 // #125: خواندن u32 کاملاً زیر SEH — سوراخ #123 این بود که خودِ خواندن آفست بیرون __try بود
 static uint32_t ReadU32Safe(uint32_t addr)
 {
@@ -730,7 +745,8 @@ void loop()
 						{
 							if (strstr(entity_handle, "SMOKE") && strstr(entity_handle, "SPRITE") && strstr(entity_handle, ".DDS"))
 							{
-								*(Vector*)(pent + 0x3DC) = { 999.f, 999.f, 999.f };
+								if (IsMemWritable((const void*)(pent + 0x3DC), sizeof(Vector))) // #126
+									*(Vector*)(pent + 0x3DC) = { 999.f, 999.f, 999.f };
 							}
 						}
 
@@ -922,7 +938,8 @@ void loop()
 
 									if (antiping) {
 										ANetBase = (DWORD)GetModuleHandleA("ANet.dll");
-										if (ANetBase) *(int*)(ANetBase + 0x2A4D4) = 0; // #123: ANet.dll ممکن است load نشده باشد → write به0+0x2A4D4
+										if (ANetBase && IsMemWritable((const void*)(ANetBase + 0x2A4D4), sizeof(int))) // #123/#126: load نشده یا فقط‌خواندنی → write نکن
+											*(int*)(ANetBase + 0x2A4D4) = 0;
 									}
 
 									if (radar)
