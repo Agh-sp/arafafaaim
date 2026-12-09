@@ -1555,18 +1555,17 @@ int wmain(int argc, wchar_t** argv)
     // تشخیص: بازی از کدوم موتور گرافیکی استفاده می‌کنه؟ (GU منتظر d3d9 است)
     JLog("[diag] module scan disabled (walk-free kernel) - engine signal = DllMain event");
 
-    JLog("[7/7] DONE - wait10 seconds, then press INSERT in-game");
+    JLog("[7/7] DONE - menu key INSERT (ready in ~3 seconds)");
     printf("\n>>> SUCCESS - menu key: INSERT\n");
-    // 13 ثانیه صبر تا GU از Sleep اولیه بیرون بیاد و خطوطش رو بنویسه،
-    // بعد لاگ سمت بازی (TEMP/Public که بازی نوشته) رو همین‌جا اضافه کن
-    JLogf("[info] waiting 13s for in-game init, then merging game log...");
+    // #124: به‌محض آمدن هر دو سیگنال برمی‌گردیم (قبلاً همیشه13 ثانیه صبر می‌کرد)
+    JLogf("[info] waiting for in-game init signals (max 13s), then merging game log...");
     {
         // سیگنال‌های زندهٔ DLL (بدون فایل — اگه بازی نوشتن فایل رو بلوک کنه هم کار می‌کنه)
         const char* names[2] = { "Local\\che_dll_attach", "Local\\che_dll_hooks" };
         const char* labels[2] = { "DllMain-attach", "hooks-OK" };
         bool found[2] = { false, false };
         DWORD t0 = GetTickCount();
-        for (int i = 0; i < 26; i++) { // ~13 ثانیه با فاصلهٔ 500ms
+        for (int i = 0; i < 26; i++) { // سقف13 ثانیه فقط برای حالت خراب — معمولاً زودتر تمام می‌شود
             for (int s = 0; s < 2; s++) {
                 if (found[s]) continue;
                 HANDLE ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, names[s]);
@@ -1576,6 +1575,7 @@ int wmain(int argc, wchar_t** argv)
                     JLogf("[probe] %s signal: FOUND after %.1fs", labels[s], (GetTickCount() - t0) / 1000.0);
                 }
             }
+            if (found[0] && found[1]) break; // #124: خروج زودهنگام — هر دو آمدند دیگر نمان
             Sleep(500);
         }
         if (!found[0]) JLogf("[probe] DllMain-attach signal: NOT FOUND (DllMain never ran?)");

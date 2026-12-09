@@ -2144,7 +2144,7 @@ void LogMessage(const std::string& message) {
 DWORD WINAPI GU(LPVOID)
 {
 	// #121: license/kill-switch block removed - a dead server would ExitProcess the game
-	Sleep(10000);
+	Sleep(1000); // #124: از10ثانیه (یادگار بلوک لایسنسِ حذف‌شده) به1ثانیه
 	while (!GetModuleHandleA("d3d9.dll")) {
 		Sleep(200);
 	}
@@ -2193,7 +2193,7 @@ DWORD WINAPI GU(LPVOID)
 	presento = (Present)dVtable[17];
 	endsceneo = (EndScene)dVtable[42];
 	Reset_orig = (Reset)dVtable[16];
-	Sleep(2000);
+	Sleep(500); // #124
 	if (DetourTransactionBegin() != NO_ERROR) {
 		MessageBoxA(NULL, "Failed to begin detour transaction", "Error", MB_OK | MB_ICONERROR);
 		d3ddev->Release();
