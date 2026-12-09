@@ -526,14 +526,38 @@ void DrawESPBox(Vector Head, Vector Foot, Vector dwColor)
 	DrawColoredRect(DrawX, DrawY, BoxWidth, (int)Box.y, dwColor, 1);
 }
 
+// #123/#125: بررسی خوانا بودن حافظه قبل از دسترسی‌های خام (strstr / نوشتن مستقیم / ماتریس)
+static bool IsMemReadable(const void* p, size_t n)
+{
+	if (!p || n == 0) return false;
+	MEMORY_BASIC_INFORMATION mbi;
+	if (VirtualQuery(p, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
+	if (mbi.State != MEM_COMMIT) return false;
+	DWORD prot = mbi.Protect & 0xFF;
+	if (prot == PAGE_NOACCESS || prot == 0) return false;
+	const unsigned char* end = (const unsigned char*)p + n;
+	const unsigned char* mend = (const unsigned char*)mbi.BaseAddress + mbi.RegionSize;
+	return end <= mend;
+}
+
+// #125: خواندن u32 کاملاً زیر SEH — سوراخ #123 این بود که خودِ خواندن آفست بیرون __try بود
+static uint32_t ReadU32Safe(uint32_t addr)
+{
+	__try { return *(uint32_t*)addr; }
+	__except (1) { return 0; }
+}
+
 void LoopMatrix()
 {
 	while (true)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		// #123: اشاره‌گر هر بار دوباره خوانده می‌شود (آفست قدیمی0x243F8C درس ثبت‌شده بود) + SEH
-		uint32_t matrix_ptr = AckBase ? *(uint32_t*)(AckBase + 0x243F8C) : 0; //5916C0 //0x246FF4
-		if (!matrix_ptr) continue;
+		if (!AckBase) continue;
+		// #125: پک0x243F8C می‌خواند؛ مرجع SmokePremium (کارکن)0x246FF4 — هر دو را امتحان می‌کنیم
+		uint32_t matrix_ptr = ReadU32Safe(AckBase + 0x243F8C); //5916C0
+		if (!IsMemReadable((const void*)matrix_ptr, sizeof(D3DXMATRIX)))
+			matrix_ptr = ReadU32Safe(AckBase + 0x246FF4); // فعال در SmokePremium V2
+		if (!IsMemReadable((const void*)matrix_ptr, sizeof(D3DXMATRIX))) continue;
 		__try
 		{
 			D3DXMATRIX Draw = *(D3DXMATRIX*)(matrix_ptr);
@@ -659,20 +683,6 @@ struct BoneData
 	VECTOR R_Foot;
 };
 
-
-// #123: بررسی خوانا بودن حافظه قبل از دسترسی‌های خام (strstr / نوشتن مستقیم)
-static bool IsMemReadable(const void* p, size_t n)
-{
-	if (!p || n == 0) return false;
-	MEMORY_BASIC_INFORMATION mbi;
-	if (VirtualQuery(p, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
-	if (mbi.State != MEM_COMMIT) return false;
-	DWORD prot = mbi.Protect & 0xFF;
-	if (prot == PAGE_NOACCESS || prot == 0) return false;
-	const unsigned char* end = (const unsigned char*)p + n;
-	const unsigned char* mend = (const unsigned char*)mbi.BaseAddress + mbi.RegionSize;
-	return end <= mend;
-}
 
 void loop()
 {
