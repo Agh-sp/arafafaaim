@@ -2328,10 +2328,13 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 		HANDLE ea = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
 		if (ea) SetEvent(ea);
 		LogMessage("DllMain: PROCESS_ATTACH (pack structure)");
-		// #130: ثبتِ سراسریِ top-level filter — GetProcAddress تا به gate بودنِ headerها (WINVER) وابسته نباشیم
-		typedef LONG (WINAPI* TopLevelFilter)(PEXCEPTION_POINTERS);
+		// #130/#131: ثبتِ سراسریِ top-level filter — GetProcAddress تا به gate بودنِ headerها (WINVER) وابسته نباشیم.
+		// #131: امضای درست: SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER) → LPTOP_LEVEL_EXCEPTION_FILTER
+		// یعنی «گیرنده» خودش pointer به filter است — typedef قبلی «filterِ خام» بود و C2664 می‌داد.
+		typedef LONG (WINAPI* FilterFn)(PEXCEPTION_POINTERS); // همان امضای CrashDumpWriter
+		typedef FilterFn (WINAPI* SetFilterFn)(FilterFn);       // خودِ SetUnhandledExceptionFilter
 		HMODULE k32f = GetModuleHandleA("kernel32.dll");
-		TopLevelFilter setFilter = k32f ? (TopLevelFilter)GetProcAddress(k32f, "SetUnhandledExceptionFilter") : NULL;
+		SetFilterFn setFilter = k32f ? (SetFilterFn)GetProcAddress(k32f, "SetUnhandledExceptionFilter") : NULL;
 		if (setFilter)
 		{
 			setFilter(CrashDumpWriter);
