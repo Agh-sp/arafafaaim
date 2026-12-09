@@ -9,6 +9,7 @@
 #include <chrono>
 #include <fstream>
 #include <Windows.h>
+#include <dbghelp.h> // #127: MiniDumpWriteDump
 #include <thread>
 #include <iostream>
 #include "Cursor.h"
@@ -2280,6 +2281,43 @@ DWORD WINAPI GU(LPVOID)
 }
 
 
+// #127: نویسندهٔ minidump برای کرشِ دست‌نخوردهٔ بازی — تنها راهِ اثباتِ مقصر با استکِ واقعی.
+// AddVectoredSecondChanceHandler سراسری است (SetUnhandledExceptionFilter فقط تردِ خودش را می‌گیرد)
+// و فقط روی استثنایِ دست‌نخورده fire می‌شود — استثناهای SEHِ خودمان هرگز اینجا نمی‌آیند.
+static LONG CALLBACK CrashDumpWriter(PEXCEPTION_POINTERS ep)
+{
+	static volatile LONG done = 0;
+	if (InterlockedCompareExchange(&done, 1, 0) != 0)
+		return EXCEPTION_CONTINUE_SEARCH; // فقط یک‌بار بنویس
+	char dir[MAX_PATH] = { 0 };
+	if (!GetTempPathA(MAX_PATH, dir))
+		return EXCEPTION_CONTINUE_SEARCH;
+	SYSTEMTIME st;
+	GetLocalTime(&st);
+	char file[MAX_PATH];
+	wsprintfA(file, "%szula_crash_%04d-%02d-%02d_%02d-%02d-%02d.dmp",
+		dir, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+	HANDLE h = CreateFileA(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h != INVALID_HANDLE_VALUE)
+	{
+		MINIDUMP_EXCEPTION_INFORMATION mei;
+		mei.ThreadId = GetCurrentThreadId();
+		mei.ExceptionPointers = ep;
+		mei.ClientPointers = FALSE;
+		MINIDUMP_TYPE type = (MINIDUMP_TYPE)(
+			MiniDumpWithThreadInfo |
+			MiniDumpWithIndirectlyReferencedMemory |
+			MiniDumpWithUnloadedModules);
+		BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), h, type,
+			ep ? &mei : NULL, NULL, NULL);
+		CloseHandle(h);
+		// لاگ AFTER dump — اگر heap در لحظهٔ کرش قفل باشد، dump ساخته شده و فقط لاگ می‌ماند
+		if (ok) LogMessage(std::string("CrashDump written: ") + file);
+		else LogMessage(std::string("CrashDump: MiniDumpWriteDump failed GLE=") + std::to_string(GetLastError()));
+	}
+	return EXCEPTION_CONTINUE_SEARCH; // رفتارِ مرگِ بازی عوض نشود — WER ادامه می‌دهد
+}
+
 extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
 	switch (ul_reason_for_call) {
 	case DLL_PROCESS_ATTACH: { // آکولاد — محلی‌ها از case بعدی رد نشوند (C2360)
@@ -2289,6 +2327,8 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 		HANDLE ea = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
 		if (ea) SetEvent(ea);
 		LogMessage("DllMain: PROCESS_ATTACH (pack structure)");
+		if (!AddVectoredSecondChanceHandler(1, CrashDumpWriter)) // #127: اول لیست → dump قبل از هر دست‌کاری دیگر
+			LogMessage("CrashDump: second-chance handler registration FAILED");
 		CreateThread(NULL, 0, GU, NULL, 0, NULL);
 		break;
 	}

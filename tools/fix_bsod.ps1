@@ -77,6 +77,14 @@ function Invoke-Diag {
         Copy-Item -LiteralPath $f.FullName -Destination $stage -Force -ErrorAction SilentlyContinue
         W ("       dump: {0}  ({1})" -f $f.Name, $f.LastWriteTime) Yellow
     }
+    # #127: دامپ‌های usermode (کرش خودِ بازی) — کرشِ zula.exe اصلاً kernel Minidump نمی‌سازد
+    $um = @()
+    $um += Get-ChildItem (Join-Path $env:LOCALAPPDATA "CrashDumps\*.dmp") -ErrorAction SilentlyContinue
+    $um += Get-ChildItem (Join-Path $env:TEMP "zula_crash_*.dmp") -ErrorAction SilentlyContinue
+    foreach ($f in ($um | Sort-Object LastWriteTime -Descending | Select-Object -First 3)) {
+        Copy-Item -LiteralPath $f.FullName -Destination $stage -Force -ErrorAction SilentlyContinue
+        W ("       usermode dump: {0}  ({1})" -f $f.Name, $f.LastWriteTime) Yellow
+    }
     if (Test-Path $KminLog)    { Copy-Item $KminLog    $stage -Force }
     if (Test-Path $SessionLog) { Copy-Item $SessionLog $stage -Force }
     if (Test-Path $TestMark)   { Copy-Item $TestMark   $stage -Force }
