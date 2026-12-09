@@ -2290,7 +2290,7 @@ DWORD WINAPI GU(LPVOID)
 //     فایلِ .part تا کامل شدن rename نمی‌شود (دامپِ ناقص دیگر «0 بایتِ گمراه‌کننده» نیست).
 //  [3] ثبت با SetUnhandledExceptionFilter (top-levelِ پروسه، فقط استثنایِ دست‌نخورده) از طریق
 //     GetProcAddress (headerها gate شده‌اند — C3861).
-#define CRASH_MAX_MODS 64
+#define CRASH_MAX_MODS 128 // #135:64 کافی نبود — d3dref9/ANet از لیست می‌برید شدند
 #define CRASH_MAX_HITS 40
 
 struct CrashMod { uint32_t base; uint32_t size; char name[48]; };
@@ -2364,6 +2364,11 @@ static void CrashWriteTxt(PEXCEPTION_POINTERS ep, const char* base)
 		CrashCollectMods();
 		wsprintfA(line, "=== zula crash report (#132 in-DLL) ===\r\n"); WriteFile(h, line, lstrlenA(line), &w, NULL);
 		wsprintfA(line, "uptime: %lu ms | modules: %ld\r\n", GetTickCount(), g_crashModN); WriteFile(h, line, lstrlenA(line), &w, NULL);
+		// #135: وضعیتِ فیچرها در لحظهٔ کرش — برای رد کردن/محکوم کردنِ نوشتن‌های ما بدونِ تستِ دستی
+		wsprintfA(line, "features: antiping=%d nosmoke=%d aim=%d nameesp=%d wallhack=%d esp2d=%d radar=%d\r\n",
+			antiping ? 1 : 0, nosmoke ? 1 : 0, Aimbot ? 1 : 0, NameEspAktif ? 1 : 0,
+			Wallhack ? 1 : 0, EspBox2D ? 1 : 0, radar ? 1 : 0);
+		WriteFile(h, line, lstrlenA(line), &w, NULL);
 		if (ep && ep->ExceptionRecord)
 		{
 			uint32_t ea = (uint32_t)(ULONG_PTR)ep->ExceptionRecord->ExceptionAddress;
