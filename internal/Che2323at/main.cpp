@@ -2331,7 +2331,7 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 		HANDLE ea = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
 		if (ea) SetEvent(ea);
 		LogMessage("DllMain: PROCESS_ATTACH (pack structure)");
-		if (!AddVectoredSecondChanceHandler(1, CrashDumpWriter)) // #127: اول لیست → dump قبل از هر دست‌کاری دیگر
+		if (!AddVectoredSecondChanceHandler(CrashDumpWriter, 1)) // #127: (Handler, First=1) → اول لیست؛ آرگومان‌ها جابه‌جا نشوند
 			LogMessage("CrashDump: second-chance handler registration FAILED");
 		CreateThread(NULL, 0, GU, NULL, 0, NULL);
 		break;
