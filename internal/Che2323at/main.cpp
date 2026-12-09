@@ -2281,13 +2281,10 @@ DWORD WINAPI GU(LPVOID)
 }
 
 
-// #128: C3861 — با این SDK/تنظیمات build این نام در headerها declare نشده؛ نماد در kernel32.lib هست (XP+).
-// prototype دستی با همان امضا (stdcall = NTAPI روی x86، ULONG_PTR) — تغییرِ WINVER کل پروژه side-effect دارد.
-extern "C" __declspec(dllimport) PVOID WINAPI AddVectoredSecondChanceHandler(LONG (WINAPI *Handler)(PEXCEPTION_POINTERS), ULONG_PTR First);
-
-// #127: نویسندهٔ minidump برای کرشِ دست‌نخوردهٔ بازی — تنها راهِ اثباتِ مقصر با استکِ واقعی.
-// AddVectoredSecondChanceHandler سراسری است (SetUnhandledExceptionFilter فقط تردِ خودش را می‌گیرد)
-// و فقط روی استثنایِ دست‌نخورده fire می‌شود — استثناهای SEHِ خودمان هرگز اینجا نمی‌آیند.
+// #127/#130: نویسندهٔ minidump برای کرشِ دست‌نخوردهٔ بازی — تنها راهِ اثباتِ مقصر با استکِ واقعی.
+// ثبت با SetUnhandledExceptionFilter (top-levelِ پروسه — فقط استثنایِ دست‌نخورده fire می‌شود؛
+// استثناهای SEHِ خودمان هرگز اینجا نمی‌آیند) و از طریق GetProcAddress چون headerها با
+// WINVER پیش‌فرض gate شده‌اند (C3861). AddVectoredSecondChanceHandler اصلاً وجود ندارد (LNK2019).
 static LONG CALLBACK CrashDumpWriter(PEXCEPTION_POINTERS ep)
 {
 	static volatile LONG done = 0;
@@ -2331,8 +2328,17 @@ extern "C" __declspec(dllexport) BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul
 		HANDLE ea = CreateEventA(NULL, TRUE, FALSE, "Local\\che_dll_attach");
 		if (ea) SetEvent(ea);
 		LogMessage("DllMain: PROCESS_ATTACH (pack structure)");
-		if (!AddVectoredSecondChanceHandler(CrashDumpWriter, 1)) // #127: (Handler, First=1) → اول لیست؛ آرگومان‌ها جابه‌جا نشوند
-			LogMessage("CrashDump: second-chance handler registration FAILED");
+		// #130: ثبتِ سراسریِ top-level filter — GetProcAddress تا به gate بودنِ headerها (WINVER) وابسته نباشیم
+		typedef LONG (WINAPI* TopLevelFilter)(PEXCEPTION_POINTERS);
+		HMODULE k32f = GetModuleHandleA("kernel32.dll");
+		TopLevelFilter setFilter = k32f ? (TopLevelFilter)GetProcAddress(k32f, "SetUnhandledExceptionFilter") : NULL;
+		if (setFilter)
+		{
+			setFilter(CrashDumpWriter);
+			LogMessage("CrashDump: unhandled-exception filter installed");
+		}
+		else
+			LogMessage("CrashDump: SetUnavailable (GetProcAddress kernel32 failed)");
 		CreateThread(NULL, 0, GU, NULL, 0, NULL);
 		break;
 	}
