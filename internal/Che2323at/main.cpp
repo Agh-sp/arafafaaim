@@ -721,9 +721,12 @@ struct BoneData
 };
 
 
+// #142: تعداد entityِ آخرین فریم — برای لاگ FPS-timing
+static int g_loopEnts = 0;
 void loop()
 {
 	{
+	g_loopEnts = 0;
 		// #123: یک‌بار در هر فریم — قبلاً به‌ازای هر entity اجرا می‌شد (صدها بار در فریم)
 		HandleHotkeysTab4();
 		ApplyFeatures();
@@ -734,6 +737,7 @@ void loop()
 			pent = SafeEntNext(pent); //get entity offsets
 			if (pent != NULL && IsMemReadable((const void*)pent, 0x400)) // #123
 			{
+				g_loopEnts++;
 				auto dwEntityHandle = readmem<uint32_t>(pent + 0xC);
 
 				if (dwEntityHandle != NULL && IsMemReadable((const void*)dwEntityHandle, 64)) // #123: strstr نباید به حافظهٔ ناخوانا بزند
@@ -1534,6 +1538,12 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	// اگر Device معتبر نیست، عمل پیش‌فرض را انجام می‌دهیم
 	if (pDevice == nullptr) return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
 
+	// #142: زمان‌سنجی فریم — هر2 ثانیه یک‌بار در لاگ تا مقصرِ FPS از لاگ مشخص شود
+	static LARGE_INTEGER qf = { 0 }, q0, q1, q2, q3, q4, q5;
+	static DWORD qLastLog = 0;
+	if (!qf.QuadPart) QueryPerformanceFrequency(&qf);
+	QueryPerformanceCounter(&q0);
+
 	// یک بار Setup و خط ایجاد شود
 	if (setup) {
 		D3DXCreateLine(pDevice, &Line2);  // ایجاد خط (Line)
@@ -1617,6 +1627,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
 
+	QueryPerformanceCounter(&q1);
 	if (ShowMenu)
 	{
 		RenderZ();
@@ -1645,6 +1656,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		ImGui::End();
 	}
 
+	QueryPerformanceCounter(&q2);
 	// رندر کردن FOV دایره و رادار
 	pRadar.x = ScreenCenterX + 298;
 	pRadar.y = ScreenCenterY - ScreenCenterY + 80;
@@ -1663,6 +1675,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	ImGui::End();
 
 	// اتمام و رندر فریم ImGui
+	QueryPerformanceCounter(&q3);
 	ImGui::EndFrame();
 	ImGui::Render();
 
@@ -1701,8 +1714,31 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 
 	// رندر فریم ImGui با استفاده از DirectX 9
 	ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+	QueryPerformanceCounter(&q4);
 
 	// فراخوانی ارائه اصلی (Original Present)
+	// #142: خلاصهٔ زمانِ فریم در لاگ (هر2 ثانیه):
+	//   orig بالا  → خودِ بازی/دستگاه کند است (نه مال ما)
+	//   loop بالا  → حلقهٔ entity/اسکن‌ها/فراخوانی موتور (ents همان تعداد entity است)
+	//   menu بالا  → رندر منو · imgui بالا → رندر overlay/NameEsp
+	QueryPerformanceCounter(&q5);
+	{
+		DWORD nowMs = GetTickCount();
+		if (qLastLog == 0 || nowMs - qLastLog >= 2000)
+		{
+			qLastLog = nowMs;
+			auto toMs = [](LARGE_INTEGER a, LARGE_INTEGER b, LARGE_INTEGER freq) {
+				return (b.QuadPart - a.QuadPart) * 1000.0 / (double)freq.QuadPart;
+			};
+			char tl[256];
+			snprintf(tl, sizeof(tl),
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d",
+				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
+				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
+				g_loopEnts, ShowMenu ? 1 : 0);
+			LogMessage(tl);
+		}
+	}
 	return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
 }
 HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount)
