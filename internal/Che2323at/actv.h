@@ -8,6 +8,7 @@ LPD3DXFONT      g_pFont = NULL; //D3D Font
 
 void  Draw_TextACTV(int x, int y, DWORD color, LPSTR text, DWORD ST)
 {
+	if (!g_pFont) return; // #136: قبل از اولین Present فونت ساخته نشده
 	RECT rect, rect2;
 	SetRect(&rect, x, y, x, y);
 	g_pFont->DrawTextA(NULL, text, -1, &rect, ST, color);
