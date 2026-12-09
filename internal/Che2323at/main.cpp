@@ -126,6 +126,25 @@ VECTOR* vec_for_bone(VECTOR* temp, DWORD ent, const char* bonename) {
 	return temp;
 }
 
+// #138: صداهای موتور پشت SEH — entity هنگام تعویض رَاند/لود مچ ممکن است
+// هم‌زمان آزاد شود (TOCTOU): AV داخل ent_next/vec_for_bone/c_trace = کرش بازی.
+// درس UC («تا لود مچ صبر کن / چک پوینتر»): اینجا با رد کردنِ همان فریم جواب می‌دهد.
+static DWORD SafeEntNext(DWORD e)
+{
+	__try { return ent_next(e); }
+	__except (1) { return 0; } // AV → حلقهٔ انتیتی تمام می‌شود، فریم رد می‌شود
+}
+static void SafeBone(VECTOR* out, DWORD ent, const char* name)
+{
+	__try { vec_for_bone(out, ent, (char*)name); }
+	__except (1) { if (out) { out->x = 0; out->y = 0; out->z = 0; } }
+}
+static var SafeTrace(VECTOR* a, VECTOR* b, var mode)
+{
+	__try { return c_trace(a, b, mode); }
+	__except (1) { return 1; } // خطا = «دیده نمی‌شود» — محافظه‌کارانه aim رد می‌شود
+}
+
 struct HEXXModelPlayer2
 {
 	D3DXVECTOR3 Player;
@@ -709,10 +728,10 @@ void loop()
 		HandleHotkeysTab4();
 		ApplyFeatures();
 
-		pent = ent_next(NULL);
+		pent = SafeEntNext(NULL);
 		while (pent)
 		{
-			pent = ent_next(pent); //get entity offsets
+			pent = SafeEntNext(pent); //get entity offsets
 			if (pent != NULL && IsMemReadable((const void*)pent, 0x400)) // #123
 			{
 				auto dwEntityHandle = readmem<uint32_t>(pent + 0xC);
@@ -764,22 +783,22 @@ void loop()
 
 						if (strstr(entity_handle, "CHAR") && (strstr(entity_handle, "ME") || strstr(entity_handle, "HED")))
 						{
-							vec_for_bone(&bPelvis, pent, (char*)"Bip01 Pelvis");
-							vec_for_bone(&bHead, pent, (char*)"Bip01 Head");
-							vec_for_bone(&bSpine, pent, (char*)"Bip01 Spine");
-							vec_for_bone(&bSpine2, pent, (char*)"Bip01 Spine2");
-							vec_for_bone(&bL_Hand, pent, (char*)"Bip01 L Hand");
-							vec_for_bone(&bL_Foot, pent, (char*)"Bip01 L Foot");
-							vec_for_bone(&bL_Calf, pent, (char*)"Bip01 L Calf");
-							vec_for_bone(&bL_Thigh, pent, (char*)"Bip01 L Thigh");
-							vec_for_bone(&bL_UpArm, pent, (char*)"Bip01 L UpperArm");
-							vec_for_bone(&bL_ForeArm, pent, (char*)"Bip01 L Forearm");
-							vec_for_bone(&bR_UpArm, pent, (char*)"Bip01 R UpperArm");
-							vec_for_bone(&bR_ForeArm, pent, (char*)"Bip01 R Forearm");
-							vec_for_bone(&bR_Hand, pent, (char*)"Bip01 R Hand");
-							vec_for_bone(&bR_Thigh, pent, (char*)"Bip01 R Thigh");
-							vec_for_bone(&bR_Calf, pent, (char*)"Bip01 R Calf");
-							vec_for_bone(&bR_Foot, pent, (char*)"Bip01 R Foot");
+							SafeBone(&bPelvis, pent, (char*)"Bip01 Pelvis");
+							SafeBone(&bHead, pent, (char*)"Bip01 Head");
+							SafeBone(&bSpine, pent, (char*)"Bip01 Spine");
+							SafeBone(&bSpine2, pent, (char*)"Bip01 Spine2");
+							SafeBone(&bL_Hand, pent, (char*)"Bip01 L Hand");
+							SafeBone(&bL_Foot, pent, (char*)"Bip01 L Foot");
+							SafeBone(&bL_Calf, pent, (char*)"Bip01 L Calf");
+							SafeBone(&bL_Thigh, pent, (char*)"Bip01 L Thigh");
+							SafeBone(&bL_UpArm, pent, (char*)"Bip01 L UpperArm");
+							SafeBone(&bL_ForeArm, pent, (char*)"Bip01 L Forearm");
+							SafeBone(&bR_UpArm, pent, (char*)"Bip01 R UpperArm");
+							SafeBone(&bR_ForeArm, pent, (char*)"Bip01 R Forearm");
+							SafeBone(&bR_Hand, pent, (char*)"Bip01 R Hand");
+							SafeBone(&bR_Thigh, pent, (char*)"Bip01 R Thigh");
+							SafeBone(&bR_Calf, pent, (char*)"Bip01 R Calf");
+							SafeBone(&bR_Foot, pent, (char*)"Bip01 R Foot");
 
 							int die = readmem<int>(readmem<DWORD>(readmem<DWORD>((uintptr_t)pent + 0x4) + 0x4) + 0x34);
 							int DieCustom = readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>((uintptr_t)pent + 0x4) + 0x4) + 0x4) + 0x34);
@@ -1054,24 +1073,24 @@ void loop()
 										BoneData bones;
 
 										// استخوان‌ها را جداگانه می‌گیریم:
-										vec_for_bone(&bones.Head, pent, (char*)"Bip01 Head");
-										vec_for_bone(&bones.Spine2, pent, (char*)"Bip01 Spine2");
-										vec_for_bone(&bones.Spine, pent, (char*)"Bip01 Spine");
-										vec_for_bone(&bones.Pelvis, pent, (char*)"Bip01 Pelvis");
+										SafeBone(&bones.Head, pent, (char*)"Bip01 Head");
+										SafeBone(&bones.Spine2, pent, (char*)"Bip01 Spine2");
+										SafeBone(&bones.Spine, pent, (char*)"Bip01 Spine");
+										SafeBone(&bones.Pelvis, pent, (char*)"Bip01 Pelvis");
 
-										vec_for_bone(&bones.L_UpArm, pent, (char*)"Bip01 L UpperArm");
-										vec_for_bone(&bones.L_ForeArm, pent, (char*)"Bip01 L Forearm");
-										vec_for_bone(&bones.L_Hand, pent, (char*)"Bip01 L Hand");
-										vec_for_bone(&bones.R_UpArm, pent, (char*)"Bip01 R UpperArm");
-										vec_for_bone(&bones.R_ForeArm, pent, (char*)"Bip01 R Forearm");
-										vec_for_bone(&bones.R_Hand, pent, (char*)"Bip01 R Hand");
+										SafeBone(&bones.L_UpArm, pent, (char*)"Bip01 L UpperArm");
+										SafeBone(&bones.L_ForeArm, pent, (char*)"Bip01 L Forearm");
+										SafeBone(&bones.L_Hand, pent, (char*)"Bip01 L Hand");
+										SafeBone(&bones.R_UpArm, pent, (char*)"Bip01 R UpperArm");
+										SafeBone(&bones.R_ForeArm, pent, (char*)"Bip01 R Forearm");
+										SafeBone(&bones.R_Hand, pent, (char*)"Bip01 R Hand");
 
-										vec_for_bone(&bones.L_Thigh, pent, (char*)"Bip01 L Thigh");
-										vec_for_bone(&bones.L_Calf, pent, (char*)"Bip01 L Calf");
-										vec_for_bone(&bones.L_Foot, pent, (char*)"Bip01 L Foot");
-										vec_for_bone(&bones.R_Thigh, pent, (char*)"Bip01 R Thigh");
-										vec_for_bone(&bones.R_Calf, pent, (char*)"Bip01 R Calf");
-										vec_for_bone(&bones.R_Foot, pent, (char*)"Bip01 R Foot");
+										SafeBone(&bones.L_Thigh, pent, (char*)"Bip01 L Thigh");
+										SafeBone(&bones.L_Calf, pent, (char*)"Bip01 L Calf");
+										SafeBone(&bones.L_Foot, pent, (char*)"Bip01 L Foot");
+										SafeBone(&bones.R_Thigh, pent, (char*)"Bip01 R Thigh");
+										SafeBone(&bones.R_Calf, pent, (char*)"Bip01 R Calf");
+										SafeBone(&bones.R_Foot, pent, (char*)"Bip01 R Foot");
 
 										// حالا این استخوان‌ها را تبدیل به مختصات صفحه می‌کنیم
 										VECTOR vHead = SkeletonScreen(bones.Head);
@@ -1153,7 +1172,7 @@ void loop()
 										{
 											// 1) گرفتن استخوان سر
 											VECTOR bHead = { 0 };
-											vec_for_bone(&bHead, pent, (char*)"Bip01 Head");
+											SafeBone(&bHead, pent, (char*)"Bip01 Head");
 
 											// 2) مختصات دو بعدی سر
 											VECTOR vHead = SkeletonScreen(bHead);
@@ -1176,7 +1195,7 @@ void loop()
 										{
 											// همان کار برای گلادیو
 											VECTOR bHead = { 0 };
-											vec_for_bone(&bHead, pent, (char*)"Bip01 Head");
+											SafeBone(&bHead, pent, (char*)"Bip01 Head");
 
 											VECTOR vHead = SkeletonScreen(bHead);
 											if (vHead.x != 0.f || vHead.y != 0.f)
@@ -1268,7 +1287,7 @@ void loop()
 												if (visiblecheck)
 												{
 													// اجرای trace ray برای چک کردن ویزبیلیتی
-													int hit = c_trace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES);
+													int hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES);
 
 													// بررسی کردن آیا trace ray برخورد با جسمی داشته است یا خیر
 													if (hit == 0) // ۰ به معنی عدم برخورد یا قابل مشاهده بودن است
@@ -1385,7 +1404,7 @@ void loop()
 											{
 												if (visiblecheck)
 												{
-													var hit = c_trace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES); //not work maybe
+													var hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES); //not work maybe
 													if ((hit * 0.0009765625) > 0) //var -> float or int for visiblecheck
 													{
 
@@ -2184,6 +2203,7 @@ DWORD WINAPI GU(LPVOID)
 		Sleep(200);
 	}
 	AckBase = (DWORD)GetModuleHandleA("acknex.dll");
+	LogMessage("GU: d3d9 loaded, acknex resolved");
 	std::thread(LoopMatrix).detach();
 	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	if (d3d == NULL)
@@ -2228,7 +2248,9 @@ DWORD WINAPI GU(LPVOID)
 	presento = (Present)dVtable[17];
 	endsceneo = (EndScene)dVtable[42];
 	Reset_orig = (Reset)dVtable[16];
+	LogMessage("GU: vtable decoded (Present=17 EndScene=42)");
 	Sleep(500); // #124
+	LogMessage("GU: attaching 7 detours...");
 	if (DetourTransactionBegin() != NO_ERROR) {
 		MessageBoxA(NULL, "Failed to begin detour transaction", "Error", MB_OK | MB_ICONERROR);
 		d3ddev->Release();
@@ -2388,9 +2410,15 @@ static void CrashWriteTxt(PEXCEPTION_POINTERS ep, const char* base)
 		wsprintfA(line, "=== zula crash report (#132 in-DLL) ===\r\n"); WriteFile(h, line, lstrlenA(line), &w, NULL);
 		wsprintfA(line, "uptime: %lu ms | modules: %ld\r\n", GetTickCount(), g_crashModN); WriteFile(h, line, lstrlenA(line), &w, NULL);
 		// #135: وضعیتِ فیچرها در لحظهٔ کرش — برای رد کردن/محکوم کردنِ نوشتن‌های ما بدونِ تستِ دستی
-		wsprintfA(line, "features: antiping=%d nosmoke=%d aim=%d nameesp=%d wallhack=%d esp2d=%d radar=%d\r\n",
+		// #138: پرچم in-match از ANet+0x2D5F4 (UC Zula thread: 1=مچ، 0=لابی —
+		// صداهای موتور بیرون از مچ کرش می‌دهند) — برای فهمِ بعدیِ همین گزارش.
+		uint32_t anetB = (uint32_t)(ULONG_PTR)GetModuleHandleA("ANet.dll");
+		uint32_t inmatch = 0xFFFFFFFFu; // 4294967295 = نامشخص (ANet لود نیست/نخوانده)
+		if (anetB && IsMemReadable((const void*)(anetB + 0x2D5F4), 4))
+			inmatch = *(const uint32_t*)(anetB + 0x2D5F4);
+		wsprintfA(line, "features: antiping=%d nosmoke=%d aim=%d nameesp=%d wallhack=%d esp2d=%d radar=%d inmatch=%lu\r\n",
 			antiping ? 1 : 0, nosmoke ? 1 : 0, Aimbot ? 1 : 0, NameEspAktif ? 1 : 0,
-			Wallhack ? 1 : 0, EspBox2D ? 1 : 0, radar ? 1 : 0);
+			Wallhack ? 1 : 0, EspBox2D ? 1 : 0, radar ? 1 : 0, (unsigned long)inmatch);
 		WriteFile(h, line, lstrlenA(line), &w, NULL);
 		if (ep && ep->ExceptionRecord)
 		{
