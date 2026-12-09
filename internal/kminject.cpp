@@ -500,13 +500,18 @@ static void ResetInjectEvents()
 // Base of a SYSTEM image in this x86 process == its base in the x86 game:
 // ASLR randomizes per image per boot, and both processes map the same file
 // (System32/SysWOW64). Never walks the target - walking crashed the kernel.
-static uintptr_t SysBase(uint32_t pid, const wchar_t* name)
+static uintptr_t SysBase(const wchar_t* name)
 {
-    // #139: قبلاً base محلیِ خودِ اینجکتور برمی‌گشت (GetModuleHandleW/LoadLibraryExW
-    // محلی + side-effect لود) → IAT بازی با آدرسِ اشتباه پر می‌شد و خط
-    // «import module NOT loaded in target» هم هرگز نمی‌خورد. حالا همیشه
-    // base واقعیِ درونِ بازی (0 = هنوز لود نشده).
-    return driver::module_base(pid, name);
+    HMODULE h = GetModuleHandleW(name);
+    if (!h) h = LoadLibraryExW(name, NULL, DONT_RESOLVE_DLL_REFERENCES);
+    if (!h) return 0;
+    wchar_t path[MAX_PATH] = { 0 };
+    GetModuleFileNameW(h, path, MAX_PATH);
+    wchar_t windir[MAX_PATH] = { 0 };
+    GetWindowsDirectoryW(windir, MAX_PATH);
+    size_t wl = wcslen(windir);
+    if (wl == 0 || _wcsnicmp(path, windir, wl) != 0) return 0; // system images only
+    return (uintptr_t)h;
 }
 
 // pid=process, targetLLW/GMH/FL = آدرس‌ها در بازی، remotePath = بافر مسیر DLL
@@ -838,7 +843,7 @@ static bool ResolveViaHosts(uint32_t pid, const char* fn, uint16_t ordinal, bool
         L"user32.dll", L"shcore.dll", L"ws2_32.dll", L"advapi32.dll", L"ole32.dll"
     };
     for (auto h : kHosts) {
-        uintptr_t hb = SysBase(pid, h);
+        uintptr_t hb = SysBase(h);
         if (!hb) continue;
         uintptr_t r = 0;
         if (ResolveRemoteExport(pid, hb, fn, ordinal, byOrd, &r, depth)) {
@@ -870,18 +875,7 @@ static bool ResolveLocalThenRemote(uint32_t pid, const char* modA, const char* f
     wchar_t windir[MAX_PATH] = { 0 };
     GetWindowsDirectoryW(windir, MAX_PATH);
     if (!windir[0] || _wcsnicmp(wpath, windir, wcslen(windir)) != 0) return false;
-    // #139: آدرس نهایی باید از base خودِ بازی بیاید — نه base محلی اینجکتور.
-    // offset فایل-محور است (فایل یکی → RVA یکی) پس rbase+offset همیشه درست
-    // است؛ اما اگر بازی هنوز ماژول را لود نکرده باشد rbase=0 → رد کن تا map
-    // قطع شود و fallback سالم LoadLibrary جایگزین شود (هرگز آدرسِ محلی در IAT).
-    wchar_t wmod[MAX_PATH] = { 0 };
-    MultiByteToWideChar(CP_ACP, 0, modA, -1, wmod, MAX_PATH);
-    uintptr_t rbase = driver::module_base(pid, wmod);
-    if (!rbase) {
-        JLogf("[map] tier3 rejected %s: not loaded in game (no local address in IAT)", modA);
-        return false;
-    }
-    *out = rbase + offset;
+    *out = (uintptr_t)local + offset;
     return true;
 }
 
@@ -946,7 +940,7 @@ static bool ResolveRemoteExport(uint32_t pid, uintptr_t mod, const char* fn,
         size_t wl = wcslen(wmod);
         if (wl < 4 || _wcsicmp(wmod + wl - 4, L".dll") != 0)
             wcscat_s(wmod, L".dll");
-        uintptr_t om = SysBase(pid, wmod);
+        uintptr_t om = SysBase(wmod);
         bool subByOrd = (sub[0] == '#');
         uint16_t subOrd = 0;
         if (subByOrd) {
@@ -1094,7 +1088,7 @@ static bool ManualMapImage(uint32_t pid, const std::vector<uint8_t>& file,
             }
             wchar_t modNameW[MAX_PATH] = { 0 };
             MultiByteToWideChar(CP_ACP, 0, modNameA, -1, modNameW, MAX_PATH);
-            uintptr_t modBase = SysBase(pid, modNameW);
+            uintptr_t modBase = SysBase(modNameW);
             bool apiSet = false;
             if (!modBase) {
                 if (_wcsnicmp(modNameW, L"api-ms-", 8) == 0 ||
@@ -1437,33 +1431,6 @@ int wmain(int argc, wchar_t** argv)
             JLog("[time] no window after20s - hook will fire later when window appears");
     }
 
-    // #139: سلامت lookup هسته‌ای — اگر IOCTL ماژول کار نکند همین‌جا شکستِ شفاف
-    // به‌جای آبشار گیج‌کننده (صبر30s → قطع map → قطع fallback).
-    if (!driver::module_base(pid, L"kernel32.dll")) {
-        JLogf("[FAIL] module_base(kernel32.dll) GLE=%lu (old driver? rebuild drv.sys + kdmapper)",
-              GetLastError());
-        return 1;
-    }
-    // #139: صبر برای لود شدن ماژول‌های volatile در خودِ بازی. SysBase حالا remote
-    // است؛ بدون این صبر، map هنگام نبودِ ماژول قطع می‌شود. حداکثر30 ثانیه —
-    // بعد از آن fallback سالم LoadLibrary (بدون هیچ آدرسِ محلی در IAT).
-    {
-        DWORD tm0 = GetTickCount();
-        bool d9 = false, dx = false, db = false;
-        for (int i = 0; i < 60; i++) {
-            d9 = driver::module_base(pid, L"d3d9.dll") != 0;
-            dx = driver::module_base(pid, L"d3dx9_43.dll") != 0;
-            db = driver::module_base(pid, L"dbghelp.dll") != 0;
-            if (d9 && dx && db) break;
-            if (i == 0)
-                JLogf("[time] waiting for game modules: d3d9=%s d3dx9_43=%s dbghelp=%s ...",
-                      d9 ? "Y" : "N", dx ? "Y" : "N", db ? "Y" : "N");
-            Sleep(500);
-        }
-        JLogf("[time] game modules after %lus: d3d9=%s d3dx9_43=%s dbghelp=%s -> map",
-              (unsigned long)((GetTickCount() - tm0) / 1000),
-              d9 ? "Y" : "N", dx ? "Y" : "N", db ? "Y" : "N");
-    }
     bool injected = false;
     {
         std::vector<uint8_t> dllFile;
@@ -1505,7 +1472,7 @@ int wmain(int argc, wchar_t** argv)
 
     if (!injected) {
     // ---- target kernel32 + LoadLibraryW -----------------------------------
-    uintptr_t tK32 = SysBase(pid, L"kernel32.dll");
+    uintptr_t tK32 = SysBase(L"kernel32.dll");
     if (!tK32) {
         DWORD gle = GetLastError();
         if (gle == KMI_ERROR_OLD_DRIVER)
