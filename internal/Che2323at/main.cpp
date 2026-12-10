@@ -580,6 +580,16 @@ static bool IsMemWritable(const void* p, size_t n)
 	return end <= mend;
 }
 
+// #150: probeِ ۱ بایتیِ زیر SEH به‌جای VirtualQuery روی pent — لاگ ver=149 نشان داد
+// VirtualQuery روی آدرس‌های لیستِ انتیتی ≈700µs هر فریم است (vq ≈94% از body) در حالی که
+// همان تابع روی آدرسِ handle سریع می‌ماند. دسترسی‌های بعدیِ pent همه RPM/SEH/IsMemWritable هستند.
+static bool ProbeRead(const void* p)
+{
+	if (!p) return false;
+	__try { volatile unsigned char c = *(const unsigned char*)p; (void)c; return true; }
+	__except (1) { return false; }
+}
+
 // #125: خواندن u32 کاملاً زیر SEH — سوراخ #123 این بود که خودِ خواندن آفست بیرون __try بود
 static uint32_t ReadU32Safe(uint32_t addr)
 {
@@ -792,7 +802,7 @@ void loop()
 			pent = SafeEntNext(pent); //get entity offsets
 			QueryPerformanceCounter(&qb);
 			g_tNextMs += (qb.QuadPart - qa.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
-			if (pent != NULL && IsMemReadable((const void*)pent, 0x400)) // #123
+			if (pent != NULL && ProbeRead((const void*)pent)) // #150: به‌جای VirtualQuery (~700µs/entity — لاگ ver=149)
 			{
 				g_loopEnts++;
 				QueryPerformanceCounter(&qc0); hasC0 = 1; // #148
@@ -1807,7 +1817,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=149",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=150",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
