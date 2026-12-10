@@ -370,6 +370,8 @@ void RenderZ() {
 bool visiblecheck;
 static VECTOR g_visWep = { 0, 0, 0 };   // #157: استخوان Bip01 Weapon بازیکن محلی — منبع trace ویزیبل‌چک (روشِ VenGeFul125)
 static bool g_visWepOk = false;          // پیدا نشد → false → SrcPos = LocalPos (رفتار قبلی)
+static bool g_afDown = false;            // #158: وضعیت فشردن LMBِ AutoFire
+static DWORD g_afTick = 0;               // #158: زمانِ آخرین DOWN — چرخهٔ 250ms برای نیمه‌خودکار
 
 
 
@@ -1381,7 +1383,7 @@ void loop()
 										VECTOR EnemyPos = { bHead.x, bHead.y, bHead.z }; // موقعیت بازیکن دشمن (روی سر دشمن)
 										if (visiblecheck && g_visWepOk) SrcPos = g_visWep; // #157: trace از اسلحه نه از پا
 
-										if (Zula)
+										if (AimZula)
 										{
 											if (ZulaTeam)
 											{
@@ -1499,7 +1501,7 @@ void loop()
 												}
 											}
 										}
-										if (Gladyo)
+										if (AimGladyo)
 										{
 											if (GladioTeam)
 											{
@@ -1847,7 +1849,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=154",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=155",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
@@ -2230,6 +2232,14 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 {
 	LARGE_INTEGER en0; QueryPerformanceCounter(&en0); // #153
 	static LARGE_INTEGER enf = { 0 }; if (!enf.QuadPart) QueryPerformanceFrequency(&enf);
+	bool afLocked = false; // #158: هدفِ قفل‌شده برای AutoFire — بیرونِ بلوک تا رهاسازی همیشه اجرا شود
+	bool keyHeld = false;  // #158: کلیدِ ایمبات (۶ حالت) — محاسبهٔ یک‌باره
+	if (selectedItem == 0) keyHeld = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+	else if (selectedItem == 1) keyHeld = (GetAsyncKeyState(VK_CAPITAL) & 0x8000) != 0;
+	else if (selectedItem == 2) keyHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+	else if (selectedItem == 3) keyHeld = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+	else if (selectedItem == 4) keyHeld = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+	else if (selectedItem == 5) keyHeld = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
 	if (cPlayerManual.size() != NULL && Aimbot == true && ShowMenu == false)
 	{
 		UINT BestTarget = -1;
@@ -2257,53 +2267,40 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 		//aimhhead mi arıoyrsun
 		if (BestTarget != -1)
 		{
+			afLocked = true; // #158
 			double DistX = (cPlayerManual[BestTarget]->Player.x - ScreenCenterX) / aimsmooth;
 			double DistY = (cPlayerManual[BestTarget]->Player.y - ScreenCenterY) / aimsmooth;
 
-			if (selectedItem == 0)
-			{
-				if (GetAsyncKeyState(VK_CONTROL) & 0x8000) {
-					CLeft(DistX, DistY);
-				}
-			}
-
-			if (selectedItem == 1)
-			{
-				if (GetAsyncKeyState(VK_CAPITAL) & 0x8000) {
-					CLeft(DistX, DistY);
-				}
-			}
-
-			if (selectedItem == 2)
-			{
-				if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
-					CLeft(DistX, DistY);
-				}
-			}
-
-			if (selectedItem == 3)
-			{
-				if (GetAsyncKeyState(VK_MENU) & 0x8000) {
-					CLeft(DistX, DistY);
-				}
-			}
-
-			if (selectedItem == 4)
-			{
-				if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
-					CLeft(DistX, DistY);
-				}
-			}
-
-			if (selectedItem == 5)
-			{
-				if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) {
-					CLeft(DistX, DistY);
-				}
-			}
+			if (AutoLock || keyHeld) // #158: AutoLock = بدون نیاز به کلیدِ ایمبات
+				CLeft(DistX, DistY);
 		}
 		for (size_t i = 0; i < cPlayerManual.size(); i++) delete cPlayerManual[i]; // #123: قبلاً clear بدون delete = نشتِ هر فریم
 		cPlayerManual.clear();
+	}
+	// #158: AutoFire — تا هدفِ قفل‌شده در FOV و (AutoLock یا کلید) فعال است LMB نگه می‌دارد؛
+	// هر 250ms یک لحظه رها می‌کند تا نیمه‌خودکارها هم شلیک کنند. بیرون از بلوک → باز شدن منو = رهاسازی.
+	if (AutoFire && afLocked && (AutoLock || keyHeld))
+	{
+		DWORD afNow = GetTickCount();
+		if (!g_afDown)
+		{
+			INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+			SendInput(1, &afI, sizeof(INPUT));
+			g_afDown = true;
+			g_afTick = afNow;
+		}
+		else if (afNow - g_afTick >= 250)
+		{
+			INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+			SendInput(1, &afI, sizeof(INPUT));
+			g_afDown = false; // فریمِ بعد دوباره DOWN می‌شود
+		}
+	}
+	else if (g_afDown)
+	{
+		INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+		SendInput(1, &afI, sizeof(INPUT));
+		g_afDown = false;
 	}
 
 
@@ -2760,6 +2757,13 @@ static LONG CALLBACK CrashDumpWriter(PEXCEPTION_POINTERS ep)
 //  [2] UC csgo-unload: بازگرداندنِ WndProc کور = race — فقط اگر هنوز مالکیم برگردان.
 //  [3] detach فقط وقتی واقعاً وصل است (g_hooksLive)؛ کپیِ دومِ DLL مالک نیست.
 static void UnhookEverything(){
+	// #158: رها کردن LMBِ AutoFire قبل از هر چیز — دکمه گیر نکند
+	if (g_afDown)
+	{
+		INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+		SendInput(1, &afI, sizeof(INPUT));
+		g_afDown = false;
+	}
 	if (g_hooksLive)
 	{
 		__try

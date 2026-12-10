@@ -594,6 +594,12 @@ void HmenuRender() {
 			ImGui::SliderFloat("Max Aimbot Distance", &maxAimbotDistance, 10.0f, 500.0f, "%.1f");
 		}
 		ImGui::Checkbox("Visible Check", &visiblecheck); // #157
+		ImGui::Checkbox("Auto Lock", &AutoLock); // #158: بدون کلید — روی هدف قفل می‌کند
+		ImGui::Checkbox("Auto Fire", &AutoFire); // #158: شلیک خودکار به هدفِ قفل‌شده
+		if (ImGui::Combo("Aim Team", &currentAimTeam, Hexteams, IM_ARRAYSIZE(Hexteams))) {
+			AimZula = (currentAimTeam == 0 || currentAimTeam == 1);
+			AimGladyo = (currentAimTeam == 0 || currentAimTeam == 2);
+		}
 	}
 	if (HexSettings::Tab == 3) // Misc Tab
 	{
