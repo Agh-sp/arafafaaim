@@ -26,6 +26,11 @@
 #include "actv.h"
 bool Deneme = 0;
 bool ShowMenu = false;
+// #163: لاگِ جامعِ دیباگ — فایل che2323at_dbg.log کنارِ بازی؛ تعریف‌ها در main.cpp
+void DbgLog(const std::string& msg);
+void DbgSnapshot();
+void DbgHeader();
+void LogAobOnce(const char* name, char* addr);
 bool imguiStarted = false;
 /* DETOURS <3 */
 D3DVIEWPORT9 viewport;

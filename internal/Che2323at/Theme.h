@@ -369,10 +369,12 @@ void ApplyFeatures() {
 			}
 			else {
 				CSpeedHack = ScanProc(SpeedHackSignature, SpeedHackMask);
+				LogAobOnce("CSpeedHack", CSpeedHack); // #163
 				if (CSpeedHack) {
 					char OriginalBytes[22];
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), OriginalBytes, sizeof(OriginalBytes), NULL);
 					ReplaceAddress = ScanProc(ReplaceTarget, ReplaceMask);
+					LogAobOnce("ReplaceAddress", ReplaceAddress); // #163
 					speedhackptr = 1;
 				}
 			}
@@ -405,8 +407,10 @@ void ApplyFeatures() {
 			}
 			else {
 				CFastKnife = ScanProc(FastKnifeSignature, FastKnifeMask);
+				LogAobOnce("CFastKnife", CFastKnife); // #163
 				if (CFastKnife) {
 					ReplaceAddress = ScanProc(const_cast<char*>("\x8B\x85\x14\x01\x00\x00\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A"), const_cast<char*>("xxxxxxxxxxxxxxxxxxxxx"));
+					LogAobOnce("ReplaceAddress", ReplaceAddress); // #163
 
 					fastknifeptr = 1;
 				}
@@ -441,6 +445,7 @@ void ApplyFeatures() {
 			}
 			else {
 				CFastReload = ScanProc(FastReloadSignature, FastReloadMask);
+				LogAobOnce("CFastReload", CFastReload); // #163
 				if (CFastReload) {
 					fastreloadptr = 1;
 				}
@@ -471,6 +476,7 @@ void ApplyFeatures() {
 			else {
 
 				CPauseHeight = ScanProc(const_cast<char*>(PauseHeightSignature), const_cast<char*>(PauseHeightMask));
+				LogAobOnce("CPauseHeight", CPauseHeight); // #163
 
 				if (CPauseHeight) {
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CPauseHeight), &OriginalPauseHeightBytes, sizeof(OriginalPauseHeightBytes), NULL);
@@ -505,7 +511,8 @@ void ApplyFeatures() {
 bool distanceLimitEnabled = false; 
 float maxAimbotDistance = 20.0f;  
 
-extern bool visiblecheck; // #157: تعریف در main.cpp — چک‌باکسِ تب Aimbot
+extern bool visiblecheck;
+extern bool g_dbgLog; // #163: لاگِ جامعِ دیباگ — تعریف در main.cpp // #157: تعریف در main.cpp — چک‌باکسِ تب Aimbot
 
 void HmenuRender() {
 
@@ -610,6 +617,10 @@ void HmenuRender() {
 		ImGui::Checkbox(("Spam Limit Unlocker"), &Spammmm);
 		ImGui::Checkbox(("Anti AFK"), &AntiAFK);
 		ImGui::Checkbox(("Fov Changer"), &FovChanger);
+		if (ImGui::Checkbox("Debug Log", &g_dbgLog)) { // #163
+			DbgLog(g_dbgLog ? "EVT: debug-log ON" : "EVT: debug-log OFF");
+			if (g_dbgLog) DbgSnapshot(); // لحظهٔ روشن کردن — اولین SNAP همان لحظه
+		}
 		ImGui::Columns(1);  // بازگشت به حالت تک‌ستونی
 	}
 	if (HexSettings::Tab == 4) {
@@ -693,6 +704,7 @@ void HmenuRender() {
 		if (FixReload) {
 			if (!ReloadFixAddress) {
 				ReloadFixAddress = ScanProc(ReloadFixTarget, ReloadFixMask);
+				LogAobOnce("ReloadFixAddress", ReloadFixAddress); // #163
 			}
 
 			if (ReloadFixAddress) {
