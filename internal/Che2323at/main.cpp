@@ -121,8 +121,11 @@ static ImVec2 pRadar;
 
 VECTOR* vec_for_bone(VECTOR* temp, DWORD ent, const char* bonename) {
 
-	FARPROC v30 = GetProcAddress(GetModuleHandleA("acknex.dll"), (LPCSTR)"vec_for_bone");
-	((void(__cdecl*)(VECTOR*, DWORD, const char*))v30)(temp, ent, (char*)bonename);
+	// #144: GetProcAddress به‌ازای هر فراخوانی ≈ 11k بار در هر فریمِ لابی — کشِ یک‌باره
+	static FARPROC v30 = NULL;
+	if (!v30) v30 = GetProcAddress(GetModuleHandleA("acknex.dll"), (LPCSTR)"vec_for_bone");
+	if (v30) ((void(__cdecl*)(VECTOR*, DWORD, const char*))v30)(temp, ent, (char*)bonename);
+	else if (temp) { temp->x = 0; temp->y = 0; temp->z = 0; } // رفتارِ سابق (AV → صفر)
 	return temp;
 }
 
@@ -723,6 +726,9 @@ struct BoneData
 
 // #142: تعداد entityِ آخرین فریم — برای لاگ FPS-timing
 static int g_loopEnts = 0;
+	// #144: پرچم in-match از ANet+0x2D5F4 (1=مچ، 0=لابی — همان منبعِ #138)
+	// gateِ walk در loop() + فیلد inm در لاگِ FPS-timing
+static uint32_t g_inmatch = 0;
 void loop()
 {
 	{
@@ -730,6 +736,16 @@ void loop()
 		// #123: یک‌بار در هر فریم — قبلاً به‌ازای هر entity اجرا می‌شد (صدها بار در فریم)
 		HandleHotkeysTab4();
 		ApplyFeatures();
+		// #144: در لابی پیمایش entity بی‌اثر و مرگبار است:
+		// 705 اشاره‌گر کهنه × SafeBone(16) ≈ 11k فراخوانی موتور ≈ 500ms هر فریم ← FPS:2..5.
+		// hotkeys/ApplyFeatures بالا اجرا شدند؛ walk فقط داخل مچ لازم است.
+		g_inmatch = 0xFFFFFFFFu; // ناشناخته (ANet لود نیست) → walk ادامه یابد (رفتار قبل)
+		{
+			uint32_t anet = (uint32_t)(ULONG_PTR)GetModuleHandleA("ANet.dll");
+			if (anet && IsMemReadable((const void*)(anet + 0x2D5F4), 4))
+				g_inmatch = *(const uint32_t*)(anet + 0x2D5F4);
+		}
+		if (g_inmatch == 0) return; // لابیِ قطعی (0) → walk skip؛ مچ(1)/ناشناخته → walk
 
 		pent = SafeEntNext(NULL);
 		while (pent)
@@ -1736,10 +1752,10 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			};
 			char tl[256];
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
-				g_loopEnts, ShowMenu ? 1 : 0);
+				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch);
 			LogMessage(tl);
 		}
 	}
