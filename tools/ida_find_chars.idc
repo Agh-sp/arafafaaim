@@ -19,15 +19,34 @@ static is_token_char(c)
     return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
 }
 
+// number -> char string WITHOUT chr()/asc() (not present in IDA 8.3 IDC)
+static chr_str(n)
+{
+    auto t;
+    t = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_";
+    if (n >= 48 && n <= 57) return substr(t, n - 48, n - 47);
+    if (n >= 65 && n <= 90) return substr(t, 10 + n - 65, 11 + n - 65);
+    if (n >= 97 && n <= 122) return substr(t, 36 + n - 97, 37 + n - 97);
+    if (n == 95) return substr(t, 62, 63);
+    return "";
+}
+
 static upr(s)
 {
-    auto r, i, a;
+    auto lc, uc, r, i, c, k, pos;
+    lc = "abcdefghijklmnopqrstuvwxyz";
+    uc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     r = "";
     for (i = 0; i < strlen(s); i++)
     {
-        a = asc(substr(s, i, i + 1));
-        if (a >= 97 && a <= 122) a = a - 32;
-        r = r + chr(a);
+        c = substr(s, i, i + 1);
+        pos = -1;
+        for (k = 0; k < 26; k++)
+        {
+            if (c == substr(lc, k, k + 1)) pos = k;
+        }
+        if (pos >= 0) r = r + substr(uc, pos, pos + 1);
+        else r = r + c;
     }
     return r;
 }
@@ -44,18 +63,19 @@ static contains(hay, needle)
 
 static base_of(t)
 {
-    auto u, b, i, a;
+    auto u, b, i, c, alnum;
     u = upr(t);
     if (substr(u, 0, 5) == "CHAR_")
     {
         b = "CHAR_";
+        alnum = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         i = 5;
         while (i < strlen(u))
         {
-            a = asc(substr(u, i, i + 1));
-            if ((a >= 48 && a <= 57) || (a >= 65 && a <= 90))
+            c = substr(u, i, i + 1);
+            if (contains(alnum, c))
             {
-                b = b + substr(u, i, i + 1);
+                b = b + c;
                 i = i + 1;
             }
             else break;
@@ -74,7 +94,7 @@ static read_token(ea)
     {
         b = Byte(ea + i);
         if (!is_token_char(b)) break;
-        s = s + chr(b);
+        s = s + chr_str(b);
     }
     return s;
 }
