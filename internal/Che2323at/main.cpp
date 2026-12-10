@@ -729,6 +729,9 @@ static int g_loopEnts = 0;
 	// #144: پرچم in-match از ANet+0x2D5F4 (1=مچ، 0=لابی — همان منبعِ #138)
 	// gateِ walk در loop() + فیلد inm در لاگِ FPS-timing
 static uint32_t g_inmatch = 0;
+	// #145: زمانِ جمع‌شدهٔ SafeEntNext در هر فریم — در لاگ nxt/body جدا می‌شود
+static double g_tNextMs = 0;
+static LARGE_INTEGER g_qfN = { 0 };
 void loop()
 {
 	{
@@ -748,9 +751,17 @@ void loop()
 		if (g_inmatch == 0) return; // لابیِ قطعی (0) → walk skip؛ مچ(1)/ناشناخته → walk
 
 		pent = SafeEntNext(NULL);
-		while (pent)
+		g_tNextMs = 0;
+		int walkCap = 0; // #145: سقفِ پیمایش — جلوی لیستِ خراب/بی‌انتها (2048 ≫ لیست واقعی)
+		while (pent && walkCap < 2048)
 		{
+			walkCap++;
+			LARGE_INTEGER qa, qb; // #145: فقط زمانِ SafeEntNext — body در لاگ = loop − nxt
+			if (!g_qfN.QuadPart) QueryPerformanceFrequency(&g_qfN);
+			QueryPerformanceCounter(&qa);
 			pent = SafeEntNext(pent); //get entity offsets
+			QueryPerformanceCounter(&qb);
+			g_tNextMs += (qb.QuadPart - qa.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
 			if (pent != NULL && IsMemReadable((const void*)pent, 0x400)) // #123
 			{
 				g_loopEnts++;
@@ -801,7 +812,8 @@ void loop()
 						Vector LocalScreen = CreateScreen(LocalPos);
 
 
-						if (strstr(entity_handle, "CHAR") && (strstr(entity_handle, "ME") || strstr(entity_handle, "HED")))
+						// #145: فقط بازیکنِ واقعی (لیست تیم‌ها) — SafeBone×16 به‌ازای هر entityِ غیرتیمی ≈ 1ms هدر بود
+						if (strstr(entity_handle, "CHAR") && (strstr(entity_handle, "ME") || strstr(entity_handle, "HED")) && (ZulaTeam || GladioTeam))
 						{
 							SafeBone(&bPelvis, pent, (char*)"Bip01 Pelvis");
 							SafeBone(&bHead, pent, (char*)"Bip01 Head");
@@ -1752,10 +1764,11 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			};
 			char tl[256];
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
-				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch);
+				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
+				g_tNextMs, toMs(q2, q3, qf) - g_tNextMs);
 			LogMessage(tl);
 		}
 	}
