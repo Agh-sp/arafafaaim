@@ -822,13 +822,12 @@ void loop()
 					{
 
 
-						RootPos = readmem<Vector>(pent + 0x3DC);
-						ScreenF = CreateScreen(RootPos);
-
 						if (bombesp)
 						{
 							if (BombModels)
 							{
+								RootPos = readmem<Vector>(pent + 0x3DC); // #151: فقط برای entityهای بمب
+								ScreenF = CreateScreen(RootPos);
 								if (ScreenF.x != 0 || ScreenF.y != 0)
 								{
 									ImGui::GetOverlayDrawList()->AddText(ImVec2(ScreenF.x, ScreenF.y), ImColor(255, 35, 35), "Bomb!!");//sol yazı
@@ -868,6 +867,7 @@ void loop()
 
 							if (die == 67109120 || DieCustom == 67109120) // 
 							{
+								Vector RootPos = readmem<Vector>(pent + 0x3DC); // #151: جلوتر آمد — هم distance هم رسم‌ها
 
 								float distance = LocalPos.DistTo(RootPos) / 100.f;
 								char xdist[64];
@@ -877,8 +877,6 @@ void loop()
 								{
 									LocalPlayer = pent;
 								}
-
-								Vector RootPos = readmem<Vector>(pent + 0x3DC);
 
 								Vector vRoot;
 								WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), vRoot, TempMatrix);
@@ -1817,7 +1815,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=150",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=151",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,

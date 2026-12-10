@@ -340,10 +340,11 @@ float crosscolor[] = { 0.00f, 1.00f, 0.02f, 0.50f };
 template <typename T>
 T readmem(uintptr_t address)
 {
-	T buffer{ };
-	if (ReadProcessMemory(GetCurrentProcess(), (LPVOID)address, &buffer, sizeof(T), 0))
-		return buffer;
-	return T{};
+	// #151: deref مستقیم زیر SEH به‌جای RPM — هر فراخوانی ≈5-15µs هزینه داشت
+	// (لاگ ver=150: com≈97% از body). همان الگوی ReadU32Safe (#125)؛ خروجی یکسان است:
+	// آدرسِ صفر/ناخوانا → T{}. همهٔ Tهای مصرفی POD هستند (DWORD/Vector/int/uint32_t).
+	__try { return *(T*)address; }
+	__except (1) { return T{}; }
 }
 
 template <typename T>
