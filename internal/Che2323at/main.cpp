@@ -142,9 +142,15 @@ static void SafeBone(VECTOR* out, DWORD ent, const char* name)
 	__try { vec_for_bone(out, ent, (char*)name); }
 	__except (1) { if (out) { out->x = 0; out->y = 0; out->z = 0; } }
 }
+// #163: شمارنده‌های لاگِ دیباگ — DbgSnapshot هر2s می‌خواند و ریست می‌کند
+static int g_dbgAlive = 0, g_dbgBox = 0, g_dbgTrace = 0, g_dbgVis = 0, g_dbgLock = 0, g_dbgFire = 0;
+bool g_dbgLog = false; // چک‌باکسِ «Debug Log» تب Misc — Theme.h با extern می‌بیند
+double g_dbgFrm = -1.0, g_dbgPres = -1.0; // آخرین frm/pres از بلوک FPS برای SNAP
+static void DbgToggles(); // تعریف در انتهای فایل — قبل از فراخوانی در بلوک FPS
 static var SafeTrace(VECTOR* a, VECTOR* b, var mode)
 {
-	__try { return c_trace(a, b, mode); }
+	g_dbgTrace++;
+	__try { var r0 = c_trace(a, b, mode); if (r0 <= 0) g_dbgVis++; return r0; }
 	__except (1) { return 1; } // خطا = «دیده نمی‌شود» — محافظه‌کارانه aim رد می‌شود
 }
 
@@ -542,6 +548,7 @@ void DrawRadar(Vector LocalPos, Vector EntityPos, RGBA* EntityColor)
 
 void DrawESPBox(Vector Head, Vector Foot, Vector dwColor)
 {
+	g_dbgBox++; // #163
 	Vector Box = Head - Foot;
 
 	if (Box.y < 0)
@@ -893,7 +900,7 @@ void loop()
 							int die = readmem<int>(readmem<DWORD>(readmem<DWORD>((uintptr_t)pent + 0x4) + 0x4) + 0x34);
 							int DieCustom = readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>((uintptr_t)pent + 0x4) + 0x4) + 0x4) + 0x34);
 
-							if (die == 67109120 || DieCustom == 67109120) // 
+							if ((die == 67109120 || DieCustom == 67109120) && ((g_dbgAlive++, 1))) // #163: شمارشِ زنده‌ها // 
 							{
 								Vector RootPos = readmem<Vector>(pent + 0x3DC); // #151: جلوتر آمد — هم distance هم رسم‌ها
 
@@ -1849,7 +1856,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=155",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=156",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
@@ -1858,6 +1865,21 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 				g_tComMs, g_tPlayMs, g_tBoneMs, g_pEnts, othMs,
 				frmAvg, g_tDrwMs, g_tEndMs, presMs, Wallhack ? 1 : 0, NameEspAktif ? 1 : 0);
 			LogMessage(tl);
+			// #163: لاگِ جامعِ دیباگ — HEADER یک‌بار · TOGGLES هر2s · SNAP فقط با چک‌باکس Debug Log
+			{
+				static bool hdrDone = false;
+				if (!hdrDone) { hdrDone = true; DbgHeader(); }
+				g_dbgFrm = frmAvg; g_dbgPres = presMs;
+				DbgToggles();
+				if (g_dbgLog) DbgSnapshot();
+				else { g_dbgAlive = g_dbgBox = g_dbgTrace = g_dbgVis = g_dbgLock = g_dbgFire = 0; }
+				static bool pMenu = false;
+				static uint32_t pInm = 0xFFFFFFFFu;
+				static uint32_t pLp = 0;
+				if (ShowMenu != pMenu) { pMenu = ShowMenu; DbgLog(pMenu ? "EVT: menu OPEN" : "EVT: menu CLOSE"); }
+				if (g_inmatch != pInm) { char eb[80]; snprintf(eb, sizeof(eb), "EVT: inmatch %lu -> %lu", (unsigned long)pInm, (unsigned long)g_inmatch); pInm = g_inmatch; DbgLog(eb); }
+				if (LocalPlayer != pLp) { char eb[80]; snprintf(eb, sizeof(eb), "EVT: LocalPlayer 0x%X -> 0x%X", pLp, LocalPlayer); pLp = LocalPlayer; DbgLog(eb); }
+			}
 		}
 		g_tDrwMs = 0; g_tEndMs = 0; // #153: ریستِ هر فریم
 	}
@@ -1879,6 +1901,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CNoRecoil = ScanProc(Signature::NoRecoil, Signature::NoRecoilMask);
+				LogAobOnce("CNoRecoil", CNoRecoil); // #163
 				if (CNoRecoil)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &NorecoilOFF, sizeof(NorecoilOFF), NULL);
@@ -1914,6 +1937,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CNoSpread = ScanProc(Signature::NoSpread, Signature::NoSpreadMask);
+				LogAobOnce("CNoSpread", CNoSpread); // #163
 				if (CNoSpread)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &NospreadOFF, sizeof(NospreadOFF), NULL);
@@ -1947,6 +1971,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CFastTrigger = ScanProc(Signature::FastTrigger, Signature::FastTriggerMask);
+				LogAobOnce("CFastTrigger", CFastTrigger); // #163
 				if (CFastTrigger)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &FastTriggerOFF, sizeof(FastTriggerOFF), NULL);
@@ -1980,6 +2005,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CBurstPistol = ScanProc(Signature::BurstPistol, Signature::BurstPistolMask);
+				LogAobOnce("CBurstPistol", CBurstPistol); // #163
 				if (CBurstPistol)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &BurstPistolOFF, sizeof(BurstPistolOFF), NULL);
@@ -2016,6 +2042,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CFastWeapon = ScanProc(Signature::FastWeaponSwitch, Signature::FastWeaponSwitchMask);
+				LogAobOnce("CFastWeapon", CFastWeapon); // #163
 				if (CFastWeapon)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &FastWeaponOFF, sizeof(FastWeaponOFF), NULL);
@@ -2049,6 +2076,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CSpam1 = ScanProc(Signature::Spammerqwe, Signature::SpammerqweMask);
+				LogAobOnce("CSpam1", CSpam1); // #163
 				if (CSpam1)
 				{
 					CSpam2 = (DWORD)CSpam1 - 0x17A;
@@ -2086,6 +2114,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CAfk = ScanProc(Signature::AntiAFK, Signature::AntiAFKMask);
+				LogAobOnce("CAfk", CAfk); // #163
 				if (CAfk)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &AfkOFF, sizeof(AfkOFF), NULL);
@@ -2120,6 +2149,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CNoReload = ScanProc(Signature::NoReload, Signature::NoReloadMask);
+				LogAobOnce("CNoReload", CNoReload); // #163
 				if (CNoReload)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &NoreloadOFF, sizeof(NoreloadOFF), NULL);
@@ -2152,6 +2182,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 			}
 			else {
 				CFov = ScanProc(Signature::Fov, Signature::FovMask);
+				LogAobOnce("CFov", CFov); // #163
 				if (CFov)
 				{
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovOFF, sizeof(FovOFF), NULL);
@@ -2216,6 +2247,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 #include <windows.h>
 
 void CLeft(float dwx, float dwy) {
+	g_dbgLock++; // #163
 
 	INPUT Inputs[3] = { 0 };
 	Inputs[0].type = INPUT_MOUSE;
@@ -2287,6 +2319,7 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 			INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
 			SendInput(1, &afI, sizeof(INPUT));
 			g_afDown = true;
+			g_dbgFire++; // #163
 			g_afTick = afNow;
 		}
 		else if (afNow - g_afTick >= 250)
@@ -2350,6 +2383,95 @@ void LogMessage(const std::string& message) {
 	std::ofstream logFile("C:\\Users\\Public\\che2323at.log", std::ios_base::app);
 	if (logFile.is_open()) { logFile << message << std::endl; logFile.close(); }
 }
+// ===================== #163: لاگِ جامعِ دیباگ =====================
+// فایل: che2323at_dbg.log کنارِ خودِ بازی. همیشه: HEADER(یک‌بار) · TOGGLES(فقط هنگام تغییر) · رویدادها.
+// با چک‌باکس Debug Log: SNAP هر2s (entityها/trace/aimbot/ماتریس/فریم) + SNAP فوری هنگام روشن کردن.
+void DbgLog(const std::string& message)
+{
+	std::string line = "[DBG " + std::to_string(GetTickCount()) + "ms] " + message;
+	char exePath[MAX_PATH] = { 0 };
+	if (GetModuleFileNameA(NULL, exePath, MAX_PATH)) {
+		std::string e(exePath);
+		size_t p = e.find_last_of('\\');
+		if (p != std::string::npos) {
+			std::ofstream gf(e.substr(0, p + 1) + "che2323at_dbg.log", std::ios_base::app);
+			if (gf.is_open()) { gf << line << std::endl; return; }
+		}
+	}
+	std::ofstream pub("C:\\\\Users\\\\Public\\\\che2323at_dbg.log", std::ios_base::app);
+	if (pub.is_open()) pub << line << std::endl;
+}
+
+void DbgHeader()
+{
+	char b[720];
+	HMODULE zula = GetModuleHandleA(NULL);
+	HMODULE anet = GetModuleHandleA("ANet.dll");
+	HMODULE d3 = GetModuleHandleA("d3d9.dll");
+	uint32_t m1 = AckBase ? ReadU32Safe(AckBase + 0x243F8C) : 0;
+	uint32_t m2 = AckBase ? ReadU32Safe(AckBase + 0x246FF4) : 0;
+	int eCt = GetProcAddress((HMODULE)AckBase, "c_trace") ? 1 : 0;
+	int eVb = GetProcAddress((HMODULE)AckBase, "vec_for_bone") ? 1 : 0;
+	int eEn = GetProcAddress((HMODULE)AckBase, "ent_next") ? 1 : 0;
+	int eGv = GetProcAddress((HMODULE)AckBase, "engine_getvar") ? 1 : 0;
+	snprintf(b, sizeof(b),
+		"HEADER ver=156 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
+		GetCurrentProcessId(), (void*)zula, (void*)AckBase, (void*)anet, (void*)d3,
+		(void*)(uintptr_t)m1, (void*)(uintptr_t)m2, eCt, eVb, eEn, eGv,
+		(unsigned long)g_inmatch);
+	DbgLog(b);
+}
+
+void DbgSnapshot()
+{
+	char b[760];
+	uint32_t lp = LocalPlayer;
+	Vector lv;
+	if (lp) lv = readmem<Vector>(lp + 0x3DC);
+	else { lv.x = 0.f; lv.y = 0.f; lv.z = 0.f; }
+	uint32_t mp = AckBase ? ReadU32Safe(AckBase + 0x243F8C) : 0;
+	int mok = (mp && IsMemReadable((const void*)mp, sizeof(D3DXMATRIX))) ? 1 : 0;
+	snprintf(b, sizeof(b),
+		"SNAP ver=156 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
+		(unsigned long)g_inmatch, ShowMenu ? 1 : 0, lp, lv.x, lv.y, lv.z,
+		g_loopEnts, g_pEnts, g_dbgAlive, g_dbgBox, g_dbgTrace, g_dbgVis, g_dbgLock, g_dbgFire,
+		mok, (unsigned)g_ViewPort.Width, (unsigned)g_ViewPort.Height, g_dbgFrm, g_dbgPres);
+	DbgLog(b);
+	g_dbgAlive = g_dbgBox = g_dbgTrace = g_dbgVis = g_dbgLock = g_dbgFire = 0;
+}
+
+static void DbgToggles()
+{
+	static char last[700] = "";
+	char b[700];
+	snprintf(b, sizeof(b),
+		"box=%d wall=%d skel=%d look=%d line=%d name=%d dist=%d radar=%d ant=%d bomb=%d smoke=%d aim=%d aZula=%d aGladyo=%d lock=%d fire=%d vis=%d fovC=%d norecoil=%d nospread=%d wswap=%d spam=%d afk=%d fovCh=%d ping=%d ftrig=%d speed=%d knife=%d reload=%d",
+		EspBox2D ? 1 : 0, Wallhack ? 1 : 0, espskeleton ? 1 : 0, lookdirection ? 1 : 0,
+		espline ? 1 : 0, NameEspAktif ? 1 : 0, espdistance ? 1 : 0, radar ? 1 : 0,
+		EspAntenna ? 1 : 0, bombesp ? 1 : 0, nosmoke ? 1 : 0, Aimbot ? 1 : 0,
+		AimZula ? 1 : 0, AimGladyo ? 1 : 0, AutoLock ? 1 : 0, AutoFire ? 1 : 0,
+		visiblecheck ? 1 : 0, circlefov ? 1 : 0, NoRecoil ? 1 : 0, NoSpread ? 1 : 0,
+		FastWeaponSwitch ? 1 : 0, Spammmm ? 1 : 0, AntiAFK ? 1 : 0, FovChanger ? 1 : 0,
+		antiping ? 1 : 0, FastTrigger ? 1 : 0, SpeedHack ? 1 : 0, FastKnife ? 1 : 0, FastReload ? 1 : 0);
+	if (strcmp(b, last) != 0) {
+		strcpy_s(last, b);
+		DbgLog((std::string("TOGGLES: ") + b).c_str());
+	}
+}
+
+// هر الگوی AoB فقط یک‌بار لاگ می‌شود (ScanProc کش می‌کند ولی هر فریم دوباره صدا زده می‌شود)
+void LogAobOnce(const char* name, char* addr)
+{
+	static const char* seen[48];
+	static int nSeen = 0;
+	for (int i = 0; i < nSeen; i++) if (seen[i] == name) return;
+	if (nSeen < 48) seen[nSeen++] = name;
+	char b[192];
+	if (addr) snprintf(b, sizeof(b), "AoB %-16s = 0x%p", name, (void*)addr);
+	else      snprintf(b, sizeof(b), "AoB %-16s = NOT-FOUND", name);
+	DbgLog(b);
+}
+
 // #140: IAT خودمان را با حقیقتِ داخلِ بازی پر می‌کنیم. کمینجکت (درایورِ walk-free،
 // فقط اسمِ اِکسِ اصلی را جواب می‌دهد — GLE=1168) نمی‌تواند base های dll را ببیند و
 // ممکن است آدرسِ محلیِ خودش را در IAT نوشته باشد. GetModuleHandle/GetProcAddress
