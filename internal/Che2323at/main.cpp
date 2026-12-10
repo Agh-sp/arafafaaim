@@ -58,6 +58,7 @@ uint32_t LocalPlayer = NULL;
 struct ModelPlayer {
 	Vector Player;
 	float CrossDist;
+	Vector Pos3; // #164: موقعیتِ 3بعدیِ هدف برای Silent Aim
 };
 std::vector<ModelPlayer*>cPlayerA2;
 std::vector<ModelPlayer*>cPlayerManual;
@@ -1414,6 +1415,7 @@ void loop()
 																ModelPlayer* aiment = new ModelPlayer;
 
 																aiment->Player = screen;
+																aiment->Pos3 = headpos; // #164
 																cPlayerManual.push_back(aiment);
 															}
 
@@ -1430,6 +1432,7 @@ void loop()
 																ModelPlayer* aiment = new ModelPlayer;
 
 																aiment->Player = screen;
+																aiment->Pos3 = aimpos; // #164
 																cPlayerManual.push_back(aiment);
 															}
 														}
@@ -1445,6 +1448,7 @@ void loop()
 																ModelPlayer* aiment = new ModelPlayer;
 
 																aiment->Player = screen;
+																aiment->Pos3 = aimpos; // #164
 																cPlayerManual.push_back(aiment);
 															}
 														}
@@ -1470,6 +1474,7 @@ void loop()
 															ModelPlayer* aiment = new ModelPlayer;
 
 															aiment->Player = screen;
+															aiment->Pos3 = headpos; // #164
 
 															cPlayerManual.push_back(aiment);
 														}
@@ -1486,6 +1491,7 @@ void loop()
 															ModelPlayer* aiment = new ModelPlayer;
 
 															aiment->Player = screen;
+															aiment->Pos3 = aimpos; // #164
 
 															cPlayerManual.push_back(aiment);
 														}
@@ -1501,6 +1507,7 @@ void loop()
 															ModelPlayer* aiment = new ModelPlayer;
 
 															aiment->Player = screen;
+															aiment->Pos3 = aimpos; // #164
 
 															cPlayerManual.push_back(aiment);
 														}
@@ -1531,6 +1538,7 @@ void loop()
 																ModelPlayer* aiment = new ModelPlayer;
 
 																aiment->Player = screen;
+																aiment->Pos3 = headpos; // #164
 
 																cPlayerManual.push_back(aiment);
 															}
@@ -1547,6 +1555,7 @@ void loop()
 																ModelPlayer* aiment = new ModelPlayer;
 
 																aiment->Player = screen;
+																aiment->Pos3 = aimpos; // #164
 
 																cPlayerManual.push_back(aiment);
 															}
@@ -1562,6 +1571,7 @@ void loop()
 																ModelPlayer* aiment = new ModelPlayer;
 
 																aiment->Player = screen;
+																aiment->Pos3 = aimpos; // #164
 
 																cPlayerManual.push_back(aiment);
 															}
@@ -1587,6 +1597,7 @@ void loop()
 															ModelPlayer* aiment = new ModelPlayer;
 
 															aiment->Player = screen;
+															aiment->Pos3 = headpos; // #164
 
 															cPlayerManual.push_back(aiment);
 														}
@@ -1603,6 +1614,7 @@ void loop()
 															ModelPlayer* aiment = new ModelPlayer;
 
 															aiment->Player = screen;
+															aiment->Pos3 = aimpos; // #164
 
 															cPlayerManual.push_back(aiment);
 														}
@@ -1618,6 +1630,7 @@ void loop()
 															ModelPlayer* aiment = new ModelPlayer;
 
 															aiment->Player = screen;
+															aiment->Pos3 = aimpos; // #164
 
 															cPlayerManual.push_back(aiment);
 														}
@@ -1856,7 +1869,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=156",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=157",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
@@ -2304,7 +2317,15 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 			double DistY = (cPlayerManual[BestTarget]->Player.y - ScreenCenterY) / aimsmooth;
 
 			if (AutoLock || keyHeld) // #158: AutoLock = بدون نیاز به کلیدِ ایمبات
-				CLeft(DistX, DistY);
+				{
+					if (SilentAim) // #164: نوشتنِ زاویهٔ هدف در pent+0x3E8 — بدون حرکتِ ماوس (آزمایشی)
+					{
+						Vector lp3 = LocalPlayer ? readmem<Vector>(LocalPlayer + 0x3DC) : Vector{ 0.f, 0.f, 0.f };
+						SetViewAngle(CalcAngle(lp3, cPlayerManual[BestTarget]->Pos3));
+					}
+					else
+						CLeft(DistX, DistY);
+				}
 		}
 		for (size_t i = 0; i < cPlayerManual.size(); i++) delete cPlayerManual[i]; // #123: قبلاً clear بدون delete = نشتِ هر فریم
 		cPlayerManual.clear();
@@ -2415,7 +2436,7 @@ void DbgHeader()
 	int eEn = GetProcAddress((HMODULE)AckBase, "ent_next") ? 1 : 0;
 	int eGv = GetProcAddress((HMODULE)AckBase, "engine_getvar") ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"HEADER ver=156 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
+		"HEADER ver=157 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
 		GetCurrentProcessId(), (void*)zula, (void*)AckBase, (void*)anet, (void*)d3,
 		(void*)(uintptr_t)m1, (void*)(uintptr_t)m2, eCt, eVb, eEn, eGv,
 		(unsigned long)g_inmatch);
@@ -2432,7 +2453,7 @@ void DbgSnapshot()
 	uint32_t mp = AckBase ? ReadU32Safe(AckBase + 0x243F8C) : 0;
 	int mok = (mp && IsMemReadable((const void*)mp, sizeof(D3DXMATRIX))) ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"SNAP ver=156 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
+		"SNAP ver=157 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
 		(unsigned long)g_inmatch, ShowMenu ? 1 : 0, lp, lv.x, lv.y, lv.z,
 		g_loopEnts, g_pEnts, g_dbgAlive, g_dbgBox, g_dbgTrace, g_dbgVis, g_dbgLock, g_dbgFire,
 		mok, (unsigned)g_ViewPort.Width, (unsigned)g_ViewPort.Height, g_dbgFrm, g_dbgPres);
@@ -2445,11 +2466,11 @@ static void DbgToggles()
 	static char last[700] = "";
 	char b[700];
 	snprintf(b, sizeof(b),
-		"box=%d wall=%d skel=%d look=%d line=%d name=%d dist=%d radar=%d ant=%d bomb=%d smoke=%d aim=%d aZula=%d aGladyo=%d lock=%d fire=%d vis=%d fovC=%d norecoil=%d nospread=%d wswap=%d spam=%d afk=%d fovCh=%d ping=%d ftrig=%d speed=%d knife=%d reload=%d",
+		"box=%d wall=%d skel=%d look=%d line=%d name=%d dist=%d radar=%d ant=%d bomb=%d smoke=%d aim=%d aZula=%d aGladyo=%d lock=%d fire=%d silent=%d vis=%d fovC=%d norecoil=%d nospread=%d wswap=%d spam=%d afk=%d fovCh=%d ping=%d ftrig=%d speed=%d knife=%d reload=%d",
 		EspBox2D ? 1 : 0, Wallhack ? 1 : 0, espskeleton ? 1 : 0, lookdirection ? 1 : 0,
 		espline ? 1 : 0, NameEspAktif ? 1 : 0, espdistance ? 1 : 0, radar ? 1 : 0,
 		EspAntenna ? 1 : 0, bombesp ? 1 : 0, nosmoke ? 1 : 0, Aimbot ? 1 : 0,
-		AimZula ? 1 : 0, AimGladyo ? 1 : 0, AutoLock ? 1 : 0, AutoFire ? 1 : 0,
+		AimZula ? 1 : 0, AimGladyo ? 1 : 0, AutoLock ? 1 : 0, AutoFire ? 1 : 0, SilentAim ? 1 : 0,
 		visiblecheck ? 1 : 0, circlefov ? 1 : 0, NoRecoil ? 1 : 0, NoSpread ? 1 : 0,
 		FastWeaponSwitch ? 1 : 0, Spammmm ? 1 : 0, AntiAFK ? 1 : 0, FovChanger ? 1 : 0,
 		antiping ? 1 : 0, FastTrigger ? 1 : 0, SpeedHack ? 1 : 0, FastKnife ? 1 : 0, FastReload ? 1 : 0);

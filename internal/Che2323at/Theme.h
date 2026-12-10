@@ -194,6 +194,7 @@ static float cornerRadius = 5.0f;
 bool showFixReloadCheckbox = true;
 int esptypee = 0;
 int aimbone = 0;
+bool SilentAim = false; // #164: نوشتنِ زاویه به‌جای حرکتِ ماوس
 static bool nosmoke = false;
 static bool fakelag = false;
 static bool EspBox2D = false;
@@ -256,38 +257,58 @@ void Tema() {
 	style->FramePadding = ImVec2(10, 8);
 	style->ItemSpacing = ImVec2(12, 8);
 
-	// رنگ‌های اصلی
-	ImVec4 backgroundColor = ImColor(50, 50, 60, 255);
-	ImVec4 textColor = ImColor(255, 255, 240, 255);
-	ImVec4 frameBgColor = ImColor(60, 60, 70, 255);
-	ImVec4 frameBgHoveredColor = ImColor(80, 80, 100, 255);
-	ImVec4 frameBgActiveColor = ImColor(100, 100, 120, 255);
+	// پالتِ بنفش و سفید — لوکس (#164)
+	ImVec4 backgroundColor = ImColor(28, 16, 48, 255);      // بنفشِ خیلی تیره (پس‌زمینه)
+	ImVec4 textColor = ImColor(255, 255, 255, 255);        // سفیدِ خالص
+	ImVec4 frameBgColor = ImColor(58, 36, 104, 255);       // بنفشِ متوسط (چک‌باکس/ورودی)
+	ImVec4 frameBgHoveredColor = ImColor(78, 50, 140, 255);
+	ImVec4 frameBgActiveColor = ImColor(100, 66, 176, 255);
 
-	// تنظیم رنگ‌ها برای خوانایی بهتر
 	style->Colors[ImGuiCol_Text] = textColor;
+	style->Colors[ImGuiCol_TextDisabled] = ImColor(196, 180, 255, 255); // یاسی روشن
 	style->Colors[ImGuiCol_WindowBg] = backgroundColor;
+	style->Colors[ImGuiCol_ChildBg] = backgroundColor;
+	style->Colors[ImGuiCol_PopupBg] = ImColor(36, 22, 64, 255);
+	style->Colors[ImGuiCol_Border] = ImColor(139, 92, 246, 180); // حاشیهٔ بنفش
+	style->Colors[ImGuiCol_BorderShadow] = ImColor(0, 0, 0, 0);
 	style->Colors[ImGuiCol_FrameBg] = frameBgColor;
 	style->Colors[ImGuiCol_FrameBgHovered] = frameBgHoveredColor;
 	style->Colors[ImGuiCol_FrameBgActive] = frameBgActiveColor;
 
-	// رنگ دکمه‌ها
-	style->Colors[ImGuiCol_Button] = ImColor(90, 150, 200, 255);
-	style->Colors[ImGuiCol_ButtonHovered] = ImColor(100, 170, 220, 255);
-	style->Colors[ImGuiCol_ButtonActive] = ImColor(70, 130, 180, 255);
+	// دکمه‌ها: بنفشِ غنی + متنِ سفید
+	style->Colors[ImGuiCol_Button] = ImColor(124, 58, 237, 255);
+	style->Colors[ImGuiCol_ButtonHovered] = ImColor(139, 92, 246, 255);
+	style->Colors[ImGuiCol_ButtonActive] = ImColor(109, 40, 217, 255);
 
-	// رنگ هدرها
-	style->Colors[ImGuiCol_Header] = ImColor(70, 120, 180, 255);
-	style->Colors[ImGuiCol_HeaderHovered] = ImColor(80, 140, 200, 255);
-	style->Colors[ImGuiCol_HeaderActive] = ImColor(90, 160, 220, 255);
+	// هدرها / سکشن‌ها
+	style->Colors[ImGuiCol_Header] = ImColor(109, 40, 217, 255);
+	style->Colors[ImGuiCol_HeaderHovered] = ImColor(124, 58, 237, 255);
+	style->Colors[ImGuiCol_HeaderActive] = ImColor(139, 92, 246, 255);
 
-	// رنگ اسلایدرها
-	style->Colors[ImGuiCol_SliderGrab] = ImColor(255, 120, 80, 255);
-	style->Colors[ImGuiCol_SliderGrabActive] = ImColor(255, 140, 100, 255);
+	// اسلایدرها: یاسی روشن تا سفید
+	style->Colors[ImGuiCol_SliderGrab] = ImColor(167, 139, 250, 255);
+	style->Colors[ImGuiCol_SliderGrabActive] = ImColor(237, 233, 254, 255);
 
-	// رنگ تب‌ها
-	style->Colors[ImGuiCol_Tab] = ImColor(100, 150, 200, 180);
-	style->Colors[ImGuiCol_TabHovered] = ImColor(120, 170, 220, 200);
-	style->Colors[ImGuiCol_TabActive] = ImColor(140, 190, 240, 255);
+	// تب‌ها
+	style->Colors[ImGuiCol_Tab] = ImColor(60, 36, 110, 255);
+	style->Colors[ImGuiCol_TabHovered] = ImColor(139, 92, 246, 255);
+	style->Colors[ImGuiCol_TabActive] = ImColor(124, 58, 237, 255);
+
+	// جزئیاتِ سفید/بنفش
+	style->Colors[ImGuiCol_CheckMark] = ImColor(255, 255, 255, 255); // تیکِ سفید
+	style->Colors[ImGuiCol_Separator] = ImColor(139, 92, 246, 160);
+	style->Colors[ImGuiCol_SeparatorHovered] = ImColor(167, 139, 250, 255);
+	style->Colors[ImGuiCol_SeparatorActive] = ImColor(196, 180, 255, 255);
+	style->Colors[ImGuiCol_TitleBg] = ImColor(24, 14, 44, 255);
+	style->Colors[ImGuiCol_TitleBgActive] = ImColor(58, 36, 104, 255);
+	style->Colors[ImGuiCol_TitleBgCollapsed] = ImColor(24, 14, 44, 200);
+	style->Colors[ImGuiCol_ScrollbarBg] = ImColor(28, 16, 48, 255);
+	style->Colors[ImGuiCol_ScrollbarGrab] = ImColor(109, 40, 217, 255);
+	style->Colors[ImGuiCol_ScrollbarGrabHovered] = ImColor(139, 92, 246, 255);
+	style->Colors[ImGuiCol_ScrollbarGrabActive] = ImColor(167, 139, 250, 255);
+	style->Colors[ImGuiCol_ModalWindowDimBg] = ImColor(10, 6, 20, 160);
+	style->Colors[ImGuiCol_PlotHistogram] = ImColor(167, 139, 250, 255);
+	style->Colors[ImGuiCol_NavHighlight] = ImColor(167, 139, 250, 255);
 }
 #include <Windows.h>
 #include <vector>
@@ -603,6 +624,7 @@ void HmenuRender() {
 		ImGui::Checkbox("Visible Check", &visiblecheck); // #157
 		ImGui::Checkbox("Auto Lock", &AutoLock); // #158: بدون کلید — روی هدف قفل می‌کند
 		ImGui::Checkbox("Auto Fire", &AutoFire); // #158: شلیک خودکار به هدفِ قفل‌شده
+		ImGui::Checkbox("Silent Aim", &SilentAim); // #164: حالتِ آزمایشی — اگر نشانگر نچرخید بگو تا اصلاح کنم
 		if (ImGui::Combo("Aim Team", &currentAimTeam, Hexteams, IM_ARRAYSIZE(Hexteams))) {
 			AimZula = (currentAimTeam == 0 || currentAimTeam == 1);
 			AimGladyo = (currentAimTeam == 0 || currentAimTeam == 2);
