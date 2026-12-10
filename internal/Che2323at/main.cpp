@@ -776,6 +776,8 @@ static double g_tFtMs = 0;   // ApplyFeatures
 static double g_tStMs = 0;   // بعد از ApplyFeatures تا شروعِ while (inmatch + اولین ent_next + LocalPos)
 static double g_tVqMs = 0;   // هزینهٔ هر تکرارِ حلقه خارج از com/play (IsMemReadable و ...)
 static double g_qMarkMs = 0; // لبهٔ شروعِ st
+static double g_tDrwMs = 0; // #153: زمانِ drawindexed — بین دو Present جمع، هنگام چاپ خوانده و ریست می‌شود
+static double g_tEndMs = 0; // #153: زمانِ endscenee
 static LARGE_INTEGER g_qfN = { 0 };
 void loop()
 {
@@ -1820,37 +1822,51 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	//   loop بالا  → حلقهٔ entity/اسکن‌ها/فراخوانی موتور (ents همان تعداد entity است)
 	//   menu بالا  → رندر منو · imgui بالا → رندر overlay/NameEsp
 	QueryPerformanceCounter(&q5);
+	// #153: خودِ Present اصلی (همگام‌سازی GPU/swap) قبلاً هیچ‌جا اندازه‌گیری نمی‌شد —
+	// به‌همین‌دلیل لاگ ver=152 می‌گفت total=0.5ms ولی FPS واقعی 60-80 بود (باقی‌مانده همین‌جا + drawindexed بود).
+	LARGE_INTEGER pr0, pr1;
+	QueryPerformanceCounter(&pr0);
+	HRESULT presHr = presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+	QueryPerformanceCounter(&pr1);
+	auto toMs = [](LARGE_INTEGER a, LARGE_INTEGER b, LARGE_INTEGER freq) {
+		return (b.QuadPart - a.QuadPart) * 1000.0 / (double)freq.QuadPart;
+	};
+	double presMs = toMs(pr0, pr1, qf);
+	// #153: میانگینِ زمانِ فریم بین دو لاگ (1000/frm = FPS واقعی)
+	static LARGE_INTEGER prevQ0 = { 0 };
+	static double frmSum = 0.0; static int frmN = 0;
+	if (prevQ0.QuadPart) { frmSum += toMs(prevQ0, q0, qf); frmN++; }
+	prevQ0 = q0;
 	{
 		DWORD nowMs = GetTickCount();
 		if (qLastLog == 0 || nowMs - qLastLog >= 2000)
 		{
 			qLastLog = nowMs;
-			auto toMs = [](LARGE_INTEGER a, LARGE_INTEGER b, LARGE_INTEGER freq) {
-				return (b.QuadPart - a.QuadPart) * 1000.0 / (double)freq.QuadPart;
-			};
-			char tl[512]; // #149: خطِ کاملِ تجزیه‌شده
+			double frmAvg = frmN ? frmSum / frmN : 0.0;
+			frmSum = 0.0; frmN = 0;
+			char tl[768]; // #149/#153
 			double lpMs = toMs(qA, qB, qf); // #149: مدتِ دقیقِ خودِ loop()
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=152",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=153",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
 				g_tNextMs, toMs(q2, q3, qf) - g_tNextMs,
 				lpMs, begMs, g_tHkMs, g_tFtMs, g_tStMs, g_tVqMs,
-				g_tComMs, g_tPlayMs, g_tBoneMs, g_pEnts, othMs);
+				g_tComMs, g_tPlayMs, g_tBoneMs, g_pEnts, othMs,
+				frmAvg, g_tDrwMs, g_tEndMs, presMs, Wallhack ? 1 : 0, NameEspAktif ? 1 : 0);
 			LogMessage(tl);
 		}
+		g_tDrwMs = 0; g_tEndMs = 0; // #153: ریستِ هر فریم
 	}
-	return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+	return presHr;
 }
 HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount)
 {
-	static float rainbow;
-	rainbow += 0.0001f;
-	if (rainbow > 1.f) rainbow = 0.f;
-	DWORD rainbowcolor = Color2::ToImColor(Color2::FromHSB(rainbow, 1.f, 1.f));
+	LARGE_INTEGER dw0; QueryPerformanceCounter(&dw0); // #153
+	static LARGE_INTEGER dwf = { 0 }; if (!dwf.QuadPart) QueryPerformanceFrequency(&dwf);
 
 	//No Recoil
 	if (NoRecoil > 0)
@@ -2193,6 +2209,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 
 
 	}
+	{ LARGE_INTEGER dw1; QueryPerformanceCounter(&dw1); g_tDrwMs += (dw1.QuadPart - dw0.QuadPart) * 1000.0 / (double)dwf.QuadPart; } // #153
 	return draww(pDevice, Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
 }
 
@@ -2213,6 +2230,8 @@ void CLeft(float dwx, float dwy) {
 
 HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 {
+	LARGE_INTEGER en0; QueryPerformanceCounter(&en0); // #153
+	static LARGE_INTEGER enf = { 0 }; if (!enf.QuadPart) QueryPerformanceFrequency(&enf);
 	if (cPlayerManual.size() != NULL && Aimbot == true && ShowMenu == false)
 	{
 		UINT BestTarget = -1;
@@ -2291,6 +2310,7 @@ HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 
 
 
+	{ LARGE_INTEGER en1; QueryPerformanceCounter(&en1); g_tEndMs = (en1.QuadPart - en0.QuadPart) * 1000.0 / (double)enf.QuadPart; } // #153
 	return endsceneo(pDevice);
 }
 
