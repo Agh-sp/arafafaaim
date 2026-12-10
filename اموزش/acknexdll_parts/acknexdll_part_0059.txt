@@ -1,0 +1,2000 @@
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                push    esi
+                mov     esi, ecx
+                cmp     byte ptr [esi+0A0h], 0
+                jnz     short loc_1003FAD2
+                xor     eax, eax
+                pop     esi
+                retn    0Ch
+; ---------------------------------------------------------------------------
+
+loc_1003FAD2:                           ; CODE XREF: sub_1003FAC0+A↑j
+                push    ebx
+                push    ebp
+                push    edi
+                mov     edi, [esp+10h+arg_8]
+                mov     eax, offset aWindow ; "Window"
+                test    edi, edi
+                jz      short loc_1003FAE7
+                mov     eax, offset aScreen ; "Screen"
+
+loc_1003FAE7:                           ; CODE XREF: sub_1003FAC0+20↑j
+                mov     ebp, [esp+10h+arg_4]
+                mov     ebx, [esp+10h+arg_0]
+                push    ebp
+                push    ebx
+                push    eax
+                push    offset aD3dResizeSDxD ; "\nD3D_Resize %s: %dx%d"
+                call    sub_10025390
+                add     esp, 10h
+                mov     ecx, esi
+                call    sub_1003F420
+                test    edi, edi
+                jnz     short loc_1003FB4D
+                cmp     byte ptr [esi+364h], 0
+                jnz     short loc_1003FB3C
+                mov     ecx, esi
+                mov     [esi+870h], edi
+                call    sub_10002320
+                mov     edi, eax
+                test    edi, edi
+                jge     short loc_1003FB3C
+                mov     ecx, esi
+                call    sub_10002320
+                push    offset aToggle  ; " toggle"
+                call    sub_10025390
+                add     esp, 4
+                jmp     short loc_1003FBB0
+; ---------------------------------------------------------------------------
+
+loc_1003FB3C:                           ; CODE XREF: sub_1003FAC0+51↑j
+                                        ; sub_1003FAC0+64↑j
+                push    0
+                push    0
+                push    ebp
+                push    ebx
+                mov     ecx, esi
+                call    sub_1003F4D0
+                mov     edi, eax
+                jmp     short loc_1003FBAC
+; ---------------------------------------------------------------------------
+
+loc_1003FB4D:                           ; CODE XREF: sub_1003FAC0+48↑j
+                push    0
+                push    1
+                push    ebp
+                push    ebx
+                mov     ecx, esi
+                call    sub_1003F4D0
+                mov     edi, eax
+                test    edi, edi
+                jl      short loc_1003FBB0
+                cmp     byte ptr [esi+364h], 0
+                jz      short loc_1003FBAC
+                mov     ecx, esi
+                mov     dword ptr [esi+870h], 0
+                call    sub_10002320
+                mov     edi, eax
+                test    edi, edi
+                jge     short loc_1003FBBD
+                push    offset aToggle  ; " toggle"
+                call    sub_10025390
+                mov     eax, dword_10262C40
+                mov     ecx, dword_10262C3C
+                add     esp, 4
+                push    0
+                push    0
+                push    eax
+                push    ecx
+                mov     ecx, esi
+                call    sub_1003F4D0
+                mov     ecx, esi
+                call    sub_10002320
+
+loc_1003FBAC:                           ; CODE XREF: sub_1003FAC0+8B↑j
+                                        ; sub_1003FAC0+A7↑j
+                test    edi, edi
+                jge     short loc_1003FBBD
+
+loc_1003FBB0:                           ; CODE XREF: sub_1003FAC0+7A↑j
+                                        ; sub_1003FAC0+9E↑j
+                push    offset aFailed_0 ; " failed"
+                call    sub_10025390
+                add     esp, 4
+
+loc_1003FBBD:                           ; CODE XREF: sub_1003FAC0+BE↑j
+                                        ; sub_1003FAC0+EE↑j
+                call    sub_1003F900
+                xor     edx, edx
+                cmp     [esi+364h], dl
+                setz    dl
+                mov     dword_10262BEC, edx
+                mov     eax, [esi+0A8h]
+                mov     dword_10262C3C, eax
+                mov     ecx, [esi+0ACh]
+                mov     eax, edi
+                pop     edi
+                pop     ebp
+                pop     ebx
+                mov     dword_10262C40, ecx
+                mov     dword_10265F1C, 1
+                pop     esi
+                retn    0Ch
+sub_1003FAC0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1003FC00    proc near               ; CODE XREF: sub_10002440+F9↑p
+                                        ; sub_10002620+40↑p ...
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    eax
+                push    esi
+                push    offset aDirectxXX ; "\nDirectX: %x,%x"
+                call    sub_10025390
+                push    0
+                push    0
+                push    esi
+                call    sub_10027AB0
+                add     esp, 18h
+                mov     eax, esi
+                pop     esi
+                retn    8
+sub_1003FC00    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1003FC30    proc near               ; CODE XREF: sub_10025AC0+1↑p
+
+var_10          = dword ptr -10h
+var_C           = byte ptr -0Ch
+var_4           = dword ptr -4
+arg_4           = dword ptr  8
+
+; FUNCTION CHUNK AT 1019D5C0 SIZE 00000026 BYTES
+
+; __unwind { // SEH_1003FC30
+                push    0FFFFFFFFh
+                push    offset SEH_1003FC30
+                mov     eax, large fs:0
+                push    eax
+                push    ecx
+                push    esi
+                mov     eax, dword_10235D3C
+                xor     eax, esp
+                push    eax
+                lea     eax, [esp+18h+var_C]
+                mov     large fs:0, eax
+                push    8A4h
+                call    sub_101727FD
+                add     esp, 4
+                mov     [esp+18h+var_10], eax
+                xor     esi, esi
+                mov     [esp+18h+var_4], esi
+                cmp     eax, esi
+                jz      short loc_1003FC76
+                mov     ecx, eax
+                call    sub_1003F0F0
+                jmp     short loc_1003FC78
+; ---------------------------------------------------------------------------
+
+loc_1003FC76:                           ; CODE XREF: sub_1003FC30+3B↑j
+                xor     eax, eax
+
+loc_1003FC78:                           ; CODE XREF: sub_1003FC30+44↑j
+                or      ecx, 0FFFFFFFFh
+                mov     [esp+18h+var_4], ecx
+                push    2Bh ; '+'
+                push    20h ; ' '
+                mov     dword_10260A8C, eax
+                mov     dword_10260A80, ecx
+                mov     dword_10260A6C, ecx
+                mov     dword_10260A84, esi
+                mov     dword_10260A70, esi
+                mov     dword_10260A74, esi
+                mov     dword_10260A78, esi
+                mov     dword_10260A7C, esi
+                call    sub_10094120
+                test    eax, eax
+                jnz     short loc_1003FCDD
+                push    esi
+                push    esi
+                push    82000001h
+                call    sub_10027AB0
+                add     esp, 0Ch
+                xor     eax, eax
+                mov     ecx, dword ptr [esp+18h+var_C]
+                mov     large fs:0, ecx
+                pop     ecx
+                pop     esi
+                add     esp, 10h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1003FCDD:                           ; CODE XREF: sub_1003FC30+89↑j
+                mov     ecx, dword_10260A8C
+                call    sub_1003F7E0
+                mov     ecx, dword ptr [esp+18h+var_C]
+                mov     large fs:0, ecx
+                pop     ecx
+                pop     esi
+                add     esp, 10h
+                retn
+; } // starts at 1003FC30
+sub_1003FC30    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1003FD00    proc near               ; CODE XREF: sub_10027940+49↑p
+                mov     ecx, dword_10260A8C
+                test    ecx, ecx
+                jz      short locret_1003FD11
+                mov     eax, [ecx]
+                mov     edx, [eax+24h]
+                jmp     edx
+; ---------------------------------------------------------------------------
+
+locret_1003FD11:                        ; CODE XREF: sub_1003FD00+8↑j
+                retn
+sub_1003FD00    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+set_cursor_0    proc near               ; CODE XREF: set_cursor↑j
+                                        ; sub_100262C0+4↑p ...
+                mov     ecx, dword_10260A8C
+                test    ecx, ecx
+                jnz     short loc_1003FD43
+                push    7F00h
+                push    ecx
+                call    ds:dword_101B0354
+                push    eax
+                call    ds:dword_101B0348
+                mov     eax, 1
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1003FD43:                           ; CODE XREF: set_cursor_0+8↑j
+                cmp     byte ptr [ecx+0A0h], 0
+                jnz     short loc_1003FD6A
+                push    7F00h
+                push    0
+                call    ds:dword_101B0354
+                mov     ecx, dword_10260A8C
+                mov     [ecx+880h], eax
+                jmp     loc_1003FE34
+; ---------------------------------------------------------------------------
+
+loc_1003FD6A:                           ; CODE XREF: set_cursor_0+2A↑j
+                cmp     dword_1025FC94, 0
+                jz      loc_1003FE1B
+                mov     edx, dword_102436C4
+                mov     eax, [edx]
+                sar     eax, 0Ah
+                cmp     eax, 5          ; switch 6 cases
+                ja      short def_1003FD87 ; jumptable 1003FD87 default case
+                jmp     ds:jpt_1003FD87[eax*4] ; switch jump
+; ---------------------------------------------------------------------------
+
+loc_1003FD8E:                           ; CODE XREF: set_cursor_0+67↑j
+                                        ; DATA XREF: .text:jpt_1003FD87↓o
+                mov     dword ptr [ecx+880h], 0 ; jumptable 1003FD87 case 0
+                jmp     loc_1003FE34
+; ---------------------------------------------------------------------------
+
+loc_1003FD9D:                           ; CODE XREF: set_cursor_0+67↑j
+                                        ; DATA XREF: .text:jpt_1003FD87↓o
+                push    7F89h           ; jumptable 1003FD87 case 1
+                push    0
+                call    ds:dword_101B0354
+                mov     ecx, dword_10260A8C
+                mov     [ecx+880h], eax
+                jmp     short loc_1003FE34
+; ---------------------------------------------------------------------------
+
+loc_1003FDB8:                           ; CODE XREF: set_cursor_0+67↑j
+                                        ; DATA XREF: .text:jpt_1003FD87↓o
+                push    7F00h           ; jumptable 1003FD87 case 2
+                jmp     short loc_1003FE20
+; ---------------------------------------------------------------------------
+
+loc_1003FDBF:                           ; CODE XREF: set_cursor_0+67↑j
+                                        ; DATA XREF: .text:jpt_1003FD87↓o
+                push    7F03h           ; jumptable 1003FD87 case 3
+                push    0
+                call    ds:dword_101B0354
+                mov     ecx, dword_10260A8C
+                mov     [ecx+880h], eax
+                jmp     short loc_1003FE34
+; ---------------------------------------------------------------------------
+
+loc_1003FDDA:                           ; CODE XREF: set_cursor_0+67↑j
+                                        ; DATA XREF: .text:jpt_1003FD87↓o
+                push    7F02h           ; jumptable 1003FD87 case 4
+                jmp     short loc_1003FE20
+; ---------------------------------------------------------------------------
+
+loc_1003FDE1:                           ; CODE XREF: set_cursor_0+67↑j
+                                        ; DATA XREF: .text:jpt_1003FD87↓o
+                push    7F01h           ; jumptable 1003FD87 case 5
+                push    0
+                call    ds:dword_101B0354
+                mov     ecx, dword_10260A8C
+                mov     [ecx+880h], eax
+                jmp     short loc_1003FE34
+; ---------------------------------------------------------------------------
+
+def_1003FD87:                           ; CODE XREF: set_cursor_0+65↑j
+                add     eax, 7F7Ch      ; jumptable 1003FD87 default case
+                movzx   edx, ax
+                push    edx
+                push    0
+                call    ds:dword_101B0354
+                mov     ecx, dword_10260A8C
+                mov     [ecx+880h], eax
+                jmp     short loc_1003FE34
+; ---------------------------------------------------------------------------
+
+loc_1003FE1B:                           ; CODE XREF: set_cursor_0+51↑j
+                push    7F89h
+
+loc_1003FE20:                           ; CODE XREF: set_cursor_0+9D↑j
+                                        ; set_cursor_0+BF↑j
+                push    0
+                call    ds:dword_101B0354
+                mov     edx, dword_10260A8C
+                mov     [edx+880h], eax
+
+loc_1003FE34:                           ; CODE XREF: set_cursor_0+45↑j
+                                        ; set_cursor_0+78↑j ...
+                cmp     byte_10208004, 0
+                jnz     short loc_1003FE40
+                xor     eax, eax
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1003FE40:                           ; CODE XREF: set_cursor_0+11B↑j
+                mov     eax, dword_10260A8C
+                cmp     byte ptr [eax+0A0h], 0
+                jz      short loc_1003FE79
+                cmp     byte ptr [eax+364h], 0
+                jz      short loc_1003FE6B
+                cmp     dword_10248460, 0
+                jz      short loc_1003FE79
+                mov     ecx, dword_102436DC
+                cmp     dword ptr [ecx], 0
+                jz      short loc_1003FE79
+
+loc_1003FE6B:                           ; CODE XREF: set_cursor_0+135↑j
+                push    0
+                call    ds:dword_101B0348
+                mov     eax, 1
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1003FE79:                           ; CODE XREF: set_cursor_0+12C↑j
+                                        ; set_cursor_0+13E↑j ...
+                mov     edx, [eax+880h]
+                push    edx
+                call    ds:dword_101B0348
+                mov     eax, 1
+                retn
+set_cursor_0    endp
+
+; ---------------------------------------------------------------------------
+jpt_1003FD87    dd offset loc_1003FD8E  ; DATA XREF: set_cursor_0+67↑r
+                dd offset loc_1003FD9D  ; jump table for switch statement
+                dd offset loc_1003FDB8
+                dd offset loc_1003FDBF
+                dd offset loc_1003FDDA
+                dd offset loc_1003FDE1
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1003FEB0    proc near               ; CODE XREF: sub_1007DD30+2F↓p
+                mov     ecx, dword_10260A8C
+                test    ecx, ecx
+                jz      short locret_1003FEBF
+                jmp     sub_1003F9C0
+; ---------------------------------------------------------------------------
+
+locret_1003FEBF:                        ; CODE XREF: sub_1003FEB0+8↑j
+                retn
+sub_1003FEB0    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1003FEC0    proc near               ; CODE XREF: video_window+BD↑p
+                cmp     dword_10260A8C, 0
+                jz      short locret_1003FEE3
+                mov     eax, dword_10244018
+                push    0FFFFFFF0h
+                push    eax
+                call    ds:dword_101B035C
+                mov     ecx, dword_10260A8C
+                mov     [ecx+0E4h], eax
+
+locret_1003FEE3:                        ; CODE XREF: sub_1003FEC0+7↑j
+                retn
+sub_1003FEC0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1003FEF0    proc near               ; CODE XREF: sub_10041E20:loc_10041EC0↓p
+                                        ; sub_10041EE0↓p
+                mov     eax, dword_10260A8C
+                mov     eax, [eax+208h]
+                mov     ecx, [eax]
+                mov     edx, [ecx+10h]
+                push    eax
+                call    edx
+                cmp     dword_10260A84, 0
+                mov     dword_10260A6C, eax
+                jnz     short locret_1003FF2C
+                mov     dword_10260A84, eax
+                mov     dword_10260A80, eax
+                shr     eax, 14h
+                push    eax
+                push    offset aVideoMemoryFou ; "\nVideo memory found: %d MB"
+                call    sub_10025390
+                add     esp, 8
+
+locret_1003FF2C:                        ; CODE XREF: sub_1003FEF0+1F↑j
+                retn
+sub_1003FEF0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1003FF30    proc near               ; CODE XREF: video_border+CD↑p
+                                        ; sub_10040020+6↓p ...
+
+var_80          = dword ptr -80h
+var_7C          = dword ptr -7Ch
+var_78          = dword ptr -78h
+var_74          = word ptr -74h
+var_72          = word ptr -72h
+var_70          = dword ptr -70h
+var_54          = byte ptr -54h
+var_44          = byte ptr -44h
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+
+                sub     esp, 80h
+                mov     eax, dword_10235D3C
+                xor     eax, esp
+                mov     [esp+80h+var_4], eax
+                mov     ecx, dword_10244018
+                push    esi
+                mov     esi, [esp+84h+arg_0]
+                push    edi
+                lea     eax, [esp+88h+var_44]
+                push    eax
+                push    ecx
+                call    ds:dword_101B0368
+                lea     edx, [esp+88h+var_54]
+                mov     edi, eax
+                mov     eax, dword_10244018
+                push    edx
+                push    eax
+                call    ds:dword_101B03C4
+                push    4
+                call    ds:dword_101B008C
+                push    eax
+                lea     ecx, [esp+8Ch+var_54]
+                push    ecx
+                push    edi
+                call    ds:dword_101B0344
+                test    esi, esi
+                jz      short loc_1003FFF7
+                push    2Ch ; ','
+                lea     edx, [esp+8Ch+var_80]
+                push    0
+                push    edx
+                call    sub_10172B80
+                mov     ecx, [esi+10h]
+                mov     eax, [esi+0Ch]
+                add     esp, 0Ch
+                neg     ecx
+                push    0
+                mov     [esp+8Ch+var_78], ecx
+                mov     cx, [esi+14h]
+                add     cx, cx
+                mov     edx, 1
+                mov     [esp+8Ch+var_74], dx
+                add     cx, cx
+                lea     edx, [esp+8Ch+var_80]
+                push    edx
+                mov     edx, [esi+1Ch]
+                push    edx
+                add     cx, cx
+                mov     [esp+94h+var_72], cx
+                mov     ecx, [esi+10h]
+                push    ecx
+                push    0
+                push    0
+                push    0
+                push    ecx
+                push    eax
+                push    0
+                push    0
+                push    edi
+                mov     [esp+0B8h+var_80], 28h ; '('
+                mov     [esp+0B8h+var_7C], eax
+                mov     [esp+0B8h+var_70], 0
+                call    ds:dword_101B0070
+
+loc_1003FFF7:                           ; CODE XREF: sub_1003FF30+56↑j
+                mov     ecx, dword_10244018
+                lea     eax, [esp+88h+var_44]
+                push    eax
+                push    ecx
+                call    ds:dword_101B036C
+                mov     ecx, [esp+88h+var_4]
+                pop     edi
+                pop     esi
+                xor     ecx, esp
+                call    sub_101725C0
+                add     esp, 80h
+                retn
+sub_1003FF30    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040020    proc near               ; CODE XREF: sub_10041E20+A5↓p
+
+var_8           = dword ptr -8
+
+                mov     eax, dword_10243F64
+                push    eax
+                call    sub_1003FF30
+                mov     eax, dword_10260A8C
+                add     esp, 4
+                test    eax, eax
+                jz      locret_100400C9
+                mov     eax, [eax+208h]
+                fld1
+                mov     ecx, [eax]
+                mov     edx, [ecx+0ACh]
+                push    0
+                push    ecx
+                fstp    [esp+8+var_8]
+                push    0
+                push    1
+                push    0
+                push    0
+                push    eax
+                call    edx
+                mov     ecx, dword_10260A8C
+                call    sub_1003F9C0
+                fld1
+                mov     eax, dword_10260A8C
+                mov     eax, [eax+208h]
+                mov     ecx, [eax]
+                mov     edx, [ecx+0ACh]
+                push    0
+                push    ecx
+                fstp    [esp+8+var_8]
+                push    0
+                push    1
+                push    0
+                push    0
+                push    eax
+                call    edx
+                mov     ecx, dword_10260A8C
+                call    sub_1003F9C0
+                fld1
+                mov     eax, dword_10260A8C
+                mov     eax, [eax+208h]
+                mov     ecx, [eax]
+                mov     edx, [ecx+0ACh]
+                push    0
+                push    ecx
+                fstp    [esp+8+var_8]
+                push    0
+                push    1
+                push    0
+                push    0
+                push    eax
+                call    edx
+                mov     ecx, dword_10260A8C
+                jmp     sub_1003F9C0
+; ---------------------------------------------------------------------------
+
+locret_100400C9:                        ; CODE XREF: sub_10040020+15↑j
+                retn
+sub_10040020    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_100400D0    proc near               ; CODE XREF: sub_10040240+3↓p
+                                        ; sub_100405C0+1↓p ...
+                cmp     dword_10262B98, 0
+                jnz     short loc_100400DC
+                xor     eax, eax
+                retn
+; ---------------------------------------------------------------------------
+
+loc_100400DC:                           ; CODE XREF: sub_100400D0+7↑j
+                mov     eax, dword_10260A8C
+                cmp     dword ptr [eax+208h], 0
+                jnz     short loc_100400EF
+                call    sub_1008D200
+
+loc_100400EF:                           ; CODE XREF: sub_100400D0+18↑j
+                mov     eax, 1
+                retn
+sub_100400D0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040100    proc near               ; CODE XREF: sub_1008CDC0+33↓p
+                                        ; sub_1008CDC0+6B↓p ...
+
+var_28          = dword ptr -28h
+var_24          = dword ptr -24h
+var_20          = dword ptr -20h
+var_18          = dword ptr -18h
+var_14          = dword ptr -14h
+var_10          = dword ptr -10h
+var_C           = dword ptr -0Ch
+var_8           = dword ptr -8
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, dword_10260A8C
+                sub     esp, 28h
+                test    eax, eax
+                jnz     short loc_10040110
+                add     esp, 28h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_10040110:                           ; CODE XREF: sub_10040100+A↑j
+                cmp     dword_10237EE8, 0
+                push    ebx
+                push    ebp
+                push    esi
+                push    edi
+                jz      loc_100401C5
+                lea     edx, [esp+38h+var_28]
+                push    edx
+                mov     edx, dword_10262C44
+                mov     [esp+3Ch+var_28], 0Ch
+                mov     [esp+3Ch+var_24], 16h
+                mov     [esp+3Ch+var_20], 1
+                mov     eax, [eax+204h]
+                mov     ecx, [eax]
+                push    edx
+                push    eax
+                mov     eax, [ecx+44h]
+                call    eax
+                mov     edi, eax
+                xor     esi, esi
+                test    edi, edi
+                jbe     short loc_100401BB
+                mov     ebx, [esp+38h+arg_0]
+                lea     ebp, [esi+18h]
+
+loc_10040162:                           ; CODE XREF: sub_10040100+B9↓j
+                mov     ecx, dword_10260A8C
+                xor     eax, eax
+                mov     [esp+38h+var_14], eax
+                mov     [esp+38h+var_10], eax
+                mov     [esp+38h+var_C], eax
+                mov     [esp+38h+var_8], eax
+                mov     [esp+38h+var_4], eax
+                mov     [esp+38h+var_18], ebp
+                mov     eax, [ecx+204h]
+                mov     edx, [eax]
+                mov     edx, [edx+48h]
+                lea     ecx, [esp+38h+var_18]
+                push    ecx
+                push    esi
+                lea     ecx, [esp+40h+var_28]
+                push    ecx
+                mov     ecx, dword_10262C44
+                push    ecx
+                push    eax
+                call    edx
+                cmp     [esp+38h+var_14], ebx
+                jnz     short loc_100401B6
+                mov     eax, [esp+38h+arg_4]
+                cmp     [esp+38h+var_10], eax
+                jz      loc_1004022E
+
+loc_100401B6:                           ; CODE XREF: sub_10040100+A6↑j
+                inc     esi
+                cmp     esi, edi
+                jb      short loc_10040162
+
+loc_100401BB:                           ; CODE XREF: sub_10040100+59↑j
+                                        ; sub_10040100+E2↓j
+                pop     edi
+                pop     esi
+                pop     ebp
+                xor     eax, eax
+                pop     ebx
+                add     esp, 28h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_100401C5:                           ; CODE XREF: sub_10040100+1B↑j
+                mov     eax, [eax+204h]
+                mov     edx, dword_10262C44
+                mov     ecx, [eax]
+                push    16h
+                push    edx
+                push    eax
+                mov     eax, [ecx+18h]
+                call    eax
+                mov     edi, eax
+                xor     esi, esi
+                test    edi, edi
+                jbe     short loc_100401BB
+                mov     ebp, [esp+38h+arg_4]
+                mov     ebx, [esp+38h+arg_0]
+                lea     esp, [esp+0]
+
+loc_100401F0:                           ; CODE XREF: sub_10040100+122↓j
+                mov     ecx, dword_10260A8C
+                mov     eax, [ecx+204h]
+                mov     edx, [eax]
+                mov     edx, [edx+1Ch]
+                lea     ecx, [esp+38h+var_28]
+                push    ecx
+                mov     ecx, dword_10262C44
+                push    esi
+                push    16h
+                push    ecx
+                push    eax
+                call    edx
+                cmp     [esp+38h+var_28], ebx
+                jnz     short loc_1004021F
+                cmp     [esp+38h+var_24], ebp
+                jz      short loc_1004022E
+
+loc_1004021F:                           ; CODE XREF: sub_10040100+117↑j
+                inc     esi
+                cmp     esi, edi
+                jb      short loc_100401F0
+                pop     edi
+                pop     esi
+                pop     ebp
+                xor     eax, eax
+                pop     ebx
+                add     esp, 28h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1004022E:                           ; CODE XREF: sub_10040100+B0↑j
+                                        ; sub_10040100+11D↑j
+                pop     edi
+                pop     esi
+                pop     ebp
+                mov     eax, 1
+                pop     ebx
+                add     esp, 28h
+                retn
+sub_10040100    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040240    proc near               ; CODE XREF: sub_1008D030+4C↓p
+
+var_18          = dword ptr -18h
+var_14          = byte ptr -14h
+var_10          = dword ptr -10h
+var_C           = dword ptr -0Ch
+var_8           = dword ptr -8
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                sub     esp, 18h
+                call    sub_100400D0
+                test    eax, eax
+                jnz     short loc_10040250
+                add     esp, 18h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_10040250:                           ; CODE XREF: sub_10040240+A↑j
+                mov     eax, dword_10260A8C
+                mov     ecx, dword_10244018
+                mov     [eax+1F4h], ecx
+                cmp     dword_10237EE8, 0
+                jnz     short loc_10040274
+                call    sub_10090B70
+                call    sub_10021140
+
+loc_10040274:                           ; CODE XREF: sub_10040240+28↑j
+                mov     edx, [esp+18h+arg_4]
+                mov     eax, [esp+18h+arg_0]
+                mov     ecx, dword_10260A8C
+                push    esi
+                mov     esi, [esp+1Ch+arg_8]
+                push    esi
+                push    edx
+                push    eax
+                call    sub_1003FAC0
+                mov     dword_10260A68, eax
+                test    esi, esi
+                jz      short loc_1004029D
+                call    sub_1003A610
+
+loc_1004029D:                           ; CODE XREF: sub_10040240+56↑j
+                mov     eax, dword_10260A8C
+                mov     ecx, [eax+208h]
+                lea     edx, [eax+20Ch]
+                mov     dword_10244014, ecx
+                mov     dword_1024401C, edx
+                mov     eax, [eax+1F4h]
+                mov     dword_10244018, eax
+                test    eax, eax
+                jz      short loc_10040325
+                mov     esi, ds:dword_101B0390
+                push    0
+                call    esi ; dword_101B0390
+                mov     ecx, dword_10244018
+                lea     eax, [esp+1Ch+var_10]
+                push    eax
+                push    ecx
+                mov     [esp+24h+var_18], 0
+                mov     dword ptr [esp+24h+var_14], 0
+                call    ds:dword_101B03C4
+                mov     eax, dword_10244018
+                lea     edx, [esp+1Ch+var_18]
+                push    edx
+                push    eax
+                call    ds:dword_101B038C
+                mov     ecx, dword ptr [esp+1Ch+var_14]
+                add     [esp+1Ch+var_4], ecx
+                mov     eax, [esp+1Ch+var_18]
+                add     [esp+1Ch+var_8], eax
+                mov     [esp+1Ch+var_C], ecx
+                lea     ecx, [esp+1Ch+var_10]
+                push    ecx
+                mov     [esp+20h+var_10], eax
+                call    esi ; dword_101B0390
+
+loc_10040325:                           ; CODE XREF: sub_10040240+87↑j
+                xor     eax, eax
+                cmp     dword_10260A68, eax
+                pop     esi
+                setnl   al
+                add     esp, 18h
+                retn
+sub_10040240    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; START OF FUNCTION CHUNK FOR sub_1008CEA0
+
+loc_10040340:                           ; CODE XREF: sub_1008CEA0+69↓j
+                mov     eax, [esp+arg_0]
+                mov     ecx, dword_10260A8C
+                push    eax
+                call    sub_1003F8C0
+                xor     eax, eax
+                retn
+; END OF FUNCTION CHUNK FOR sub_1008CEA0
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+draw_begin_0    proc near               ; CODE XREF: draw_begin↑j
+                                        ; sub_100430E0:loc_100431A6↓p ...
+                mov     ecx, dword_10260A8C
+                test    ecx, ecx
+                jz      short loc_1004037F
+                call    sub_1003F3D0
+                test    eax, eax
+                jz      short loc_1004037F
+                mov     eax, dword_10260A8C
+                mov     eax, [eax+208h]
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1004037F:                           ; CODE XREF: draw_begin_0+8↑j
+                                        ; draw_begin_0+11↑j
+                xor     eax, eax
+                retn
+draw_begin_0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040390    proc near               ; CODE XREF: sub_100436B0+5↓p
+                                        ; sub_10074250+33↓j ...
+                mov     ecx, dword_10260A8C
+                jmp     sub_1003F420
+sub_10040390    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_100403A0    proc near               ; CODE XREF: sub_1001C790+2A↑p
+                                        ; sub_10026460+183↑p
+
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+arg_C           = dword ptr  10h
+
+                call    sub_1003AF70
+                mov     ecx, dword_10260A8C
+                test    ecx, ecx
+                jz      short loc_100403DF
+                cmp     dword ptr [ecx+208h], 0
+                jz      short loc_100403DF
+                call    sub_1003F450
+                mov     eax, dword_10260A8C
+                cmp     byte ptr [eax+364h], 0
+                mov     eax, [eax+208h]
+                mov     ecx, [eax]
+                mov     edx, [ecx+50h]
+                jnz     short loc_100403DA
+                push    1
+                jmp     short loc_100403DC
+; ---------------------------------------------------------------------------
+
+loc_100403DA:                           ; CODE XREF: sub_100403A0+34↑j
+                push    0
+
+loc_100403DC:                           ; CODE XREF: sub_100403A0+38↑j
+                push    eax
+                call    edx
+
+loc_100403DF:                           ; CODE XREF: sub_100403A0+D↑j
+                                        ; sub_100403A0+16↑j
+                mov     eax, [esp+arg_C]
+                mov     ecx, [esp+arg_8]
+                mov     edx, [esp+arg_4]
+                push    esi
+                or      eax, 52000h
+                push    eax
+                mov     eax, dword_10244018
+                push    ecx
+                push    edx
+                push    eax
+                call    ds:dword_101B03D8
+                mov     ecx, dword_10260A8C
+                mov     esi, eax
+                test    ecx, ecx
+                jz      short loc_10040411
+                call    sub_1003F470
+
+loc_10040411:                           ; CODE XREF: sub_100403A0+6A↑j
+                call    sub_1003AFA0
+                mov     eax, esi
+                pop     esi
+                retn
+sub_100403A0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040420    proc near               ; CODE XREF: sub_10040490+1D↓p
+                                        ; sub_10042040+5CA↓p ...
+                cmp     dword_1025FC94, 0
+                jz      short locret_1004048F
+                mov     eax, [ecx+20h]
+                push    esi
+                test    eax, 4000h
+                jz      short loc_1004043C
+                mov     esi, dword_102437C0
+                jmp     short loc_1004045E
+; ---------------------------------------------------------------------------
+
+loc_1004043C:                           ; CODE XREF: sub_10040420+12↑j
+                test    eax, 10000h
+                jz      short loc_1004044B
+                mov     esi, dword_102437C8
+                jmp     short loc_1004045E
+; ---------------------------------------------------------------------------
+
+loc_1004044B:                           ; CODE XREF: sub_10040420+21↑j
+                mov     esi, dword_102437BC
+                test    eax, offset __ImageBase
+                jnz     short loc_1004045E
+                mov     esi, dword_102437C4
+
+loc_1004045E:                           ; CODE XREF: sub_10040420+1A↑j
+                                        ; sub_10040420+29↑j ...
+                mov     eax, [ecx+48h]
+                imul    eax, [ecx+44h]
+                push    edi
+                mov     edi, [ecx+4Ch]
+                test    edi, edi
+                jz      short loc_1004047F
+                imul    eax, edi
+                imul    eax, edx
+                cdq
+                idiv    dword_1022C374
+                pop     edi
+                add     [esi], eax
+                pop     esi
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1004047F:                           ; CODE XREF: sub_10040420+4B↑j
+                sar     eax, 1
+                imul    eax, edx
+                cdq
+                idiv    dword_1022C374
+                pop     edi
+                add     [esi], eax
+                pop     esi
+
+locret_1004048F:                        ; CODE XREF: sub_10040420+7↑j
+                retn
+sub_10040420    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040490    proc near               ; CODE XREF: bmap_purge+8↑p
+                                        ; sub_10020BB0+41A↑p ...
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                test    esi, esi
+                jz      short loc_100404CF
+                mov     eax, [esp+4+arg_4]
+                test    [esi+20h], eax
+                jnz     short loc_100404CF
+                cmp     dword ptr [esi+24h], 0
+                jz      short loc_100404CF
+                or      edx, 0FFFFFFFFh
+                mov     ecx, esi
+                call    sub_10040420
+                mov     eax, [esi+24h]
+                test    eax, eax
+                jz      short loc_100404C8
+                mov     ecx, [eax]
+                mov     edx, [ecx+8]
+                push    eax
+                call    edx
+                mov     dword ptr [esi+24h], 0
+
+loc_100404C8:                           ; CODE XREF: sub_10040490+27↑j
+                and     dword ptr [esi+20h], 0FF9D6FFFh
+
+loc_100404CF:                           ; CODE XREF: sub_10040490+7↑j
+                                        ; sub_10040490+10↑j ...
+                pop     esi
+                retn
+sub_10040490    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_100404E0    proc near               ; CODE XREF: bmap_lock+17↑p
+                                        ; sub_1001D7C0+55↑p
+
+var_8           = byte ptr -8
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+
+                sub     esp, 8
+                push    esi
+                mov     esi, [esp+0Ch+arg_0]
+                mov     eax, [esi+60h]
+                test    eax, eax
+                jnz     short loc_1004054A
+                test    dword ptr [esi+20h], 4000000h
+                jz      short loc_10040512
+                mov     eax, [esi+1Ch]
+                test    eax, eax
+                jz      short loc_10040548
+                mov     ecx, [eax]
+                push    0
+                push    0
+                lea     edx, [esp+14h+var_8]
+                push    edx
+                push    eax
+                mov     eax, [ecx+34h]
+                call    eax
+                jmp     short loc_1004052C
+; ---------------------------------------------------------------------------
+
+loc_10040512:                           ; CODE XREF: sub_100404E0+16↑j
+                mov     eax, [esi+24h]
+                test    eax, eax
+                jz      short loc_10040548
+                mov     ecx, [eax]
+                push    0
+                push    0
+                lea     edx, [esp+14h+var_8]
+                push    edx
+                push    0
+                push    eax
+                mov     eax, [ecx+4Ch]
+                call    eax
+
+loc_1004052C:                           ; CODE XREF: sub_100404E0+30↑j
+                mov     dword_10260A68, eax
+                test    eax, eax
+                jnz     short loc_10040548
+                mov     ecx, dword ptr [esp+0Ch+var_8]
+                mov     eax, [esp+0Ch+var_4]
+                mov     [esi+54h], ecx
+                mov     [esi+60h], eax
+                pop     esi
+                add     esp, 8
+                retn
+; ---------------------------------------------------------------------------
+
+loc_10040548:                           ; CODE XREF: sub_100404E0+1D↑j
+                                        ; sub_100404E0+37↑j ...
+                xor     eax, eax
+
+loc_1004054A:                           ; CODE XREF: sub_100404E0+D↑j
+                pop     esi
+                add     esp, 8
+                retn
+sub_100404E0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040550    proc near               ; CODE XREF: bmap_unlock+5↑p
+                                        ; sub_1001D7C0+B1↑p
+
+arg_0           = dword ptr  4
+
+                mov     eax, [esp+arg_0]
+                mov     ecx, [eax+24h]
+                test    ecx, ecx
+                jz      short locret_10040587
+                cmp     dword ptr [eax+60h], 0
+                jz      short locret_10040587
+                test    dword ptr [eax+20h], 4000000h
+                mov     dword ptr [eax+60h], 0
+                jz      short loc_1004057D
+                mov     eax, [eax+1Ch]
+                mov     ecx, [eax]
+                mov     edx, [ecx+38h]
+                push    eax
+                call    edx
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1004057D:                           ; CODE XREF: sub_10040550+1F↑j
+                mov     eax, [ecx]
+                push    0
+                push    ecx
+                mov     ecx, [eax+50h]
+                call    ecx
+
+locret_10040587:                        ; CODE XREF: sub_10040550+9↑j
+                                        ; sub_10040550+F↑j
+                retn
+sub_10040550    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040590    proc near               ; CODE XREF: sub_10042040+34E↓p
+                                        ; sub_10042040+35E↓p ...
+
+arg_0           = dword ptr  4
+
+                mov     eax, [esp+arg_0]
+                test    eax, eax
+                jnz     short loc_1004059E
+                mov     eax, 1
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1004059E:                           ; CODE XREF: sub_10040590+6↑j
+                dec     eax
+                xor     ecx, ecx
+                sar     eax, 1
+                jz      short loc_100405AA
+
+loc_100405A5:                           ; CODE XREF: sub_10040590+18↓j
+                inc     ecx
+                sar     eax, 1
+                jnz     short loc_100405A5
+
+loc_100405AA:                           ; CODE XREF: sub_10040590+13↑j
+                inc     ecx
+                mov     eax, 1
+                shl     eax, cl
+                retn
+sub_10040590    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_100405C0    proc near               ; CODE XREF: sub_100707D0:loc_10070B98↓p
+                                        ; sub_10083580+A2↓p
+
+var_4           = byte ptr -4
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                push    ecx
+                call    sub_100400D0
+                test    eax, eax
+                jz      loc_1004064F
+                mov     edx, [esp+4+arg_0]
+                test    edx, edx
+                jz      short loc_1004064F
+                mov     ecx, [esp+4+arg_4]
+                test    ecx, ecx
+                jz      short loc_1004064F
+                mov     eax, 1
+                cmp     dword_10237EB4, eax
+                jnz     short loc_100405FF
+                mov     eax, [esp+4+arg_8]
+                neg     eax
+                sbb     eax, eax
+                and     eax, 220h
+                add     eax, 220h
+                jmp     short loc_1004060F
+; ---------------------------------------------------------------------------
+
+loc_100405FF:                           ; CODE XREF: sub_100405C0+29↑j
+                cmp     [esp+4+arg_8], eax
+                mov     eax, 0CC0h
+                jz      short loc_1004060F
+                mov     eax, 880h
+
+loc_1004060F:                           ; CODE XREF: sub_100405C0+3D↑j
+                                        ; sub_100405C0+48↑j
+                push    esi
+                lea     esi, [esp+8+var_4]
+                push    esi
+                mov     esi, dword_10244014
+                push    esi
+                push    offset unk_101B8EB0
+                push    eax
+                push    ecx
+                push    edx
+                call    sub_10094126
+                cmp     dword ptr [esp+8+var_4], 0
+                mov     dword_10260A68, eax
+                pop     esi
+                jnz     short loc_1004064A
+                push    0
+                push    offset byte_101B098F
+                push    51Ch
+                call    sub_10027AB0
+                add     esp, 0Ch
+
+loc_1004064A:                           ; CODE XREF: sub_100405C0+74↑j
+                mov     eax, dword ptr [esp+4+var_4]
+                pop     ecx
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1004064F:                           ; CODE XREF: sub_100405C0+8↑j
+                                        ; sub_100405C0+14↑j ...
+                xor     eax, eax
+                pop     ecx
+                retn
+sub_100405C0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040660    proc near               ; CODE XREF: sub_100714C0+13↓p
+                mov     eax, dword_10260A8C
+                mov     eax, [eax+894h]
+                retn
+sub_10040660    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040670    proc near               ; CODE XREF: sub_10041F40+77↓p
+                                        ; sub_100436B0+1AE↓p ...
+
+arg_0           = dword ptr  4
+
+                mov     eax, [esp+arg_0]
+                test    eax, eax
+                jz      short loc_10040685
+                mov     ecx, [eax]
+                mov     edx, [ecx+30h]
+                push    offset unk_10260ABC
+                push    eax
+                call    edx
+
+loc_10040685:                           ; CODE XREF: sub_10040670+6↑j
+                mov     eax, offset unk_10260ABC
+                retn
+sub_10040670    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040690    proc near               ; CODE XREF: bmap_format+F↑p
+                                        ; sub_10044080+128↓p
+
+var_20          = byte ptr -20h
+var_8           = dword ptr -8
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+
+                sub     esp, 20h
+                push    esi
+                mov     esi, [esp+24h+arg_0]
+                test    esi, esi
+                jz      short loc_100406DF
+                mov     eax, [esi+24h]
+                test    eax, eax
+                jz      short loc_100406DF
+                mov     ecx, [eax]
+                lea     edx, [esp+24h+var_20]
+                push    edx
+                push    0
+                push    eax
+                mov     eax, [ecx+44h]
+                call    eax
+                mov     ecx, dword ptr [esp+24h+var_20]
+                push    ecx
+                mov     dword_10260A68, eax
+                call    sub_1003F6D0
+                mov     edx, [esp+28h+var_8]
+                mov     [esi+4Ch], eax
+                mov     eax, [esp+28h+var_4]
+                add     esp, 4
+                mov     [esi+48h], eax
+                mov     [esi+5Ch], ecx
+                mov     [esi+44h], edx
+                mov     eax, ecx
+                pop     esi
+                add     esp, 20h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_100406DF:                           ; CODE XREF: sub_10040690+A↑j
+                                        ; sub_10040690+11↑j
+                xor     eax, eax
+                pop     esi
+                add     esp, 20h
+                retn
+sub_10040690    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_100406F0    proc near               ; CODE XREF: sub_10042040+78E↓p
+
+var_28          = dword ptr -28h
+var_24          = dword ptr -24h
+var_20          = byte ptr -20h
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                sub     esp, 28h
+                push    ebx
+                push    ebp
+                push    esi
+                mov     esi, [esp+34h+arg_0]
+                push    edi
+                mov     edi, [esp+38h+arg_4]
+                mov     eax, [edi+24h]
+                mov     ecx, [eax]
+                lea     edx, [esp+38h+var_20]
+                push    edx
+                push    esi
+                push    eax
+                mov     eax, [ecx+44h]
+                call    eax
+                push    0
+                push    0
+                mov     dword_10260A68, eax
+                mov     eax, [edi+24h]
+                mov     ecx, [eax]
+                lea     edx, [esp+40h+var_28]
+                push    edx
+                push    esi
+                push    eax
+                mov     eax, [ecx+4Ch]
+                call    eax
+                mov     dword_10260A68, eax
+                mov     ebx, [edi+0Ch]
+                mov     ebp, [edi+10h]
+                mov     ecx, esi
+                sar     ebx, cl
+                sar     ebp, cl
+                test    eax, eax
+                jnz     loc_10040888
+                mov     eax, dword ptr [esp+38h+var_20]
+                cmp     eax, 19h
+                jnz     short loc_100407B1
+                test    esi, esi
+                jnz     short loc_10040760
+                mov     ecx, [esp+38h+var_24]
+                mov     di, [ecx]
+                mov     word_10260AE4, di
+                jmp     short loc_10040767
+; ---------------------------------------------------------------------------
+
+loc_10040760:                           ; CODE XREF: sub_100406F0+5E↑j
+                mov     di, word_10260AE4
+
+loc_10040767:                           ; CODE XREF: sub_100406F0+6E↑j
+                xor     edx, edx
+                test    ebp, ebp
+                jbe     loc_10040878
+
+loc_10040771:                           ; CODE XREF: sub_100406F0+BA↓j
+                mov     eax, [esp+38h+var_28]
+                imul    eax, edx
+                add     eax, [esp+38h+var_24]
+                test    ebx, ebx
+                jbe     short loc_100407A7
+                mov     esi, ebx
+
+loc_10040782:                           ; CODE XREF: sub_100406F0+B1↓j
+                movzx   ecx, word ptr [eax]
+                cmp     cx, di
+                jz      short loc_10040792
+                or      ecx, 8000h
+                jmp     short loc_10040798
+; ---------------------------------------------------------------------------
+
+loc_10040792:                           ; CODE XREF: sub_100406F0+98↑j
+                and     ecx, 7FFFh
+
+loc_10040798:                           ; CODE XREF: sub_100406F0+A0↑j
+                mov     [eax], cx
+                add     eax, 2
+                sub     esi, 1
+                jnz     short loc_10040782
+                mov     esi, [esp+38h+arg_0]
+
+loc_100407A7:                           ; CODE XREF: sub_100406F0+8E↑j
+                inc     edx
+                cmp     edx, ebp
+                jb      short loc_10040771
+                jmp     loc_10040878
+; ---------------------------------------------------------------------------
+
+loc_100407B1:                           ; CODE XREF: sub_100406F0+5A↑j
+                cmp     eax, 1Ah
+                jnz     short loc_1004081D
+                test    esi, esi
+                jnz     short loc_100407CA
+                mov     edx, [esp+38h+var_24]
+                mov     di, [edx]
+                mov     word_10260AE0, di
+                jmp     short loc_100407D1
+; ---------------------------------------------------------------------------
+
+loc_100407CA:                           ; CODE XREF: sub_100406F0+C8↑j
+                mov     di, word_10260AE0
+
+loc_100407D1:                           ; CODE XREF: sub_100406F0+D8↑j
+                xor     edx, edx
+                test    ebp, ebp
+                jbe     loc_10040878
+                jmp     short loc_100407E0
+; ---------------------------------------------------------------------------
+                align 10h
+
+loc_100407E0:                           ; CODE XREF: sub_100406F0+EB↑j
+                                        ; sub_100406F0+129↓j
+                mov     eax, edx
+                imul    eax, [esp+38h+var_28]
+                add     eax, [esp+38h+var_24]
+                test    ebx, ebx
+                jbe     short loc_10040816
+                mov     esi, ebx
+
+loc_100407F1:                           ; CODE XREF: sub_100406F0+120↓j
+                movzx   ecx, word ptr [eax]
+                cmp     cx, di
+                jz      short loc_10040801
+                or      ecx, 0F000h
+                jmp     short loc_10040807
+; ---------------------------------------------------------------------------
+
+loc_10040801:                           ; CODE XREF: sub_100406F0+107↑j
+                and     ecx, 0FFFh
+
+loc_10040807:                           ; CODE XREF: sub_100406F0+10F↑j
+                mov     [eax], cx
+                add     eax, 2
+                sub     esi, 1
+                jnz     short loc_100407F1
+                mov     esi, [esp+38h+arg_0]
+
+loc_10040816:                           ; CODE XREF: sub_100406F0+FD↑j
+                inc     edx
+                cmp     edx, ebp
+                jb      short loc_100407E0
+                jmp     short loc_10040878
+; ---------------------------------------------------------------------------
+
+loc_1004081D:                           ; CODE XREF: sub_100406F0+C4↑j
+                cmp     eax, 15h
+                jnz     short loc_10040878
+                test    esi, esi
+                jnz     short loc_10040834
+                mov     eax, [esp+38h+var_24]
+                mov     edi, [eax]
+                mov     dword_10260ADC, edi
+                jmp     short loc_1004083A
+; ---------------------------------------------------------------------------
+
+loc_10040834:                           ; CODE XREF: sub_100406F0+134↑j
+                mov     edi, dword_10260ADC
+
+loc_1004083A:                           ; CODE XREF: sub_100406F0+142↑j
+                xor     edx, edx
+                test    ebp, ebp
+                jbe     short loc_10040878
+
+loc_10040840:                           ; CODE XREF: sub_100406F0+186↓j
+                mov     eax, edx
+                imul    eax, [esp+38h+var_28]
+                add     eax, [esp+38h+var_24]
+                test    ebx, ebx
+                jbe     short loc_10040873
+                mov     esi, ebx
+
+loc_10040851:                           ; CODE XREF: sub_100406F0+17D↓j
+                mov     ecx, [eax]
+                cmp     ecx, edi
+                jz      short loc_1004085F
+                or      ecx, 0FF000000h
+                jmp     short loc_10040865
+; ---------------------------------------------------------------------------
+
+loc_1004085F:                           ; CODE XREF: sub_100406F0+165↑j
+                and     ecx, 0FFFFFFh
+
+loc_10040865:                           ; CODE XREF: sub_100406F0+16D↑j
+                mov     [eax], ecx
+                add     eax, 4
+                sub     esi, 1
+                jnz     short loc_10040851
+                mov     esi, [esp+38h+arg_0]
+
+loc_10040873:                           ; CODE XREF: sub_100406F0+15D↑j
+                inc     edx
+                cmp     edx, ebp
+                jb      short loc_10040840
+
+loc_10040878:                           ; CODE XREF: sub_100406F0+7B↑j
+                                        ; sub_100406F0+BC↑j ...
+                mov     ecx, [esp+38h+arg_4]
+                mov     eax, [ecx+24h]
+                mov     edx, [eax]
+                push    esi
+                push    eax
+                mov     eax, [edx+50h]
+                call    eax
+
+loc_10040888:                           ; CODE XREF: sub_100406F0+4D↑j
+                pop     edi
+                pop     esi
+                pop     ebp
+                pop     ebx
+                add     esp, 28h
+                retn
+sub_100406F0    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040890    proc near               ; CODE XREF: sub_10040C90+C8↓p
+                                        ; sub_10040C90+DD↓p
+                mov     eax, 1
+                cmp     ecx, 80000000h
+                jb      short loc_100408A3
+                mov     eax, 80000000h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_100408A3:                           ; CODE XREF: sub_10040890+B↑j
+                cmp     ecx, 1
+                jbe     short locret_100408AE
+
+loc_100408A8:                           ; CODE XREF: sub_10040890+1C↓j
+                add     eax, eax
+                cmp     eax, ecx
+                jb      short loc_100408A8
+
+locret_100408AE:                        ; CODE XREF: sub_10040890+16↑j
+                retn
+sub_10040890    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_100408B0    proc near               ; CODE XREF: sub_10040C90+20B↓p
+                xor     ecx, ecx
+
+loc_100408B2:                           ; CODE XREF: sub_100408B0+F↓j
+                cmp     ds:dword_101B954C[ecx*8], eax
+                jz      short loc_100408C2
+                inc     ecx
+                cmp     ecx, 5
+                jb      short loc_100408B2
+                retn
+; ---------------------------------------------------------------------------
+
+loc_100408C2:                           ; CODE XREF: sub_100408B0+9↑j
+                mov     eax, ds:dword_101B9550[ecx*8]
+                retn
+sub_100408B0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+                mov     eax, [esp+4]
+                fld     dword ptr [eax+4]
+                mov     ecx, [esp+8]
+                fmul    ds:dbl_101B9588
+                fld     dword ptr [eax]
+                fmul    ds:dbl_101B9580
+                faddp   st(1), st
+                fld     dword ptr [eax+8]
+                fmul    ds:dbl_101B9578
+                faddp   st(1), st
+                fstp    dword ptr [ecx]
+                fld     dword ptr [eax+0Ch]
+                fstp    dword ptr [ecx+0Ch]
+                retn
+; ---------------------------------------------------------------------------
+                align 10h
+                mov     eax, [esp+4]
+                fld     dword ptr [eax]
+                mov     ecx, [esp+8]
+                fstp    dword ptr [ecx]
+                fld     dword ptr [eax]
+                fstp    dword ptr [ecx+4]
+                fld     dword ptr [eax]
+                fstp    dword ptr [ecx+8]
+                fld     dword ptr [eax+0Ch]
+                fstp    dword ptr [ecx+0Ch]
+                retn
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040920    proc near
+
+var_8           = qword ptr -8
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                sub     esp, 8
+                mov     eax, [esp+8+arg_0]
+                fnstcw  word ptr [esp+8+arg_0]
+                fld     dword ptr [eax]
+                mov     ecx, [esp+8+arg_8]
+                movzx   eax, word ptr [esp+8+arg_0]
+                fld     ds:dbl_101B89B0
+                fmul    st(1), st
+                or      eax, 0C00h
+                fxch    st(1)
+                mov     dword ptr [esp+8+var_8], eax
+                push    esi
+                fadd    ds:dbl_101D44D8
+                fldcw   word ptr [esp+0Ch+var_8]
+                fistp   [esp+0Ch+var_8]
+                mov     eax, dword ptr [esp+0Ch+var_8]
+                movzx   edx, byte ptr [ecx+eax*4]
+                fldcw   word ptr [esp+0Ch+arg_0]
+                mov     [esp+0Ch+arg_0], edx
+                mov     edx, [esp+0Ch+arg_4]
+                fild    [esp+0Ch+arg_0]
+                fdiv    st, st(1)
+                fstp    dword ptr [edx]
+                movzx   esi, byte ptr [ecx+eax*4+1]
+                mov     [esp+0Ch+arg_0], esi
+                fild    [esp+0Ch+arg_0]
+                fdiv    st, st(1)
+                fstp    dword ptr [edx+4]
+                movzx   esi, byte ptr [ecx+eax*4+2]
+                mov     [esp+0Ch+arg_0], esi
+                pop     esi
+                fild    [esp+8+arg_0]
+                fdiv    st, st(1)
+                fstp    dword ptr [edx+8]
+                movzx   eax, byte ptr [ecx+eax*4+3]
+                mov     [esp+8+arg_0], eax
+                fild    [esp+8+arg_0]
+                fdivrp  st(1), st
+                fstp    dword ptr [edx+0Ch]
+                add     esp, 8
+                retn
+sub_10040920    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_100409B0    proc near               ; CODE XREF: sub_10040A00+E↓p
+
+arg_0           = dword ptr  4
+
+                mov     edx, [esp+arg_0]
+                xor     eax, eax
+                cmp     edx, 14h
+                jz      short loc_100409D3
+                mov     ecx, 14h
+
+loc_100409C0:                           ; CODE XREF: sub_100409B0+21↓j
+                test    ecx, ecx
+                jz      short loc_100409D3
+                inc     eax
+                lea     ecx, [eax+eax*4]
+                mov     ecx, ds:dword_101B8F00[ecx*8]
+                cmp     ecx, edx
+                jnz     short loc_100409C0
+
+loc_100409D3:                           ; CODE XREF: sub_100409B0+9↑j
+                                        ; sub_100409B0+12↑j
+                lea     eax, [eax+eax*4]
+                cmp     ds:dword_101B8F00[eax*8], 0
+                push    esi
+                lea     esi, ds:101B8F00h[eax*8]
+                jnz     short loc_100409FC
+                push    0
+                push    offset aUnknownFormatX ; "Unknown format %#x (as FOURCC %s).\n"
+                push    7D5h
+                call    sub_10027AB0
+                add     esp, 0Ch
+
+loc_100409FC:                           ; CODE XREF: sub_100409B0+36↑j
+                mov     eax, esi
+                pop     esi
+                retn
+sub_100409B0    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040A00    proc near               ; CODE XREF: sub_10040AC0+B9↓p
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                push    ebx
+                mov     ebx, [esp+4+arg_0]
+                push    ebp
+                mov     ebp, [esp+8+arg_4]
+                push    edi
+                push    eax
+                mov     edi, ecx
+                call    sub_100409B0
+                mov     ecx, eax
+                add     esp, 4
+                cmp     dword ptr [ecx+1Ch], 5
+                jnz     short loc_10040A27
+                pop     edi
+                pop     ebp
+                mov     eax, 80004001h
+                pop     ebx
+                retn
+; ---------------------------------------------------------------------------
+
+loc_10040A27:                           ; CODE XREF: sub_10040A00+1C↑j
+                mov     eax, 1
+                cmp     [ecx+10h], eax
+                jnz     short loc_10040A4E
+                cmp     [ecx+14h], eax
+                jnz     short loc_10040A4E
+                mov     ecx, [ecx+0Ch]
+                mov     edx, [esp+0Ch+arg_8]
+                imul    ecx, edi
+                mov     [ebp+0], ecx
+                imul    ecx, ebx
+                pop     edi
+                pop     ebp
+                mov     [edx], ecx
+                xor     eax, eax
+                pop     ebx
+                retn
+; ---------------------------------------------------------------------------
+
+loc_10040A4E:                           ; CODE XREF: sub_10040A00+2F↑j
+                                        ; sub_10040A00+34↑j
+                push    esi
+                mov     esi, [ecx+10h]
+                xor     edx, edx
+                lea     eax, [esi+edi-1]
+                div     esi
+                cmp     eax, 1
+                jnb     short loc_10040A66
+                mov     eax, 1
+                jmp     short loc_10040A6E
+; ---------------------------------------------------------------------------
+
+loc_10040A66:                           ; CODE XREF: sub_10040A00+5D↑j
+                lea     eax, [esi+edi-1]
+                xor     edx, edx
+                div     esi
+
+loc_10040A6E:                           ; CODE XREF: sub_10040A00+64↑j
+                mov     esi, [ecx+18h]
+                imul    esi, eax
+                mov     [ebp+0], esi
+                mov     edi, [ecx+14h]
+                xor     edx, edx
+                lea     eax, [edi+ebx-1]
+                div     edi
+                cmp     eax, 1
+                jnb     short loc_10040A9C
+                mov     eax, 1
+                imul    esi, eax
+                mov     eax, [esp+10h+arg_8]
+                mov     [eax], esi
+                pop     esi
+                pop     edi
+                pop     ebp
+                xor     eax, eax
+                pop     ebx
+                retn
+; ---------------------------------------------------------------------------
+
+loc_10040A9C:                           ; CODE XREF: sub_10040A00+85↑j
+                mov     ecx, edi
+                lea     eax, [ecx+ebx-1]
+                xor     edx, edx
+                div     ecx
+                imul    esi, eax
+                mov     eax, [esp+10h+arg_8]
+                mov     [eax], esi
+                pop     esi
+                pop     edi
+                pop     ebp
+                xor     eax, eax
+                pop     ebx
+                retn
+sub_10040A00    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_10040AC0    proc near               ; CODE XREF: sub_10040C90+422↓p
+
+var_30          = dword ptr -30h
+var_2C          = dword ptr -2Ch
+var_28          = dword ptr -28h
+var_24          = byte ptr -24h
+var_20          = byte ptr -20h
+var_1C          = dword ptr -1Ch
+var_18          = dword ptr -18h
+var_14          = dword ptr -14h
+var_10          = dword ptr -10h
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+arg_C           = dword ptr  10h
+arg_10          = dword ptr  14h
+arg_14          = dword ptr  18h
+arg_18          = dword ptr  1Ch
+arg_1C          = dword ptr  20h
+arg_20          = dword ptr  24h
+
+                sub     esp, 30h
+                mov     eax, [esp+30h+arg_4]
+                sub     eax, 0FFFFFF80h
+                push    edi
+                mov     edi, [esp+34h+arg_14]
+                mov     [esp+34h+var_2C], eax
+                mov     eax, [edi+14h]
+                cmp     eax, 3
+                jz      short loc_10040AEF
+                cmp     eax, 5
+                jz      short loc_10040AEF
+                cmp     eax, 4
+                jz      short loc_10040AEF
+                mov     eax, 88760B59h
+                pop     edi
+                add     esp, 30h
+                retn

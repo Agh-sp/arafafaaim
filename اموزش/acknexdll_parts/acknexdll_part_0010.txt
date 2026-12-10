@@ -1,0 +1,2000 @@
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     ecx, [esp+arg_0]
+                mov     eax, [ecx]
+                mov     [esp+arg_0], eax
+                mov     eax, [esp+arg_0]
+                mov     edx, [esp+arg_4]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     edx, [ecx+4]
+                mov     [ecx], eax
+                mov     [esp+arg_0], edx
+                mov     eax, [esp+arg_0]
+                mov     edx, [esp+arg_4]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     [ecx+4], eax
+                mov     eax, [ecx+8]
+                mov     [esp+arg_0], eax
+                mov     eax, [esp+arg_0]
+                mov     edx, [esp+arg_4]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     [ecx+8], eax
+                mov     eax, ecx
+                retn
+vec_scale       endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 423. vec_fill
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_fill
+vec_fill        proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     ecx, [esp+arg_4]
+                mov     eax, [esp+arg_0]
+                mov     [eax], ecx
+                mov     [eax+4], ecx
+                mov     [eax+8], ecx
+                retn
+vec_fill        endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 421. vec_dist
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_dist
+vec_dist        proc near               ; CODE XREF: j_vec_dist↓j
+
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                push    ecx
+                mov     eax, [esp+4+arg_0]
+                mov     ecx, [esp+4+arg_4]
+                mov     edx, [eax]
+                sub     edx, [ecx]
+                mov     [esp+4+arg_0], edx
+                fild    [esp+4+arg_0]
+                mov     edx, [eax+4]
+                fld     ds:dbl_101B2E08
+                sub     edx, [ecx+4]
+                mov     eax, [eax+8]
+                sub     eax, [ecx+8]
+                fmul    st(1), st
+                fxch    st(1)
+                mov     [esp+4+arg_0], edx
+                fstp    [esp+4+var_4]
+                fild    [esp+4+arg_0]
+                mov     [esp+4+arg_0], eax
+                fmul    st, st(1)
+                fstp    [esp+4+arg_4]
+                fimul   [esp+4+arg_0]
+                fstp    [esp+4+arg_0]
+                fld     [esp+4+arg_4]
+                fld     [esp+4+var_4]
+                fld     [esp+4+arg_0]
+                fld     st(1)
+                fmulp   st(2), st
+                fld     st(2)
+                fmulp   st(3), st
+                fxch    st(1)
+                faddp   st(2), st
+                fmul    st, st
+                faddp   st(1), st
+                fstp    [esp+4+arg_0]
+                fld     [esp+4+arg_0]
+                call    sub_10175040
+                fstp    [esp+4+arg_0]
+                fld     [esp+4+arg_0]
+                fmul    ds:dbl_101B0E00
+                add     esp, 4
+                jmp     sub_10173B40
+vec_dist        endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; [00000005 BYTES: COLLAPSED FUNCTION j_vec_dist. PRESS CTRL-NUMPAD+ TO EXPAND]
+                align 10h
+; Exported entry 422. vec_dot
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_dot
+vec_dot         proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_0]
+                fild    dword ptr [eax+4]
+                mov     ecx, [esp+arg_4]
+                fld     ds:dbl_101B2E08
+                fmul    st(1), st
+                fxch    st(1)
+                fstp    [esp+arg_0]
+                fld     [esp+arg_0]
+                fild    dword ptr [ecx+4]
+                fmul    st, st(2)
+                fstp    [esp+arg_0]
+                fmul    [esp+arg_0]
+                fild    dword ptr [eax]
+                fmul    st, st(2)
+                fstp    [esp+arg_0]
+                fld     [esp+arg_0]
+                fild    dword ptr [ecx]
+                fmul    st, st(3)
+                fstp    [esp+arg_0]
+                fmul    [esp+arg_0]
+                faddp   st(1), st
+                fild    dword ptr [eax+8]
+                fmul    st, st(2)
+                fstp    [esp+arg_0]
+                fld     [esp+arg_0]
+                fild    dword ptr [ecx+8]
+                fmulp   st(3), st
+                fxch    st(2)
+                fstp    [esp+arg_0]
+                fld     [esp+arg_0]
+                fmulp   st(2), st
+                faddp   st(1), st
+                fstp    [esp+arg_0]
+                fld     [esp+arg_0]
+                fmul    ds:dbl_101B0E00
+                jmp     sub_10173B40
+vec_dot         endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 419. vec_cross
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_cross
+vec_cross       proc near
+
+var_18          = dword ptr -18h
+var_14          = dword ptr -14h
+var_10          = dword ptr -10h
+var_C           = dword ptr -0Ch
+var_8           = dword ptr -8
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                sub     esp, 18h
+                mov     eax, [esp+18h+arg_4]
+                mov     ecx, [eax]
+                mov     edx, [eax+4]
+                mov     eax, [eax+8]
+                mov     [esp+18h+var_4], eax
+                mov     eax, [esp+18h+arg_8]
+                mov     [esp+18h+var_C], ecx
+                mov     ecx, [eax]
+                mov     [esp+18h+var_8], edx
+                mov     edx, [eax+4]
+                mov     eax, [eax+8]
+                push    esi
+                mov     [esp+1Ch+var_18], ecx
+                mov     [esp+1Ch+var_14], edx
+                mov     [esp+1Ch+var_10], eax
+                mov     eax, [esp+1Ch+var_8]
+                mov     edx, [esp+1Ch+var_10]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     ecx, eax
+                mov     eax, [esp+1Ch+var_4]
+                mov     edx, [esp+1Ch+var_14]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     esi, [esp+1Ch+arg_0]
+                sub     ecx, eax
+                mov     [esi], ecx
+                mov     eax, [esp+1Ch+var_4]
+                mov     edx, [esp+1Ch+var_18]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     ecx, eax
+                mov     eax, [esp+1Ch+var_C]
+                mov     edx, [esp+1Ch+var_10]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                sub     ecx, eax
+                mov     [esi+4], ecx
+                mov     eax, [esp+1Ch+var_C]
+                mov     edx, [esp+1Ch+var_14]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     ecx, eax
+                mov     eax, [esp+1Ch+var_8]
+                mov     edx, [esp+1Ch+var_18]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                sub     ecx, eax
+                mov     [esi+8], ecx
+                mov     eax, esi
+                pop     esi
+                add     esp, 18h
+                retn
+vec_cross       endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 437. vec_mul
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_mul
+vec_mul         proc near               ; CODE XREF: sub_100567D0+6E↓p
+                                        ; sub_100567D0+75↓p
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     ecx, [esp+arg_0]
+                mov     edx, [ecx]
+                push    esi
+                mov     esi, [esp+4+arg_4]
+                mov     eax, [esi]
+                mov     [esp+4+arg_4], eax
+                mov     [esp+4+arg_0], edx
+                mov     eax, [esp+4+arg_0]
+                mov     edx, [esp+4+arg_4]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     edx, [ecx+4]
+                mov     [ecx], eax
+                mov     eax, [esi+4]
+                mov     [esp+4+arg_4], eax
+                mov     [esp+4+arg_0], edx
+                mov     eax, [esp+4+arg_0]
+                mov     edx, [esp+4+arg_4]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     edx, [ecx+8]
+                mov     [ecx+4], eax
+                mov     eax, [esi+8]
+                mov     [esp+4+arg_4], eax
+                mov     [esp+4+arg_0], edx
+                mov     eax, [esp+4+arg_0]
+                mov     edx, [esp+4+arg_4]
+                imul    edx
+                shrd    eax, edx, 0Ah
+                adc     eax, 0
+                mov     [ecx+8], eax
+                mov     eax, ecx
+                pop     esi
+                retn
+vec_mul         endp
+
+; Exported entry 448. vec_to_screen
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_to_screen
+vec_to_screen   proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                mov     ecx, [esp+arg_0]
+                push    0
+                push    eax
+                push    ecx
+                call    sub_1007F170
+                add     esp, 0Ch
+                retn
+vec_to_screen   endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 431. vec_for_screen
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_screen
+vec_for_screen  proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                mov     ecx, [esp+arg_0]
+                push    0
+                push    eax
+                push    ecx
+                call    sub_1007F300
+                add     esp, 0Ch
+                retn
+vec_for_screen  endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 312. rel_to_screen
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public rel_to_screen
+rel_to_screen   proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                mov     ecx, [esp+arg_0]
+                push    1
+                push    eax
+                push    ecx
+                call    sub_1007F170
+                add     esp, 0Ch
+                retn
+rel_to_screen   endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 311. rel_for_screen
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public rel_for_screen
+rel_for_screen  proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                mov     ecx, [esp+arg_0]
+                push    1
+                push    eax
+                push    ecx
+                call    sub_1007F300
+                add     esp, 0Ch
+                retn
+rel_for_screen  endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 433. vec_for_vertex
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_vertex
+vec_for_vertex  proc near               ; CODE XREF: .text:1000A991↓p
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                mov     ecx, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    0
+                push    0
+                push    eax
+                push    ecx
+                push    esi
+                call    sub_10083130
+                add     esp, 14h
+                mov     eax, esi
+                pop     esi
+                retn
+vec_for_vertex  endp
+
+; Exported entry 426. vec_for_ent
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_ent
+vec_for_ent     proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    esi
+                push    0
+                push    0
+                push    eax
+                push    esi
+                call    sub_10083130
+                add     esp, 14h
+                mov     eax, esi
+                pop     esi
+                retn
+vec_for_ent     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 446. vec_to_ent
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_to_ent
+vec_to_ent      proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    esi
+                push    8
+                push    0
+                push    eax
+                push    esi
+                call    sub_10083130
+                add     esp, 14h
+                mov     eax, esi
+                pop     esi
+                retn
+vec_to_ent      endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+                mov     eax, [esp+8]
+                mov     ecx, dword_10243EA0
+                mov     edx, [esp+4]
+                push    eax
+                push    ecx
+                push    edx
+                call    vec_for_vertex
+                add     esp, 0Ch
+                retn
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 430. vec_for_normal
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_normal
+vec_for_normal  proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                mov     ecx, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    0
+                push    1
+                push    eax
+                push    ecx
+                push    esi
+                call    sub_10083130
+                add     esp, 14h
+                mov     eax, esi
+                pop     esi
+                retn
+vec_for_normal  endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1000A9C0    proc near               ; CODE XREF: vec_for_bone+7↓p
+                                        ; ang_for_bone+7↓p ...
+
+arg_0           = dword ptr  4
+
+                mov     eax, [esp+arg_0]
+                lea     ecx, [eax-1]
+                cmp     ecx, 0F9Eh
+                jbe     short locret_1000A9D8
+                mov     [esp+arg_0], eax
+                jmp     _chr
+; ---------------------------------------------------------------------------
+
+locret_1000A9D8:                        ; CODE XREF: sub_1000A9C0+D↑j
+                retn
+sub_1000A9C0    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 425. vec_for_bone
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_bone
+vec_for_bone    proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                push    2
+                push    eax
+                call    sub_1000A9C0
+                mov     ecx, [esp+8+arg_4]
+                mov     edx, [esp+8+arg_0]
+                add     esp, 4
+                push    eax
+                push    ecx
+                push    edx
+                call    sub_10083540
+                add     esp, 10h
+                retn
+vec_for_bone    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  19. ang_for_bone
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public ang_for_bone
+ang_for_bone    proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                push    3
+                push    eax
+                call    sub_1000A9C0
+                mov     ecx, [esp+8+arg_4]
+                mov     edx, [esp+8+arg_0]
+                add     esp, 4
+                push    eax
+                push    ecx
+                push    edx
+                call    sub_10083540
+                add     esp, 10h
+                retn
+ang_for_bone    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1000AA40    proc near               ; CODE XREF: vec_for_mesh+11↓p
+                                        ; vec_to_mesh+11↓p ...
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+arg_C           = dword ptr  10h
+
+                mov     eax, [esp+arg_C]
+                mov     ecx, [esp+arg_8]
+                mov     edx, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    eax
+                push    ecx
+                push    edx
+                push    esi
+                call    sub_10085E80
+                add     esp, 10h
+                mov     eax, esi
+                pop     esi
+                retn
+sub_1000AA40    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 428. vec_for_mesh
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_mesh
+vec_for_mesh    proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                mov     ecx, [esp+arg_4]
+                mov     edx, [esp+arg_0]
+                push    0
+                push    eax
+                push    ecx
+                push    edx
+                call    sub_1000AA40
+                add     esp, 10h
+                retn
+vec_for_mesh    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 447. vec_to_mesh
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_to_mesh
+vec_to_mesh     proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                mov     ecx, [esp+arg_4]
+                mov     edx, [esp+arg_0]
+                push    1
+                push    eax
+                push    ecx
+                push    edx
+                call    sub_1000AA40
+                add     esp, 10h
+                retn
+vec_to_mesh     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 432. vec_for_uv
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_uv
+vec_for_uv      proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                mov     ecx, [esp+arg_4]
+                mov     edx, [esp+arg_0]
+                push    5
+                push    eax
+                push    ecx
+                push    edx
+                call    sub_1000AA40
+                add     esp, 10h
+                retn
+vec_for_uv      endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 449. vec_to_uv
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_to_uv
+vec_to_uv       proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_8]
+                mov     ecx, [esp+arg_4]
+                mov     edx, [esp+arg_0]
+                push    6
+                push    eax
+                push    ecx
+                push    edx
+                call    sub_1000AA40
+                add     esp, 10h
+                retn
+vec_to_uv       endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 445. vec_to_angle
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_to_angle
+vec_to_angle    proc near
+
+var_18          = dword ptr -18h
+var_10          = dword ptr -10h
+var_C           = dword ptr -0Ch
+var_8           = dword ptr -8
+var_4           = dword ptr -4
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                sub     esp, 10h
+                mov     ecx, [esp+10h+arg_4]
+                lea     edx, [esp+10h+var_C]
+                call    sub_10067E80
+                fld     [esp+10h+var_8]
+                fld     [esp+10h+var_C]
+                fld     [esp+10h+var_4]
+                fld     st(1)
+                fmulp   st(2), st
+                fld     st(2)
+                fmulp   st(3), st
+                fxch    st(1)
+                faddp   st(2), st
+                fmul    st, st
+                faddp   st(1), st
+                fstp    [esp+10h+var_10]
+                fld     [esp+10h+var_10]
+                call    sub_10175040
+                fstp    [esp+10h+var_10]
+                fld     [esp+10h+var_10]
+                fstp    [esp+10h+var_10]
+                fld     [esp+10h+var_10]
+                fcomp   ds:dbl_101B0B70
+                fnstsw  ax
+                test    ah, 5
+                jp      short loc_1000AB46
+                xor     eax, eax
+                add     esp, 10h
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1000AB46:                           ; CODE XREF: vec_to_angle+4E↑j
+                push    esi
+                lea     ecx, [esp+14h+var_C]
+                call    sub_1006DBD0
+                fmul    ds:dbl_101B0E00
+                call    sub_10173B40
+                fld     [esp+14h+var_10]
+                mov     esi, [esp+14h+arg_0]
+                push    ecx
+                lea     ecx, [esp+18h+var_C]
+                fstp    [esp+18h+var_18] ; float
+                mov     [esi], eax
+                call    sub_1006DC70
+                fld     ds:dbl_101B0E00
+                fmul    st(1), st
+                fxch    st(1)
+                call    sub_10173B40
+                fmul    [esp+14h+var_10]
+                mov     [esi+4], eax
+                pop     esi
+                add     esp, 10h
+                jmp     sub_10173B40
+vec_to_angle    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  21. ang_rotate
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public ang_rotate
+ang_rotate      proc near               ; CODE XREF: c_rotate+60↓p
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    1
+                push    eax
+                push    esi
+                call    sub_10069400
+                add     esp, 0Ch
+                mov     eax, esi
+                pop     esi
+                retn
+ang_rotate      endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  16. ang_add
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public ang_add
+ang_add         proc near               ; CODE XREF: c_rotate+77↓p
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    0
+                push    eax
+                push    esi
+                call    sub_10069400
+                add     esp, 0Ch
+                mov     eax, esi
+                pop     esi
+                retn
+ang_add         endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  18. ang_for_axis
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public ang_for_axis
+ang_for_axis    proc near
+
+var_20          = dword ptr -20h
+var_18          = byte ptr -18h
+var_C           = byte ptr -0Ch
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                sub     esp, 18h
+                push    esi
+                mov     esi, [esp+1Ch+arg_0]
+                test    esi, esi
+                jnz     short loc_1000ABF9
+                push    esi
+                push    esi
+                push    esi
+                call    vector
+                add     esp, 0Ch
+                mov     esi, eax
+
+loc_1000ABF9:                           ; CODE XREF: ang_for_axis+A↑j
+                mov     ecx, [esp+1Ch+arg_4]
+                lea     edx, [esp+1Ch+var_18]
+                call    sub_10067E80
+                fild    [esp+1Ch+arg_8]
+                push    ecx
+                lea     ecx, [esp+20h+var_18]
+                fmul    ds:dbl_101B2E08
+                fstp    [esp+20h+arg_0]
+                fld     [esp+20h+arg_0]
+                fmul    ds:dbl_101B2E40
+                fdiv    ds:dbl_101B2E48
+                fstp    [esp+20h+arg_0]
+                fld     [esp+20h+arg_0]
+                fstp    [esp+20h+var_20] ; float
+                call    sub_1006E560
+                mov     edx, eax
+                lea     ecx, [esp+1Ch+var_C]
+                call    sub_1006E190
+                mov     edx, esi
+                lea     ecx, [esp+1Ch+var_C]
+                call    sub_10067DF0
+                mov     eax, esi
+                pop     esi
+                add     esp, 18h
+                retn
+ang_for_axis    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  20. ang_for_matrix
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public ang_for_matrix
+ang_for_matrix  proc near               ; CODE XREF: ang_diff+7D↓p
+
+var_30          = byte ptr -30h
+var_24          = byte ptr -24h
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                sub     esp, 30h
+                push    esi
+                mov     esi, [esp+34h+arg_0]
+                test    esi, esi
+                jnz     short loc_1000AC79
+                push    esi
+                push    esi
+                push    esi
+                call    vector
+                add     esp, 0Ch
+                mov     esi, eax
+
+loc_1000AC79:                           ; CODE XREF: ang_for_matrix+A↑j
+                mov     edx, [esp+34h+arg_4]
+                lea     ecx, [esp+34h+var_24]
+                call    sub_1006E260
+                lea     edx, [esp+34h+var_24]
+                lea     ecx, [esp+34h+var_30]
+                call    sub_1006E100
+                mov     edx, esi
+                lea     ecx, [esp+34h+var_30]
+                call    sub_10067DF0
+                mov     eax, esi
+                pop     esi
+                add     esp, 30h
+                retn
+ang_for_matrix  endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  22. ang_to_matrix
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public ang_to_matrix
+ang_to_matrix   proc near               ; CODE XREF: ang_diff+15↓p
+                                        ; ang_diff+27↓p
+
+var_C           = byte ptr -0Ch
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     ecx, [esp+arg_0]
+                sub     esp, 0Ch
+                push    esi
+                lea     edx, [esp+10h+var_C]
+                call    sub_10067E80
+                mov     esi, [esp+10h+arg_4]
+                push    esi
+                push    0
+                lea     eax, [esp+18h+var_C]
+                push    eax
+                push    0
+                call    sub_1007BE40
+                add     esp, 10h
+                mov     eax, esi
+                pop     esi
+                add     esp, 0Ch
+                retn
+ang_to_matrix   endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  17. ang_diff
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public ang_diff
+ang_diff        proc near
+
+var_140         = byte ptr -140h
+var_100         = byte ptr -100h
+var_C0          = byte ptr -0C0h
+var_80          = byte ptr -80h
+var_40          = byte ptr -40h
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     ecx, [esp+arg_4]
+                sub     esp, 140h
+                push    esi
+                push    edi
+                lea     eax, [esp+148h+var_80]
+                push    eax
+                push    ecx
+                call    ang_to_matrix
+                mov     eax, [esp+150h+arg_8]
+                lea     edx, [esp+150h+var_100]
+                push    edx
+                push    eax
+                call    ang_to_matrix
+                add     esp, 10h
+                lea     ecx, [esp+148h+var_100]
+                push    ecx
+                lea     edx, [esp+14Ch+var_140]
+                push    edx
+                call    sub_100940F6
+                lea     eax, [esp+148h+var_80]
+                push    eax
+                lea     ecx, [esp+14Ch+var_140]
+                push    ecx
+                lea     edx, [esp+150h+var_C0]
+                push    edx
+                call    sub_100940F0
+                mov     ecx, 10h
+                lea     esi, [esp+148h+var_C0]
+                lea     edi, [esp+148h+var_40]
+                lea     eax, [esp+148h+var_40]
+                rep movsd
+                mov     esi, [esp+148h+arg_0]
+                push    eax
+                push    esi
+                call    ang_for_matrix
+                mov     ecx, [esi]
+                push    ecx
+                call    ang
+                mov     edx, [esi+4]
+                push    edx
+                mov     [esi], eax
+                call    ang
+                mov     [esi+4], eax
+                mov     eax, [esi+8]
+                push    eax
+                call    ang
+                add     esp, 14h
+                mov     [esi+8], eax
+                pop     edi
+                mov     eax, esi
+                pop     esi
+                add     esp, 140h
+                retn
+ang_diff        endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 424. vec_for_angle
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_angle
+vec_for_angle   proc near               ; CODE XREF: sub_100606A0+86↓p
+
+var_18          = dword ptr -18h
+var_14          = dword ptr -14h
+var_C           = byte ptr -0Ch
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                sub     esp, 0Ch
+                mov     eax, [esp+0Ch+arg_4]
+                fild    dword ptr [eax+4]
+                push    esi
+                fld     ds:dbl_101B2E08
+                sub     esp, 8
+                lea     ecx, [esp+18h+var_C]
+                fmul    st(1), st
+                fxch    st(1)
+                fstp    [esp+18h+arg_4]
+                fld     [esp+18h+arg_4]
+                fstp    [esp+18h+var_14] ; float
+                fimul   dword ptr [eax]
+                fstp    [esp+18h+arg_4]
+                fld     [esp+18h+arg_4]
+                fstp    [esp+18h+var_18] ; float
+                call    sub_1006DCC0
+                mov     esi, [esp+10h+arg_0]
+                mov     edx, esi
+                lea     ecx, [esp+10h+var_C]
+                call    sub_10067DF0
+                mov     eax, esi
+                pop     esi
+                add     esp, 0Ch
+                retn
+vec_for_angle   endp
+
+; Exported entry 439. vec_rotate
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_rotate
+vec_rotate      proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    0
+                push    eax
+                push    esi
+                call    sub_10069380
+                add     esp, 0Ch
+                mov     eax, esi
+                pop     esi
+                retn
+vec_rotate      endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 441. vec_rotateback
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_rotateback
+vec_rotateback  proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    1
+                push    eax
+                push    esi
+                call    sub_10069380
+                add     esp, 0Ch
+                mov     eax, esi
+                pop     esi
+                retn
+vec_rotateback  endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 440. vec_rotateaxis
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_rotateaxis
+vec_rotateaxis  proc near
+
+var_20          = dword ptr -20h
+var_18          = byte ptr -18h
+var_C           = byte ptr -0Ch
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                sub     esp, 18h
+                push    esi
+                mov     esi, [esp+1Ch+arg_0]
+                lea     edx, [esp+1Ch+var_18]
+                mov     ecx, esi
+                call    sub_10067E80
+                mov     ecx, [esp+1Ch+arg_4]
+                lea     edx, [esp+1Ch+var_C]
+                call    sub_10067E80
+                fild    [esp+1Ch+arg_8]
+                push    ecx
+                lea     edx, [esp+20h+var_C]
+                fmul    ds:dbl_101B2E08
+                lea     ecx, [esp+20h+var_18]
+                fstp    [esp+20h+arg_0]
+                fld     [esp+20h+arg_0]
+                fmul    ds:dbl_101B2E40
+                fdiv    ds:dbl_101B2E48
+                fstp    [esp+20h+arg_0]
+                fld     [esp+20h+arg_0]
+                fstp    [esp+20h+var_20] ; float
+                call    sub_1006E5F0
+                mov     edx, esi
+                lea     ecx, [esp+1Ch+var_18]
+                call    sub_10067DF0
+                mov     eax, esi
+                pop     esi
+                add     esp, 18h
+                retn
+vec_rotateaxis  endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 418. vec_bounce
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_bounce
+vec_bounce      proc near
+
+var_18          = byte ptr -18h
+var_C           = byte ptr -0Ch
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                sub     esp, 18h
+                push    esi
+                mov     esi, [esp+1Ch+arg_0]
+                lea     edx, [esp+1Ch+var_18]
+                mov     ecx, esi
+                call    sub_10067E80
+                mov     ecx, [esp+1Ch+arg_4]
+                lea     edx, [esp+1Ch+var_C]
+                call    sub_10067E80
+                lea     eax, [esp+1Ch+var_18]
+                push    eax
+                lea     edx, [esp+20h+var_C]
+                mov     ecx, eax
+                call    sub_1006E8A0
+                mov     edx, esi
+                lea     ecx, [esp+1Ch+var_18]
+                call    sub_10067DF0
+                mov     eax, esi
+                pop     esi
+                add     esp, 18h
+                retn
+vec_bounce      endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 429. vec_for_min
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_min
+vec_for_min     proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_0]
+                test    eax, eax
+                jnz     short loc_1000AF03
+                push    eax
+                push    eax
+                push    eax
+                call    vector
+                add     esp, 0Ch
+
+loc_1000AF03:                           ; CODE XREF: vec_for_min+6↑j
+                mov     ecx, [esp+arg_4]
+                push    0
+                push    ecx
+                push    eax
+                call    sub_10083AE0
+                add     esp, 0Ch
+                retn
+vec_for_min     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 427. vec_for_max
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public vec_for_max
+vec_for_max     proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_0]
+                test    eax, eax
+                jnz     short loc_1000AF33
+                push    eax
+                push    eax
+                push    eax
+                call    vector
+                add     esp, 0Ch
+
+loc_1000AF33:                           ; CODE XREF: vec_for_max+6↑j
+                mov     ecx, [esp+arg_4]
+                push    1
+                push    ecx
+                push    eax
+                call    sub_10083AE0
+                add     esp, 0Ch
+                retn
+vec_for_max     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 247. mat_set
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public mat_set
+mat_set         proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_0]
+                push    esi
+                mov     esi, [esp+4+arg_4]
+                push    edi
+                mov     ecx, 10h
+                mov     edi, eax
+                rep movsd
+                pop     edi
+                pop     esi
+                retn
+mat_set         endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 245. mat_multiply
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public mat_multiply
+mat_multiply    proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    eax
+                push    esi
+                push    esi
+                call    sub_100940F0
+                mov     eax, esi
+                pop     esi
+                retn
+mat_multiply    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 244. mat_inverse
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public mat_inverse
+mat_inverse     proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    eax
+                push    0
+                push    esi
+                call    sub_100940FC
+                mov     eax, esi
+                pop     esi
+                retn
+mat_inverse     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 248. mat_transpose
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public mat_transpose
+mat_transpose   proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                push    eax
+                push    esi
+                call    sub_100940F6
+                mov     eax, esi
+                pop     esi
+                retn
+mat_transpose   endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 243. mat_identity
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public mat_identity
+mat_identity    proc near
+
+arg_0           = dword ptr  4
+
+                mov     eax, [esp+arg_0]
+                fldz
+                fst     dword ptr [eax+38h]
+                fst     dword ptr [eax+34h]
+                fst     dword ptr [eax+30h]
+                fst     dword ptr [eax+2Ch]
+                fst     dword ptr [eax+24h]
+                fst     dword ptr [eax+20h]
+                fst     dword ptr [eax+1Ch]
+                fst     dword ptr [eax+18h]
+                fst     dword ptr [eax+10h]
+                fst     dword ptr [eax+0Ch]
+                fst     dword ptr [eax+8]
+                fstp    dword ptr [eax+4]
+                fld1
+                fst     dword ptr [eax+3Ch]
+                fst     dword ptr [eax+28h]
+                fst     dword ptr [eax+14h]
+                fstp    dword ptr [eax]
+                retn
+mat_identity    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 246. mat_scale
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public mat_scale
+mat_scale       proc near
+
+var_50          = dword ptr -50h
+var_4C          = dword ptr -4Ch
+var_48          = dword ptr -48h
+var_40          = byte ptr -40h
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+arg_C           = dword ptr  10h
+
+                sub     esp, 40h
+                fild    [esp+40h+arg_8]
+                push    esi
+                fld     ds:dbl_101B2E08
+                sub     esp, 0Ch
+                lea     eax, [esp+50h+var_40]
+                fmul    st(1), st
+                fxch    st(1)
+                fstp    [esp+50h+arg_8]
+                fld     [esp+50h+arg_8]
+                fstp    [esp+50h+var_48]
+                fild    [esp+50h+arg_C]
+                fmul    st, st(1)
+                fstp    [esp+50h+arg_8]
+                fld     [esp+50h+arg_8]
+                fstp    [esp+50h+var_4C]
+                fimul   [esp+50h+arg_4]
+                fstp    [esp+50h+arg_8]
+                fld     [esp+50h+arg_8]
+                fstp    [esp+50h+var_50]
+                push    eax
+                call    sub_10094102
+                mov     esi, [esp+44h+arg_0]
+                lea     ecx, [esp+44h+var_40]
+                push    ecx
+                push    esi
+                push    esi
+                call    sub_100940F0
+                mov     eax, esi
+                pop     esi
+                add     esp, 40h
+                retn
+mat_scale       endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+
+sub_1000B080    proc near               ; CODE XREF: sub_1001BB40+156↓p
+
+arg_0           = dword ptr  4
+
+                mov     eax, [esp+arg_0]
+                push    0
+                push    eax
+                call    _chr
+                add     esp, 4
+                push    eax
+                call    sub_1001D2E0
+                add     esp, 8
+                test    eax, eax
+                jz      short locret_1000B0C8
+                cmp     dword_102487E0, 0
+                jz      short loc_1000B0C0
+                mov     ecx, offset dword_102487E0
+                lea     ebx, [ebx+0]
+
+loc_1000B0B0:                           ; CODE XREF: sub_1000B080+3E↓j
+                cmp     ecx, offset dword_102488E0
+                jge     short loc_1000B0C0
+                add     ecx, 4
+                cmp     dword ptr [ecx], 0
+                jnz     short loc_1000B0B0
+
+loc_1000B0C0:                           ; CODE XREF: sub_1000B080+23↑j
+                                        ; sub_1000B080+36↑j
+                mov     ecx, dword_1025D054
+                mov     [ecx], eax
+
+locret_1000B0C8:                        ; CODE XREF: sub_1000B080+1A↑j
+                retn
+sub_1000B080    endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+                mov     eax, [esp+4]
+                mov     ecx, dword_1025D054
+                cmp     [ecx], eax
+                jnz     short locret_1000B0E4
+                mov     dword ptr [ecx], 0
+
+locret_1000B0E4:                        ; CODE XREF: .text:1000B0DC↑j
+                retn
+; ---------------------------------------------------------------------------
+                align 10h
+
+loc_1000B0F0:                           ; CODE XREF: .text:1000B110↓j
+                mov     eax, [esp+8]
+                mov     ecx, [esp+4]
+                mov     edx, [ecx+0Ch]
+                push    1
+                push    eax
+                mov     eax, dword_1025D054
+                mov     ecx, [eax]
+                push    edx
+                push    ecx
+                call    sub_1001D400
+                add     esp, 10h
+                retn
+; ---------------------------------------------------------------------------
+                jmp     loc_1000B0F0
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 326. session_connect
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public session_connect
+session_connect proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                test    byte ptr dword_1021E5E8, 80h
+                jnz     short loc_1000B140
+                push    0
+                push    offset byte_101B098F
+                push    4A8h
+                call    sub_10027AB0
+                add     esp, 0Ch
+                xor     eax, eax
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1000B140:                           ; CODE XREF: session_connect+7↑j
+                call    sub_100269B0
+                mov     eax, [esp+arg_0]
+                push    20h ; ' '
+                push    eax
+                call    _chr
+                add     esp, 4
+                push    eax
+                push    offset byte_10262D1C
+                call    sub_100052F0
+                mov     eax, [esp+0Ch+arg_4]
+                add     esp, 0Ch
+                test    eax, eax
+                jz      short loc_1000B18F
+                push    eax
+                call    _chr
+                add     esp, 4
+                test    eax, eax
+                jz      short loc_1000B18F
+                cmp     byte ptr [eax], 0
+                jz      short loc_1000B18F
+                push    100h
+                push    eax
+                push    offset byte_102636FC
+                call    sub_100052F0
+                add     esp, 0Ch
+
+loc_1000B18F:                           ; CODE XREF: session_connect+48↑j
+                                        ; session_connect+55↑j ...
+                call    sub_10066370
+                mov     dword_10262BC8, 2
+                call    sub_10026A50
+                mov     ecx, dword_102438D4
+                mov     eax, [ecx]
+                retn
+session_connect endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 347. socket_connect
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public socket_connect
+socket_connect  proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                test    dword_1021E5E8, 100h
+                jnz     short loc_1000B1D3
+                push    0
+                push    offset byte_101B098F
+                push    4A8h
+                call    sub_10027AB0
+                add     esp, 0Ch
+                xor     eax, eax
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1000B1D3:                           ; CODE XREF: socket_connect+A↑j
+                mov     eax, [esp+arg_0]
+                test    eax, eax
+                jnz     short loc_1000B1E0
+                mov     eax, offset a127001 ; "127.0.0.1"
+
+loc_1000B1E0:                           ; CODE XREF: socket_connect+29↑j
+                mov     ecx, [esp+arg_8]
+                mov     edx, [esp+arg_4]
+                sar     ecx, 0Ah
+                push    ecx
+                sar     edx, 0Ah
+                push    edx
+                push    eax
+                call    _chr
+                add     esp, 4
+                push    eax
+                call    sub_1003D680
+                add     esp, 0Ch
+                shl     eax, 0Ah
+                retn
+socket_connect  endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 325. session_close
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public session_close
+session_close   proc near
+                test    byte ptr dword_1021E5E8, 80h
+                jz      short locret_1000B21E
+                jmp     sub_100269B0
+; ---------------------------------------------------------------------------
+
+locret_1000B21E:                        ; CODE XREF: session_close+7↑j
+                retn
+session_close   endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  74. client_drop
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public client_drop
+client_drop     proc near
+
+arg_0           = dword ptr  4
+
+; FUNCTION CHUNK AT 10061C30 SIZE 00000039 BYTES
+
+                test    byte ptr dword_1021E5E8, 80h
+                jnz     short loc_1000B240
+                push    0
+                push    offset byte_101B098F
+                push    4A8h
+                call    sub_10027AB0
+                add     esp, 0Ch
+                xor     eax, eax
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1000B240:                           ; CODE XREF: client_drop+7↑j
+                mov     eax, [esp+arg_0]
+                test    eax, eax
+                jz      short loc_1000B262
+                mov     ecx, [eax]
+                mov     edx, ecx
+                and     edx, 0FF700000h
+                cmp     edx, 2000000h
+                jz      short loc_1000B25F
+                cmp     ecx, 0FFFFFFFFh
+                jnz     short loc_1000B262
+
+loc_1000B25F:                           ; CODE XREF: client_drop+38↑j
+                mov     eax, [eax+0Ch]
+
+loc_1000B262:                           ; CODE XREF: client_drop+26↑j
+                                        ; client_drop+3D↑j
+                mov     [esp+arg_0], eax
+                jmp     loc_10061C30
+client_drop     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry  75. client_drop_id
+; [00000005 BYTES: COLLAPSED FUNCTION client_drop_id. PRESS CTRL-NUMPAD+ TO EXPAND]
+                align 10h
+; Exported entry 167. ent_sendnow
+; [00000005 BYTES: COLLAPSED FUNCTION ent_sendnow. PRESS CTRL-NUMPAD+ TO EXPAND]
+                align 10h
+                mov     eax, [esp+4]
+                push    0
+                push    0
+                push    eax
+                call    sub_100635E0
+                add     esp, 0Ch
+                retn
+; ---------------------------------------------------------------------------
+                align 10h
+                mov     eax, [esp+4]
+                push    0
+                push    1
+                push    eax
+                call    sub_100635E0
+                add     esp, 0Ch
+                retn
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 316. send_skill
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_skill
+send_skill      proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                mov     eax, [esp+arg_4]
+                mov     ecx, [esp+arg_0]
+                push    0
+                sar     eax, 0Ah
+                push    eax
+                push    ecx
+                call    sub_100635E0
+                add     esp, 0Ch
+                retn
+send_skill      endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 318. send_skill_to
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_skill_to
+send_skill_to   proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     ecx, [esp+arg_0]
+                mov     eax, [esp+arg_8]
+                test    ecx, ecx
+                jnz     short loc_1000B301
+                or      eax, 800h
+
+loc_1000B301:                           ; CODE XREF: send_skill_to+A↑j
+                push    ecx
+                sar     eax, 0Ah
+                push    eax
+                mov     eax, [esp+8+arg_4]
+                push    eax
+                call    sub_100635E0
+                add     esp, 0Ch
+                retn
+send_skill_to   endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 317. send_skill_id
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_skill_id
+send_skill_id   proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+arg_8           = dword ptr  0Ch
+
+                mov     eax, [esp+arg_0]
+                mov     ecx, [esp+arg_8]
+                mov     edx, [esp+arg_4]
+                push    eax
+                sar     ecx, 0Ah
+                push    ecx
+                push    edx
+                mov     dword_10264888, 100h
+                call    sub_100635E0
+                add     esp, 0Ch
+                retn
+send_skill_id   endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 324. send_var_to
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_var_to
+send_var_to     proc near               ; CODE XREF: send_var_id+A↓j
+                                        ; send_var+7↓p
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+; FUNCTION CHUNK AT 100631C0 SIZE 000000EA BYTES
+; FUNCTION CHUNK AT 100632B0 SIZE 00000103 BYTES
+
+                test    byte ptr dword_10262B78, 1
+                mov     eax, [esp+arg_4]
+                jz      short loc_1000B360
+                add     eax, 0FFFFFFF0h
+
+loc_1000B360:                           ; CODE XREF: send_var_to+B↑j
+                mov     ecx, [esp+arg_0]
+                mov     [esp+arg_4], ecx
+                mov     [esp+arg_0], eax
+                jmp     loc_100631C0
+send_var_to     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 323. send_var_id
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_var_id
+send_var_id     proc near
+                mov     dword_10264888, 100h
+                jmp     send_var_to
+send_var_id     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 322. send_var
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_var
+send_var        proc near
+
+arg_0           = dword ptr  4
+
+                mov     eax, [esp+arg_0]
+                push    eax
+                push    0
+                call    send_var_to
+                add     esp, 8
+                retn
+send_var        endp
+
+; Exported entry 319. send_string
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_string
+send_string     proc near
+
+arg_0           = dword ptr  4
+
+                push    esi
+                mov     esi, [esp+4+arg_0]
+                test    byte ptr [esi+14h], 40h
+                jz      short loc_1000B3CC
+                push    0
+                push    offset aUnicode ; "Unicode"
+                push    5EBh
+                call    sub_10027AB0
+                add     esp, 0Ch
+                test    byte ptr dword_10262B74, 10h
+                jz      short loc_1000B3CC
+                xor     eax, eax
+                pop     esi
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1000B3CC:                           ; CODE XREF: send_string+9↑j
+                                        ; send_string+26↑j
+                push    0
+                push    esi
+                call    sub_10063010
+                add     esp, 8
+                pop     esi
+                retn
+send_string     endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 321. send_string_to
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_string_to
+send_string_to  proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                push    esi
+                mov     esi, [esp+4+arg_4]
+                test    byte ptr [esi+14h], 40h
+                jz      short loc_1000B40C
+                push    0
+                push    offset aUnicode ; "Unicode"
+                push    5EBh
+                call    sub_10027AB0
+                add     esp, 0Ch
+                test    byte ptr dword_10262B74, 10h
+                jz      short loc_1000B40C
+                xor     eax, eax
+                pop     esi
+                retn
+; ---------------------------------------------------------------------------
+
+loc_1000B40C:                           ; CODE XREF: send_string_to+9↑j
+                                        ; send_string_to+26↑j
+                mov     eax, [esp+4+arg_0]
+                push    eax
+                push    esi
+                call    sub_10063010
+                add     esp, 8
+                pop     esi
+                retn
+send_string_to  endp
+
+; ---------------------------------------------------------------------------
+                align 10h
+; Exported entry 320. send_string_id
+
+; =============== S U B R O U T I N E =======================================
+
+
+                public send_string_id
+send_string_id  proc near
+
+arg_0           = dword ptr  4
+arg_4           = dword ptr  8
+
+                push    esi
+                mov     esi, [esp+4+arg_4]
+                test    byte ptr [esi+14h], 40h
+                jz      short loc_1000B44C
+                push    0
+                push    offset aUnicode ; "Unicode"
+                push    5EBh
+                call    sub_10027AB0
+                add     esp, 0Ch
+                test    byte ptr dword_10262B74, 10h
+                jz      short loc_1000B44C
+                xor     eax, eax
+                pop     esi

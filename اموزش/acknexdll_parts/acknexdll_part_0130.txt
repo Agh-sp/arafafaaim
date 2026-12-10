@@ -1,0 +1,2000 @@
+                fnstsw  ax
+                test    ah, 41h
+                jz      short loc_10093D26
+                cmp     esi, 4
+                fstp    st
+                jge     loc_10093DDF
+                jmp     short loc_10093D43
+; ---------------------------------------------------------------------------
+
+loc_10093D41:                           ; CODE XREF: sub_10093020+D04↑j
+                fstp    st
+
+loc_10093D43:                           ; CODE XREF: sub_10093020+D1F↑j
+                fldz
+                fcomp   dword ptr [edi+esi*4]
+                fnstsw  ax
+                test    ah, 5
+                jp      loc_10093DD4
+                mov     edx, 3
+                cmp     esi, edx
+                jge     short loc_10093DD4
+                mov     eax, edx
+                sub     eax, esi
+                cmp     eax, 4
+                jl      short loc_10093DB7
+                or      ecx, 0FFFFFFFFh
+                sub     ecx, esi
+                shr     ecx, 2
+                inc     ecx
+                lea     edx, ds:0[ecx*4]
+                mov     ebp, edx
+                mov     edx, 3
+                lea     eax, [edi+8]
+                sub     edx, ebp
+
+loc_10093D81:                           ; CODE XREF: sub_10093020+D95↓j
+                mov     ebp, [eax+10h]
+                fld     dword ptr [eax]
+                fstp    dword ptr [eax+4]
+                mov     [eax+14h], ebp
+                mov     ebp, [eax+0Ch]
+                fld     dword ptr [eax-4]
+                fstp    dword ptr [eax]
+                mov     [eax+10h], ebp
+                mov     ebp, [eax+8]
+                fld     dword ptr [eax-8]
+                fstp    dword ptr [eax-4]
+                mov     [eax+0Ch], ebp
+                fld     dword ptr [eax-0Ch]
+                mov     ebp, [eax+4]
+                fstp    dword ptr [eax-8]
+                mov     [eax+8], ebp
+                sub     eax, 10h
+                sub     ecx, 1
+                jnz     short loc_10093D81
+
+loc_10093DB7:                           ; CODE XREF: sub_10093020+D43↑j
+                cmp     edx, esi
+                jle     short loc_10093DD4
+                lea     eax, [edi+edx*4+0Ch]
+                sub     edx, esi
+
+loc_10093DC1:                           ; CODE XREF: sub_10093020+DB2↓j
+                fld     dword ptr [eax-10h]
+                mov     ecx, [eax]
+                fstp    dword ptr [eax-0Ch]
+                mov     [eax+4], ecx
+                sub     eax, 4
+                sub     edx, 1
+                jnz     short loc_10093DC1
+
+loc_10093DD4:                           ; CODE XREF: sub_10093020+D2D↑j
+                                        ; sub_10093020+D3A↑j ...
+                mov     [edi+esi*4+10h], ebx
+                fld     [esp+100h+var_B4]
+                fstp    dword ptr [edi+esi*4]
+
+loc_10093DDF:                           ; CODE XREF: sub_10093020+D19↑j
+                lea     edx, [esp+100h+var_B4]
+                push    edx
+                lea     eax, [esp+104h+var_AC]
+                push    eax
+                push    ebx
+                lea     ecx, [esp+10Ch+var_E0]
+                call    sub_10104760
+                test    al, al
+                jnz     loc_10093CF1
+
+loc_10093DFB:                           ; CODE XREF: sub_10093020+CCB↑j
+                mov     eax, [esp+100h+var_E8]
+                inc     ebx
+                cmp     ebx, eax
+                jl      loc_10093CD5
+                mov     ecx, dword_105B5138
+
+loc_10093E0E:                           ; CODE XREF: sub_10093020+CAF↑j
+                xor     ebp, ebp
+                cmp     [ecx+44h], ebp
+                jle     loc_10093F17
+                fld1
+                xor     edx, edx
+                fld     ds:dbl_101BADB8
+                xor     ebx, ebx
+                fldz
+                mov     [esp+100h+var_A0], edx
+
+loc_10093E2B:                           ; CODE XREF: sub_10093020+EE7↓j
+                movzx   edi, byte ptr [ecx+82h]
+                fst     [esp+100h+var_BC]
+                test    edi, edi
+                jle     short loc_10093E53
+                mov     eax, [ecx+10h]
+                add     eax, ebx
+                mov     esi, edi
+
+loc_10093E41:                           ; CODE XREF: sub_10093020+E31↓j
+                fld     dword ptr [eax]
+                add     eax, 4
+                sub     esi, 1
+                fadd    [esp+100h+var_BC]
+                fstp    [esp+100h+var_BC]
+                jnz     short loc_10093E41
+
+loc_10093E53:                           ; CODE XREF: sub_10093020+E18↑j
+                fld     [esp+100h+var_BC]
+                fcom    st(2)
+                fnstsw  ax
+                test    ah, 41h
+                mov     eax, [ecx+10h]
+                jnz     short loc_10093EDD
+                test    edi, edi
+                jle     short loc_10093E72
+                fld     dword ptr [eax+edx]
+                add     eax, edx
+                fdiv    st, st(1)
+                fstp    dword ptr [eax]
+                jmp     short loc_10093E79
+; ---------------------------------------------------------------------------
+
+loc_10093E72:                           ; CODE XREF: sub_10093020+E45↑j
+                fxch    st(1)
+                fst     dword ptr [edx+eax]
+                fxch    st(1)
+
+loc_10093E79:                           ; CODE XREF: sub_10093020+E50↑j
+                cmp     byte ptr [ecx+82h], 1
+                mov     eax, [ecx+10h]
+                jbe     short loc_10093E93
+                fld     dword ptr [edx+eax+4]
+                lea     eax, [edx+eax+4]
+                fdiv    st, st(1)
+                fstp    dword ptr [eax]
+                jmp     short loc_10093E9B
+; ---------------------------------------------------------------------------
+
+loc_10093E93:                           ; CODE XREF: sub_10093020+E63↑j
+                fxch    st(1)
+                fst     dword ptr [edx+eax+4]
+                fxch    st(1)
+
+loc_10093E9B:                           ; CODE XREF: sub_10093020+E71↑j
+                cmp     byte ptr [ecx+82h], 2
+                mov     eax, [ecx+10h]
+                jbe     short loc_10093EB5
+                fld     dword ptr [edx+eax+8]
+                lea     eax, [edx+eax+8]
+                fdiv    st, st(1)
+                fstp    dword ptr [eax]
+                jmp     short loc_10093EBD
+; ---------------------------------------------------------------------------
+
+loc_10093EB5:                           ; CODE XREF: sub_10093020+E85↑j
+                fxch    st(1)
+                fst     dword ptr [edx+eax+8]
+                fxch    st(1)
+
+loc_10093EBD:                           ; CODE XREF: sub_10093020+E93↑j
+                cmp     byte ptr [ecx+82h], 3
+                mov     eax, [ecx+10h]
+                jbe     short loc_10093ED5
+                fdivr   dword ptr [edx+eax+0Ch]
+                lea     eax, [edx+eax+0Ch]
+                fstp    dword ptr [eax]
+                jmp     short loc_10093EF8
+; ---------------------------------------------------------------------------
+
+loc_10093ED5:                           ; CODE XREF: sub_10093020+EA7↑j
+                fstp    st
+                fst     dword ptr [edx+eax+0Ch]
+                jmp     short loc_10093EF8
+; ---------------------------------------------------------------------------
+
+loc_10093EDD:                           ; CODE XREF: sub_10093020+E41↑j
+                mov     edi, [esp+100h+var_A0]
+                fstp    st
+                fxch    st(2)
+                fst     dword ptr [ebx+eax]
+                mov     eax, [ecx+1Ch]
+                mov     esi, [ecx+10h]
+                fxch    st(2)
+                mov     eax, [eax+edi+28h]
+                mov     [ebx+esi+10h], eax
+
+loc_10093EF8:                           ; CODE XREF: sub_10093020+EB3↑j
+                                        ; sub_10093020+EBB↑j
+                add     [esp+100h+var_A0], 34h ; '4'
+                inc     ebp
+                add     edx, 20h ; ' '
+                add     ebx, 20h ; ' '
+                cmp     ebp, [ecx+44h]
+                jl      loc_10093E2B
+                fstp    st
+                fstp    st
+                fstp    st
+
+loc_10093F13:                           ; CODE XREF: sub_10093020+C7F↑j
+                mov     eax, [esp+100h+var_E8]
+
+loc_10093F17:                           ; CODE XREF: sub_10093020+DF3↑j
+                mov     ebp, [esp+100h+var_CC]
+                jmp     short loc_10093F27
+; ---------------------------------------------------------------------------
+
+loc_10093F1D:                           ; CODE XREF: sub_10093020+C2A↑j
+                                        ; sub_10093020+C35↑j
+                mov     ebp, [esp+100h+var_CC]
+
+loc_10093F21:                           ; CODE XREF: sub_10093020+B6F↑j
+                mov     ecx, dword_105B5138
+
+loc_10093F27:                           ; CODE XREF: sub_10093020+EFB↑j
+                mov     edx, [esp+100h+var_C0]
+                test    edx, edx
+                jnz     short loc_10093F41
+                cmp     [esp+100h+var_E4], edx
+                jle     loc_1009406C
+                test    eax, eax
+                jnz     loc_1009406C
+
+loc_10093F41:                           ; CODE XREF: sub_10093020+F0D↑j
+                cmp     dword ptr [ebp+0], 0
+                jz      short loc_10093F92
+                xor     esi, esi
+                test    edx, edx
+                jle     loc_1009406C
+
+loc_10093F51:                           ; CODE XREF: sub_10093020+F6B↓j
+                lea     ecx, [esp+100h+var_B8]
+                push    ecx
+                lea     edx, [esp+104h+var_C8]
+                push    edx
+                lea     eax, [esp+108h+var_C4]
+                push    eax
+                lea     ecx, [esp+10Ch+var_98]
+                push    ecx
+                lea     ecx, [esp+110h+var_E0]
+                call    sub_10104460
+                lea     edx, [esp+100h+var_B8]
+                push    edx
+                lea     eax, [esp+104h+var_C8]
+                push    eax
+                lea     ecx, [esp+108h+var_C4]
+                push    ecx
+                lea     ecx, [esp+10Ch+var_E0]
+                call    sub_10104620
+                inc     esi
+                cmp     esi, [esp+100h+var_C0]
+                jl      short loc_10093F51
+                jmp     loc_1009406C
+; ---------------------------------------------------------------------------
+
+loc_10093F92:                           ; CODE XREF: sub_10093020+F25↑j
+                mov     edx, [ecx+44h]
+                push    edx
+                call    sub_1008F780
+                mov     ebp, eax
+                add     esp, 4
+                test    ebp, ebp
+                jz      loc_100930C7
+                mov     eax, dword_105B5138
+                mov     ecx, [eax+44h]
+                mov     edx, [eax+1Ch]
+                imul    ecx, 34h ; '4'
+                push    ecx
+                push    edx
+                lea     edi, [ebp+34h]
+                push    edi
+                call    sub_10172D30
+                lea     eax, [esp+10Ch+var_24]
+                push    eax
+                push    ebp
+                call    sub_1008F6A0
+                mov     eax, dword_105B5138
+                inc     word ptr [eax+4]
+                xor     ebx, ebx
+                add     esp, 14h
+                cmp     [esp+100h+var_C0], ebx
+                jle     loc_1009406C
+
+loc_10093FE7:                           ; CODE XREF: sub_10093020+1046↓j
+                lea     ecx, [esp+100h+var_B8]
+                push    ecx
+                lea     edx, [esp+104h+var_C8]
+                push    edx
+                lea     eax, [esp+108h+var_C4]
+                push    eax
+                lea     ecx, [esp+10Ch+var_98]
+                push    ecx
+                lea     ecx, [esp+110h+var_E0]
+                call    sub_10104460
+                fld     [esp+100h+var_C4]
+                mov     esi, dword ptr [esp+100h+var_98]
+                imul    esi, 34h ; '4'
+                fstp    dword ptr [esi+edi]
+                fld     [esp+100h+var_C8]
+                fstp    dword ptr [esi+edi+4]
+                fld     [esp+100h+var_B8]
+                fstp    dword ptr [esi+edi+8]
+                add     esi, edi
+                lea     edx, [esp+100h+var_B8]
+                push    edx
+                lea     eax, [esp+104h+var_C8]
+                push    eax
+                lea     ecx, [esp+108h+var_C4]
+                push    ecx
+                lea     ecx, [esp+10Ch+var_E0]
+                call    sub_10104620
+                test    al, al
+                jz      short loc_10094057
+                fld     [esp+100h+var_C4]
+                fstp    dword ptr [esi+0Ch]
+                fld     [esp+100h+var_C8]
+                fstp    dword ptr [esi+10h]
+                fld     [esp+100h+var_B8]
+                fstp    dword ptr [esi+14h]
+                jmp     short loc_10094061
+; ---------------------------------------------------------------------------
+
+loc_10094057:                           ; CODE XREF: sub_10093020+101E↑j
+                mov     eax, [esp+100h+var_9C]
+                or      dword ptr [eax], 2000h
+
+loc_10094061:                           ; CODE XREF: sub_10093020+1035↑j
+                inc     ebx
+                cmp     ebx, [esp+100h+var_C0]
+                jl      loc_10093FE7
+
+loc_1009406C:                           ; CODE XREF: sub_10093020+F13↑j
+                                        ; sub_10093020+F1B↑j ...
+                mov     eax, [esp+100h+var_E4]
+                inc     eax
+                cmp     eax, [esp+100h+var_90]
+                mov     [esp+100h+var_E4], eax
+                jl      loc_10093B3F
+
+loc_1009407F:                           ; CODE XREF: sub_10093020+217↑j
+                                        ; sub_10093020+B15↑j
+                lea     ecx, [esp+100h+var_E0]
+                call    sub_10104720
+                mov     edx, dword_105B5138
+                mov     eax, [esp+100h+var_9C]
+                push    edx
+                push    eax
+                call    sub_1008FE90
+                add     esp, 8
+                mov     [esp+100h+var_4], 0FFFFFFFFh
+                lea     ecx, [esp+100h+var_E0]
+                call    sub_10102E30
+                mov     eax, 1
+
+loc_100940B5:                           ; CODE XREF: sub_10093020+8B↑j
+                                        ; sub_10093020+BD↑j
+                mov     ecx, [esp+100h+var_C]
+                mov     large fs:0, ecx
+                pop     ecx
+                pop     edi
+                pop     esi
+                pop     ebp
+                pop     ebx
+                mov     ecx, [esp+0ECh+var_10]
+                xor     ecx, esp
+                call    sub_101725C0
+                add     esp, 0ECh
+                retn
+; } // starts at 10093020
+sub_10093020    endp
+
+; ---------------------------------------------------------------------------
+                align 2
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100940DE    proc near               ; CODE XREF: sub_10048760+9E↑p
+                                        ; sub_10048760+DF↑p
+                jmp     ds:dword_101B002C
+sub_100940DE    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100940E4    proc near               ; CODE XREF: sub_10048760+83↑p
+                jmp     ds:dword_101B0030
+sub_100940E4    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100940EA    proc near               ; CODE XREF: sub_1003A4F0+38↑p
+                jmp     ds:dword_101B0024
+sub_100940EA    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100940F0    proc near               ; CODE XREF: ang_diff+53↑p
+                                        ; mat_multiply+C↑p ...
+                jmp     ds:dword_101B0520
+sub_100940F0    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100940F6    proc near               ; CODE XREF: ang_diff+39↑p
+                                        ; mat_transpose+B↑p
+                jmp     ds:dword_101B051C
+sub_100940F6    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100940FC    proc near               ; CODE XREF: mat_inverse+D↑p
+                                        ; sub_1006EBE0+1C↑p ...
+                jmp     ds:dword_101B0518
+sub_100940FC    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094102    proc near               ; CODE XREF: mat_scale+47↑p
+                                        ; sub_1007BE40+69↑p ...
+                jmp     ds:dword_101B0514
+sub_10094102    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094108    proc near               ; CODE XREF: sub_100207E0+2F5↑p
+                                        ; sub_10040C90+52↑p ...
+                jmp     ds:dword_101B0510
+sub_10094108    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009410E    proc near               ; CODE XREF: sub_1002B110+4A1↑p
+                jmp     ds:dword_101B050C
+sub_1009410E    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094114    proc near               ; CODE XREF: sub_1002B110+209↑p
+                jmp     ds:dword_101B0508
+sub_10094114    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009411A    proc near               ; CODE XREF: sub_1002B110+1DB↑p
+                jmp     ds:dword_101B0504
+sub_1009411A    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094120    proc near               ; CODE XREF: sub_1003FC30+82↑p
+                jmp     ds:dword_101B0500
+sub_10094120    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094126    proc near               ; CODE XREF: sub_100405C0+64↑p
+                jmp     ds:dword_101B04FC
+sub_10094126    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009412C    proc near               ; CODE XREF: sub_10040AC0+125↑p
+                                        ; sub_10042040+728↑p
+                jmp     ds:dword_101B04F8
+sub_1009412C    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094132    proc near               ; CODE XREF: sub_10040C90+44B↑p
+                                        ; sub_10042040+595↑p ...
+                jmp     ds:dword_101B04F4
+sub_10094132    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094138    proc near               ; CODE XREF: sub_10040C90+3BE↑p
+                                        ; sub_10043C50+BF↑p
+                jmp     ds:dword_101B0550
+sub_10094138    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009413E    proc near               ; CODE XREF: sub_10040C90+2F5↑p
+                                        ; sub_10040C90+332↑p ...
+                jmp     ds:dword_101B04EC
+sub_1009413E    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094144    proc near               ; CODE XREF: sub_10040C90+1BD↑p
+                jmp     ds:dword_101B04E8
+sub_10094144    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009414A    proc near               ; CODE XREF: sub_10041290+208↑p
+                                        ; sub_10042B80+3D2↑p ...
+                jmp     ds:dword_101B04E4
+sub_1009414A    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094150    proc near               ; CODE XREF: sub_10042040+613↑p
+                jmp     ds:dword_101B04E0
+sub_10094150    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094156    proc near               ; CODE XREF: sub_100428A0+1FF↑p
+                                        ; sub_100436B0+2D2↑p ...
+                jmp     ds:dword_101B04DC
+sub_10094156    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009415C    proc near               ; CODE XREF: sub_10042AF0+5B↑p
+                                        ; sub_10043E10+85↑p
+                jmp     ds:dword_101B04D8
+sub_1009415C    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094162    proc near               ; CODE XREF: sub_10043020+A4↑p
+                jmp     ds:dword_101B04D4
+sub_10094162    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094168    proc near               ; CODE XREF: sub_100436B0+228↑p
+                                        ; sub_10044080+1EA↑p
+                jmp     ds:dword_101B04D0
+sub_10094168    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009416E    proc near               ; CODE XREF: sub_10043C50+144↑p
+                jmp     ds:dword_101B04CC
+sub_1009416E    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094174    proc near               ; CODE XREF: sub_10044080+3BC↑p
+                jmp     ds:dword_101B04C8
+sub_10094174    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009417A    proc near               ; CODE XREF: sub_10060EA0+22E↑p
+                                        ; sub_1007BE40+1CB↑p ...
+                jmp     ds:dword_101B04C4
+sub_1009417A    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094180    proc near               ; CODE XREF: sub_10060EA0+15A↑p
+                                        ; sub_1006EBE0+30↑p ...
+                jmp     ds:dword_101B04C0
+sub_10094180    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094186    proc near               ; CODE XREF: path_spline_0+192↑p
+                jmp     ds:dword_101B04BC
+sub_10094186    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009418C    proc near               ; CODE XREF: sub_1006E560+6F↑p
+                                        ; sub_10111910+406↓p
+                jmp     ds:dword_101B04B8
+sub_1009418C    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094192    proc near               ; CODE XREF: sub_1006E560+45↑p
+                jmp     ds:dword_101B04B4
+sub_10094192    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_10094198    proc near               ; CODE XREF: sub_1006E5F0+15↑p
+                                        ; sub_1006EBE0+44↑p ...
+                jmp     ds:dword_101B04B0
+sub_10094198    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_1009419E    proc near               ; CODE XREF: sub_1006EBE0+B8↑p
+                jmp     ds:dword_101B04AC
+sub_1009419E    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941A4    proc near               ; CODE XREF: sub_1006EBE0+8C↑p
+                jmp     ds:dword_101B04A8
+sub_100941A4    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941AA    proc near               ; CODE XREF: sub_1006ECF0+F0↑p
+                jmp     ds:dword_101B04F0
+sub_100941AA    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941B0    proc near               ; CODE XREF: sub_100724D0+1393↑p
+                jmp     ds:dword_101B0534
+sub_100941B0    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941B6    proc near               ; CODE XREF: sub_10074020+77↑p
+                jmp     ds:dword_101B0538
+sub_100941B6    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941BC    proc near               ; CODE XREF: sub_1007BE40+167↑p
+                                        ; sub_1007C090+62↑p ...
+                jmp     ds:dword_101B0544
+sub_100941BC    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941C2    proc near               ; CODE XREF: sub_1007BE40+11F↑p
+                                        ; sub_1007C090+C9↑p ...
+                jmp     ds:dword_101B0548
+sub_100941C2    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941C8    proc near               ; CODE XREF: sub_1007BE40+D5↑p
+                                        ; sub_1007C090+9B↑p ...
+                jmp     ds:dword_101B054C
+sub_100941C8    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941CE    proc near               ; CODE XREF: sub_1007C180+95↑p
+                jmp     ds:dword_101B0554
+sub_100941CE    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941D4    proc near               ; CODE XREF: sub_1007C180+60↑p
+                jmp     ds:dword_101B0524
+sub_100941D4    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941DA    proc near               ; CODE XREF: sub_1007DCA0+42↑p
+                                        ; sub_1007DCA0+64↑p
+                jmp     ds:dword_101B0528
+sub_100941DA    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941E0    proc near               ; CODE XREF: sub_1007F170+80↑p
+                jmp     ds:dword_101B052C
+sub_100941E0    endp
+
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: thunk
+
+sub_100941E6    proc near               ; CODE XREF: sub_1008FFE0+711↑p
+                jmp     ds:dword_101B0530
+sub_100941E6    endp
+
+; ---------------------------------------------------------------------------
+                mov     eax, offset __imp_Direct3DCreate9Ex
+                jmp     $+5
+; ---------------------------------------------------------------------------
+
+loc_100941F6:                           ; CODE XREF: .text:100941F1↑j
+                                        ; .text:10094212↓j
+                push    ecx
+                push    edx
+                push    eax
+                push    offset d3d9_dll_import_table
+                call    sub_10170F80
+                pop     edx
+                pop     ecx
+                jmp     eax
+; [00000006 BYTES: COLLAPSED FUNCTION Direct3DCreate9Ex. PRESS CTRL-NUMPAD+ TO EXPAND]
+; ---------------------------------------------------------------------------
+                mov     eax, offset __imp_Direct3DCreate9
+                jmp     loc_100941F6
+; [00000006 BYTES: COLLAPSED FUNCTION Direct3DCreate9. PRESS CTRL-NUMPAD+ TO EXPAND]
+                align 10h
+
+; =============== S U B R O U T I N E =======================================
+
+; Attributes: bp-based frame
+
+sub_10094220    proc near               ; CODE XREF: sub_10041CF0+6↑p
+
+arg_0           = dword ptr  8
+
+                mov     edi, edi
+                push    ebp
+                mov     ebp, esp
+                mov     eax, [ebp+arg_0]
+                mov     ecx, 8009200Dh
+                cmp     eax, ecx
+                jg      loc_10097A64
+                jz      loc_10097A5A
+                mov     ecx, 8007065Ah
+                cmp     eax, ecx
+                jg      loc_10096AE9
+                jz      loc_1009BDBF    ; jumptable 1009B1D8 case 1626
+                mov     ecx, 80044023h
+                cmp     eax, ecx
+                jg      loc_1009638E
+                jz      loc_10096384
+                mov     ecx, 800401F3h
+                cmp     eax, ecx
+                jg      loc_100954BB
+                jz      loc_100954B1
+                mov     ecx, 800288C6h
+                cmp     eax, ecx
+                jg      loc_10094BB8
+                jz      loc_10094BAE
+                mov     ecx, 80010110h
+                cmp     eax, ecx
+                jg      loc_10094796
+                jz      loc_1009478C
+                mov     ecx, 80004029h
+                cmp     eax, ecx
+                jg      loc_100944EF
+                jz      loc_100944E5
+                add     ecx, 0FFFFFFEBh
+                cmp     eax, ecx
+                jg      loc_10094408
+                jz      loc_100943FE
+                mov     ecx, 8000400Ah
+                cmp     eax, ecx
+                jg      loc_1009438F
+                jz      loc_10094385
+                add     ecx, 0FFFFFFFBh
+                cmp     eax, ecx
+                jg      short loc_1009433D
+                jz      short loc_10094333
+                cmp     eax, 8000000Ah
+                jz      short loc_10094329
+                cmp     eax, 80004001h
+                jz      short loc_1009431F
+                cmp     eax, 80004002h
+                jz      short loc_10094315
+                cmp     eax, 80004003h
+                jz      short loc_1009430B
+                cmp     eax, 80004004h
+                jnz     def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                mov     eax, offset aEAbort ; "E_ABORT"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009430B:                           ; CODE XREF: sub_10094220+D4↑j
+                mov     eax, offset aEPointer ; "E_POINTER"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094315:                           ; CODE XREF: sub_10094220+CD↑j
+                mov     eax, offset aENointerface ; "E_NOINTERFACE"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009431F:                           ; CODE XREF: sub_10094220+C6↑j
+                mov     eax, offset aENotimpl ; "E_NOTIMPL"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094329:                           ; CODE XREF: sub_10094220+BF↑j
+                mov     eax, offset aEPending ; "E_PENDING"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094333:                           ; CODE XREF: sub_10094220+B8↑j
+                mov     eax, offset aEFail ; "E_FAIL"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009433D:                           ; CODE XREF: sub_10094220+B6↑j
+                cmp     eax, 80004006h
+                jz      short loc_1009437B
+                cmp     eax, 80004007h
+                jz      short loc_10094371
+                cmp     eax, 80004008h
+                jz      short loc_10094367
+                cmp     eax, 80004009h
+                jnz     def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                mov     eax, offset aCoEInitClassCa ; "CO_E_INIT_CLASS_CACHE"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094367:                           ; CODE XREF: sub_10094220+130↑j
+                mov     eax, offset aCoEInitMemoryA ; "CO_E_INIT_MEMORY_ALLOCATOR"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094371:                           ; CODE XREF: sub_10094220+129↑j
+                mov     eax, offset aCoEInitSharedA ; "CO_E_INIT_SHARED_ALLOCATOR"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009437B:                           ; CODE XREF: sub_10094220+122↑j
+                mov     eax, offset aCoEInitTls ; "CO_E_INIT_TLS"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094385:                           ; CODE XREF: sub_10094220+AB↑j
+                mov     eax, offset aCoEInitRpcChan ; "CO_E_INIT_RPC_CHANNEL"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009438F:                           ; CODE XREF: sub_10094220+A5↑j
+                add     eax, 7FFFBFF5h  ; switch 9 cases
+                cmp     eax, 8
+                ja      def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                jmp     ds:jpt_1009439D[eax*4] ; switch jump
+; ---------------------------------------------------------------------------
+
+loc_100943A4:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitTlsSetC ; jumptable 1009439D case -2147467253
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943AE:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitTlsChan ; jumptable 1009439D case -2147467252
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943B8:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitUnaccep ; jumptable 1009439D case -2147467251
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943C2:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitScmMute ; jumptable 1009439D case -2147467250
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943CC:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitScmFile ; jumptable 1009439D case -2147467249
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943D6:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitScmMapV ; jumptable 1009439D case -2147467248
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943E0:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitScmExec ; jumptable 1009439D case -2147467247
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943EA:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoEInitOnlySin ; jumptable 1009439D case -2147467246
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943F4:                           ; CODE XREF: sub_10094220+17D↑j
+                                        ; DATA XREF: .text:jpt_1009439D↓o
+                mov     eax, offset aCoECantRemote ; jumptable 1009439D case -2147467245
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100943FE:                           ; CODE XREF: sub_10094220+98↑j
+                mov     eax, offset aCoEBadServerNa ; "CO_E_BAD_SERVER_NAME"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094408:                           ; CODE XREF: sub_10094220+92↑j
+                add     eax, 7FFFBFEBh  ; switch 20 cases
+                cmp     eax, 13h
+                ja      def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                jmp     ds:jpt_10094416[eax*4] ; switch jump
+; ---------------------------------------------------------------------------
+
+loc_1009441D:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEWrongServer ; jumptable 10094416 case -2147467243
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094427:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEOle1ddeDisa ; jumptable 10094416 case -2147467242
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094431:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoERunasSyntax ; jumptable 10094416 case -2147467241
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009443B:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoECreateproce ; jumptable 10094416 case -2147467240
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094445:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoERunasCreate ; jumptable 10094416 case -2147467239
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009444F:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoERunasLogonF ; jumptable 10094416 case -2147467238
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094459:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoELaunchPerms ; jumptable 10094416 case -2147467237
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094463:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEStartServic ; jumptable 10094416 case -2147467236
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009446D:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoERemoteCommu ; jumptable 10094416 case -2147467235
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094477:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEServerStart ; jumptable 10094416 case -2147467234
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094481:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEClsregIncon ; jumptable 10094416 case -2147467233
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009448B:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEIidregIncon ; jumptable 10094416 case -2147467232
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094495:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoENotSupporte ; jumptable 10094416 case -2147467231
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009449F:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEReloadDll ; jumptable 10094416 case -2147467230
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944A9:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEMsiError ; jumptable 10094416 case -2147467229
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944B3:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEAttemptToCr ; jumptable 10094416 case -2147467228
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944BD:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEServerPause ; jumptable 10094416 case -2147467227
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944C7:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEServerNotPa ; jumptable 10094416 case -2147467226
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944D1:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEClassDisabl ; jumptable 10094416 case -2147467225
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944DB:                           ; CODE XREF: sub_10094220+1F6↑j
+                                        ; DATA XREF: .text:jpt_10094416↓o
+                mov     eax, offset aCoEClrnotavail ; jumptable 10094416 case -2147467224
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944E5:                           ; CODE XREF: sub_10094220+87↑j
+                mov     eax, offset aCoEAsyncWorkRe ; "CO_E_ASYNC_WORK_REJECTED"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100944EF:                           ; CODE XREF: sub_10094220+81↑j
+                mov     ecx, 8001000Eh
+                cmp     eax, ecx
+                jg      loc_1009464C
+                jz      loc_10094642
+                add     ecx, 0FFFFFFF6h
+                cmp     eax, ecx
+                jg      loc_100945D3
+                jz      loc_100945C9
+                mov     ecx, 80004033h
+                cmp     eax, ecx
+                jg      short loc_10094581
+                jz      short loc_10094577
+                cmp     eax, 8000402Ah
+                jz      short loc_1009456D
+                cmp     eax, 8000402Bh
+                jz      short loc_10094563
+                cmp     eax, 80004030h
+                jz      short loc_10094559
+                cmp     eax, 80004031h
+                jz      short loc_1009454F
+                cmp     eax, 80004032h
+                jnz     def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                mov     eax, offset aCoESxsConfig ; "CO_E_SXS_CONFIG"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009454F:                           ; CODE XREF: sub_10094220+318↑j
+                mov     eax, offset aCoEThreadpoolC ; "CO_E_THREADPOOL_CONFIG"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094559:                           ; CODE XREF: sub_10094220+311↑j
+                mov     eax, offset aCoETrackerConf ; "CO_E_TRACKER_CONFIG"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094563:                           ; CODE XREF: sub_10094220+30A↑j
+                mov     eax, offset aCoENoSecctxInA ; "CO_E_NO_SECCTX_IN_ACTIVATE"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009456D:                           ; CODE XREF: sub_10094220+303↑j
+                mov     eax, offset aCoEServerInitT ; "CO_E_SERVER_INIT_TIMEOUT"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094577:                           ; CODE XREF: sub_10094220+2FC↑j
+                mov     eax, offset aCoEMalformedSp ; "CO_E_MALFORMED_SPN"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094581:                           ; CODE XREF: sub_10094220+2FA↑j
+                cmp     eax, 8000FFFFh
+                jz      short loc_100945BF
+                cmp     eax, 80010001h
+                jz      short loc_100945B5
+                cmp     eax, 80010002h
+                jz      short loc_100945AB
+                cmp     eax, 80010003h
+                jnz     def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                mov     eax, offset aRpcECantpostIn ; "RPC_E_CANTPOST_INSENDCALL"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100945AB:                           ; CODE XREF: sub_10094220+374↑j
+                mov     eax, offset aRpcECallCancel ; "RPC_E_CALL_CANCELED"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100945B5:                           ; CODE XREF: sub_10094220+36D↑j
+                mov     eax, offset aRpcECallReject ; "RPC_E_CALL_REJECTED"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100945BF:                           ; CODE XREF: sub_10094220+366↑j
+                mov     eax, offset aEUnexpected ; "E_UNEXPECTED"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100945C9:                           ; CODE XREF: sub_10094220+2ED↑j
+                mov     eax, offset aRpcECantcallou ; "RPC_E_CANTCALLOUT_INASYNCCALL"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100945D3:                           ; CODE XREF: sub_10094220+2E7↑j
+                add     eax, 7FFEFFFBh  ; switch 9 cases
+                cmp     eax, 8
+                ja      def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                jmp     ds:jpt_100945E1[eax*4] ; switch jump
+; ---------------------------------------------------------------------------
+
+loc_100945E8:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcECantcallou_0 ; jumptable 100945E1 case -2147418107
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100945F2:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcEConnection ; jumptable 100945E1 case -2147418106
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100945FC:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcEServerDied ; jumptable 100945E1 case -2147418105
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094606:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcEClientDied ; jumptable 100945E1 case -2147418104
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094610:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcEInvalidDat ; jumptable 100945E1 case -2147418103
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009461A:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcECanttransm ; jumptable 100945E1 case -2147418102
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094624:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcEClientCant ; jumptable 100945E1 case -2147418101
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009462E:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcEClientCant_0 ; jumptable 100945E1 case -2147418100
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094638:                           ; CODE XREF: sub_10094220+3C1↑j
+                                        ; DATA XREF: .text:jpt_100945E1↓o
+                mov     eax, offset aRpcEServerCant ; jumptable 100945E1 case -2147418099
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094642:                           ; CODE XREF: sub_10094220+2DC↑j
+                mov     eax, offset aRpcEServerCant_0 ; "RPC_E_SERVER_CANTUNMARSHAL_DATA"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009464C:                           ; CODE XREF: sub_10094220+2D6↑j
+                mov     ecx, 80010106h
+                cmp     eax, ecx
+                jg      loc_1009471D
+                jz      loc_10094713
+                add     ecx, 0FFFFFFFBh
+                cmp     eax, ecx
+                jg      short loc_100946CB
+                jz      short loc_100946C1
+                cmp     eax, 8001000Fh
+                jz      short loc_100946B7
+                cmp     eax, 80010010h
+                jz      short loc_100946AD
+                cmp     eax, 80010011h
+                jz      short loc_100946A3
+                cmp     eax, 80010012h
+                jz      short loc_10094699
+                cmp     eax, 80010100h
+                jnz     def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                mov     eax, offset aRpcESysCallFai ; "RPC_E_SYS_CALL_FAILED"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094699:                           ; CODE XREF: sub_10094220+462↑j
+                mov     eax, offset aRpcEServerDied_0 ; "RPC_E_SERVER_DIED_DNE"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100946A3:                           ; CODE XREF: sub_10094220+45B↑j
+                mov     eax, offset aRpcECantcallou_1 ; "RPC_E_CANTCALLOUT_AGAIN"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100946AD:                           ; CODE XREF: sub_10094220+454↑j
+                mov     eax, offset aRpcEInvalidPar ; "RPC_E_INVALID_PARAMETER"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100946B7:                           ; CODE XREF: sub_10094220+44D↑j
+                mov     eax, offset aRpcEInvalidDat_0 ; "RPC_E_INVALID_DATA"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100946C1:                           ; CODE XREF: sub_10094220+446↑j
+                mov     eax, offset aRpcEOutOfResou ; "RPC_E_OUT_OF_RESOURCES"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100946CB:                           ; CODE XREF: sub_10094220+444↑j
+                cmp     eax, 80010102h
+                jz      short loc_10094709
+                cmp     eax, 80010103h
+                jz      short loc_100946FF
+                cmp     eax, 80010104h
+                jz      short loc_100946F5
+                cmp     eax, 80010105h
+                jnz     def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                mov     eax, offset aRpcEServerfaul ; "RPC_E_SERVERFAULT"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100946F5:                           ; CODE XREF: sub_10094220+4BE↑j
+                mov     eax, offset aRpcEFault ; "RPC_E_FAULT"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100946FF:                           ; CODE XREF: sub_10094220+4B7↑j
+                mov     eax, offset aRpcENotRegiste ; "RPC_E_NOT_REGISTERED"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094709:                           ; CODE XREF: sub_10094220+4B0↑j
+                mov     eax, offset aRpcEAttemptedM ; "RPC_E_ATTEMPTED_MULTITHREAD"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094713:                           ; CODE XREF: sub_10094220+439↑j
+                mov     eax, offset aRpcEChangedMod ; "RPC_E_CHANGED_MODE"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009471D:                           ; CODE XREF: sub_10094220+433↑j
+                add     eax, 7FFEFEF9h  ; switch 9 cases
+                cmp     eax, 8
+                ja      def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                jmp     ds:jpt_1009472B[eax*4] ; switch jump
+; ---------------------------------------------------------------------------
+
+loc_10094732:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcEInvalidmet ; jumptable 1009472B case -2147417849
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009473C:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcEDisconnect ; jumptable 1009472B case -2147417848
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094746:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcERetry ; jumptable 1009472B case -2147417847
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094750:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcEServercall ; jumptable 1009472B case -2147417846
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009475A:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcEServercall_0 ; jumptable 1009472B case -2147417845
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094764:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcEInvalidCal ; jumptable 1009472B case -2147417844
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009476E:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcECantcallou_2 ; jumptable 1009472B case -2147417843
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094778:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcEWrongThrea ; jumptable 1009472B case -2147417842
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094782:                           ; CODE XREF: sub_10094220+50B↑j
+                                        ; DATA XREF: .text:jpt_1009472B↓o
+                mov     eax, offset aRpcEThreadNotI ; jumptable 1009472B case -2147417841
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009478C:                           ; CODE XREF: sub_10094220+74↑j
+                mov     eax, offset aRpcEVersionMis ; "RPC_E_VERSION_MISMATCH"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094796:                           ; CODE XREF: sub_10094220+6E↑j
+                mov     ecx, 8001FFFFh
+                cmp     eax, ecx
+                jg      loc_1009499E
+                jz      loc_10094994
+                add     eax, 7FFEFEEFh  ; switch 48 cases
+                cmp     eax, 2Fh
+                ja      def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                jmp     ds:jpt_100947B7[eax*4] ; switch jump
+; ---------------------------------------------------------------------------
+
+loc_100947BE:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEInvalidHea ; jumptable 100947B7 case -2147417839
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100947C8:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEInvalidExt ; jumptable 100947B7 case -2147417838
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100947D2:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEInvalidIpi ; jumptable 100947B7 case -2147417837
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100947DC:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEInvalidObj ; jumptable 100947B7 case -2147417836
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100947E6:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcSCallpendin ; jumptable 100947B7 case -2147417835
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100947F0:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcSWaitontime ; jumptable 100947B7 case -2147417834
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100947FA:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcECallComple ; jumptable 100947B7 case -2147417833
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094804:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEUnsecureCa ; jumptable 100947B7 case -2147417832
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009480E:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcETooLate ; jumptable 100947B7 case -2147417831
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094818:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcENoGoodSecu ; jumptable 100947B7 case -2147417830
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094822:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEAccessDeni ; jumptable 100947B7 case -2147417829
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009482C:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcERemoteDisa ; jumptable 100947B7 case -2147417828
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094836:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEInvalidObj_0 ; jumptable 100947B7 case -2147417827
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094840:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcENoContext ; jumptable 100947B7 case -2147417826
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009484A:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcETimeout ; jumptable 100947B7 case -2147417825
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094854:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcENoSync ; jumptable 100947B7 case -2147417824
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009485E:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEFullsicReq ; jumptable 100947B7 case -2147417823
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094868:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aRpcEInvalidStd ; jumptable 100947B7 case -2147417822
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094872:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoimp ; jumptable 100947B7 case -2147417821
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009487C:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoget ; jumptable 100947B7 case -2147417820
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094886:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoope ; jumptable 100947B7 case -2147417819
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094890:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoget_0 ; jumptable 100947B7 case -2147417818
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009489A:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoETrusteedoes ; jumptable 100947B7 case -2147417817
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948A4:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoque ; jumptable 100947B7 case -2147417816
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948AE:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoset ; jumptable 100947B7 case -2147417815
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948B8:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEAccesscheck ; jumptable 100947B7 case -2147417814
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948C2:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoENetaccessap ; jumptable 100947B7 case -2147417813
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948CC:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEWrongtruste ; jumptable 100947B7 case -2147417812
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948D6:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEInvalidsid ; jumptable 100947B7 case -2147417811
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948E0:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEConversionf ; jumptable 100947B7 case -2147417810
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948EA:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoENomatchings ; jumptable 100947B7 case -2147417809
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948F4:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoELookupaccsi ; jumptable 100947B7 case -2147417808
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100948FE:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoENomatchingn ; jumptable 100947B7 case -2147417807
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094908:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoELookupaccna ; jumptable 100947B7 case -2147417806
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094912:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoESetserlhndl ; jumptable 100947B7 case -2147417805
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009491C:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoget_1 ; jumptable 100947B7 case -2147417804
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094926:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEPathtoolong ; jumptable 100947B7 case -2147417803
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094930:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtogen ; jumptable 100947B7 case -2147417802
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009493A:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtocre ; jumptable 100947B7 case -2147417801
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094944:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoclo ; jumptable 100947B7 case -2147417800
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009494E:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEExceedsysac ; jumptable 100947B7 case -2147417799
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094958:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEAcesinwrong ; jumptable 100947B7 case -2147417798
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094962:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEIncompatibl ; jumptable 100947B7 case -2147417797
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009496C:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEFailedtoope_0 ; jumptable 100947B7 case -2147417796
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094976:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEDecodefaile ; jumptable 100947B7 case -2147417795
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094980:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoEAcnotinitia ; jumptable 100947B7 case -2147417793
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009498A:                           ; CODE XREF: sub_10094220+597↑j
+                                        ; DATA XREF: .text:jpt_100947B7↓o
+                mov     eax, offset aCoECancelDisab ; jumptable 100947B7 case -2147417792
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094994:                           ; CODE XREF: sub_10094220+583↑j
+                mov     eax, offset aRpcEUnexpected ; "RPC_E_UNEXPECTED"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_1009499E:                           ; CODE XREF: sub_10094220+57D↑j
+                mov     ecx, 80028016h
+                cmp     eax, ecx
+                jg      loc_10094A84
+                jz      loc_10094A7A
+                add     eax, 7FFDFFFFh  ; switch 19 cases
+                cmp     eax, 12h
+                ja      def_1009439D    ; jumptable 1009439D default case
+                                        ; jumptable 10094416 default case
+                                        ; jumptable 100945E1 default case
+                                        ; jumptable 1009472B default case
+                                        ; jumptable 100947B7 default case, case -2147417794
+                                        ; jumptable 100949BF default case, case -2147352574
+                                        ; jumptable 10094E50 default case
+                                        ; jumptable 10095071 default case
+                                        ; jumptable 100950FE default case
+                                        ; jumptable 10095176 default case, cases -2147221245--2147221234,-2147221229--2147221218,-2147221215--2147221202,-2147221199--2147221186,-2147221183--2147221170,-2147221161--2147221154,-2147221150,-2147221149,-2147221135--2147221122,-2147221118--2147221106,-2147221103--2147221090,-2147221086--2147221074,-2147221071--2147221058,-2147221049--2147221042,-2147221035--2147221026
+                                        ; jumptable 100954E5 default case, cases -2147220937,-2147220932--2147220929,-2147220926,-2147220923,-2147220922,-2147220918--2147220912,-2147220908,-2147220905,-2147220904,-2147220902,-2147220896,-2147220893,-2147220889,-2147220888,-2147220886--2147220880,-2147220866,-2147220864,-2147220852,-2147220851,-2147220842--214722073
+                jmp     ds:jpt_100949BF[eax*4] ; switch jump
+; ---------------------------------------------------------------------------
+
+loc_100949C6:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEUnknownin ; jumptable 100949BF case -2147352575
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100949D0:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEMembernot ; jumptable 100949BF case -2147352573
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100949DA:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEParamnotf ; jumptable 100949BF case -2147352572
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100949E4:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispETypemisma ; jumptable 100949BF case -2147352571
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100949EE:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEUnknownna ; jumptable 100949BF case -2147352570
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_100949F8:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispENonamedar ; jumptable 100949BF case -2147352569
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A02:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEBadvartyp ; jumptable 100949BF case -2147352568
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A0C:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEException ; jumptable 100949BF case -2147352567
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A16:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEOverflow ; jumptable 100949BF case -2147352566
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A20:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEBadindex ; jumptable 100949BF case -2147352565
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A2A:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEUnknownlc ; jumptable 100949BF case -2147352564
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A34:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEArrayislo ; jumptable 100949BF case -2147352563
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A3E:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEBadparamc ; jumptable 100949BF case -2147352562
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A48:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEParamnoto ; jumptable 100949BF case -2147352561
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A52:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEBadcallee ; jumptable 100949BF case -2147352560
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A5C:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispENotacolle ; jumptable 100949BF case -2147352559
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A66:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEDivbyzero ; jumptable 100949BF case -2147352558
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A70:                           ; CODE XREF: sub_10094220+79F↑j
+                                        ; DATA XREF: .text:jpt_100949BF↓o
+                mov     eax, offset aDispEBuffertoo ; jumptable 100949BF case -2147352557
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
+loc_10094A7A:                           ; CODE XREF: sub_10094220+78B↑j
+                mov     eax, offset aTypeEBuffertoo ; "TYPE_E_BUFFERTOOSMALL"
+                jmp     loc_1009F97C
+; ---------------------------------------------------------------------------
+
