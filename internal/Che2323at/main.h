@@ -49,6 +49,7 @@ static const char* aimbody[]{ "Head","Pelvis","Body" };
 
 static const char* Hexteams[] = { "All", "Zula", "Gladyo" };
 int currentHexesT = 0;
+int currentAimTeam = 0; // #158: تب Aimbot — تیمِ هدفِ ایمبات (جدا از تیمِ ESP)
 
 // Özellikler
 static bool FovChanger = false;
@@ -70,6 +71,10 @@ static bool Watermark = false;
 static bool Aimbot = false;
 static bool Zula = true;
 static bool Gladyo = true;
+static bool AutoLock = false; // #158: بدون کلیدِ ایمبات — روی هدف قفل می‌شود
+static bool AutoFire = false; // #158: شلیک خودکار به هدفِ قفل‌شده (LMB)
+static bool AimZula = true;   // #158: فیلتر تیمِ ایمبات — پیش‌فرض All (رفتار قبلی)
+static bool AimGladyo = true;
 static bool norec1 = false;
 static bool norec2 = false;
 static bool nospr1 = false;
