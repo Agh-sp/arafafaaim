@@ -815,22 +815,8 @@ void loop()
 						// #145: فقط بازیکنِ واقعی (لیست تیم‌ها) — SafeBone×16 به‌ازای هر entityِ غیرتیمی ≈ 1ms هدر بود
 						if (strstr(entity_handle, "CHAR") && (strstr(entity_handle, "ME") || strstr(entity_handle, "HED")) && (ZulaTeam || GladioTeam))
 						{
-							SafeBone(&bPelvis, pent, (char*)"Bip01 Pelvis");
 							SafeBone(&bHead, pent, (char*)"Bip01 Head");
-							SafeBone(&bSpine, pent, (char*)"Bip01 Spine");
-							SafeBone(&bSpine2, pent, (char*)"Bip01 Spine2");
-							SafeBone(&bL_Hand, pent, (char*)"Bip01 L Hand");
-							SafeBone(&bL_Foot, pent, (char*)"Bip01 L Foot");
-							SafeBone(&bL_Calf, pent, (char*)"Bip01 L Calf");
-							SafeBone(&bL_Thigh, pent, (char*)"Bip01 L Thigh");
-							SafeBone(&bL_UpArm, pent, (char*)"Bip01 L UpperArm");
-							SafeBone(&bL_ForeArm, pent, (char*)"Bip01 L Forearm");
-							SafeBone(&bR_UpArm, pent, (char*)"Bip01 R UpperArm");
-							SafeBone(&bR_ForeArm, pent, (char*)"Bip01 R Forearm");
-							SafeBone(&bR_Hand, pent, (char*)"Bip01 R Hand");
-							SafeBone(&bR_Thigh, pent, (char*)"Bip01 R Thigh");
-							SafeBone(&bR_Calf, pent, (char*)"Bip01 R Calf");
-							SafeBone(&bR_Foot, pent, (char*)"Bip01 R Foot");
+							if (lookdirection) SafeBone(&bL_Foot, pent, (char*)"Bip01 L Foot");
 
 							int die = readmem<int>(readmem<DWORD>(readmem<DWORD>((uintptr_t)pent + 0x4) + 0x4) + 0x34);
 							int DieCustom = readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>((uintptr_t)pent + 0x4) + 0x4) + 0x4) + 0x34);
