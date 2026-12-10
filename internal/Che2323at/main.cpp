@@ -368,6 +368,8 @@ void RenderZ() {
 }
 
 bool visiblecheck;
+static VECTOR g_visWep = { 0, 0, 0 };   // #157: استخوان Bip01 Weapon بازیکن محلی — منبع trace ویزیبل‌چک (روشِ VenGeFul125)
+static bool g_visWepOk = false;          // پیدا نشد → false → SrcPos = LocalPos (رفتار قبلی)
 
 
 
@@ -809,6 +811,10 @@ void loop()
 		pent = SafeEntNext(NULL);
 		g_tNextMs = 0;
 		Vector LocalPos = readmem<Vector>(LocalPlayer + 0x3DC); // #148: یک‌بار در فریم (قبلاً به‌ازای هر entity)
+		if (visiblecheck && LocalPlayer) { // #157: منبع trace = استخوان اسلحه — هر دو انتها در واحدِ استخوان (ثابت) ✓
+			SafeBone(&g_visWep, LocalPlayer, "Bip01 Weapon");
+			g_visWepOk = (g_visWep.x != 0.f || g_visWep.y != 0.f); // گاردِ thread: MyPos.x/y != 0
+		}
 		int walkCap = 0; // #145: سقفِ پیمایش — جلوی لیستِ خراب/بی‌انتها (2048 ≫ لیست واقعی)
 		{ LARGE_INTEGER st1; QueryPerformanceCounter(&st1); // #149
 		g_tStMs = st1.QuadPart * 1000.0 / (double)g_qfN.QuadPart - g_qMarkMs; }
@@ -1373,6 +1379,7 @@ void loop()
 
 										VECTOR SrcPos = { LocalPos.x, LocalPos.y, LocalPos.z }; // موقعیت بازیکن محلی
 										VECTOR EnemyPos = { bHead.x, bHead.y, bHead.z }; // موقعیت بازیکن دشمن (روی سر دشمن)
+										if (visiblecheck && g_visWepOk) SrcPos = g_visWep; // #157: trace از اسلحه نه از پا
 
 										if (Zula)
 										{
@@ -1381,16 +1388,16 @@ void loop()
 												if (visiblecheck)
 												{
 													// اجرای trace ray برای چک کردن ویزبیلیتی
-													int hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES);
+													var hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES | NOFOG);
 
 													// بررسی کردن آیا trace ray برخورد با جسمی داشته است یا خیر
-													if (hit == 0) // ۰ به معنی عدم برخورد یا قابل مشاهده بودن است
+													if (hit <= 0) // #157: ۰/منفی = مسیر باز (روشِ thread)
 													{
 														float z_offset = 0.0f;
 
 														if (aimbone == 0) {
 															// هدفگیری به روی سر
-															Vector headpos = Vector(bHead.x, bHead.y, bHead.z);
+															Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
 															Vector screen;
 
 															if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
@@ -1406,10 +1413,10 @@ void loop()
 															// هدفگیری به گردن
 															z_offset = 13.0f; // اصلاح فاصله برای گردن
 
-															EnemyPos.z += z_offset;
+															aimpos.z += z_offset;
 
 															Vector screen;
-															if (WorldToScreen(Vector((float)EnemyPos.x, (float)EnemyPos.z, (float)EnemyPos.y), screen, TempMatrix))
+															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
 															{
 																ModelPlayer* aiment = new ModelPlayer;
 
@@ -1421,10 +1428,10 @@ void loop()
 															// هدفگیری به تنه
 															z_offset = -21.0f; // اصلاح فاصله برای تنه
 
-															EnemyPos.z += z_offset;
+															aimpos.z += z_offset;
 
 															Vector screen;
-															if (WorldToScreen(Vector((float)EnemyPos.x, (float)EnemyPos.z, (float)EnemyPos.y), screen, TempMatrix))
+															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
 															{
 																ModelPlayer* aiment = new ModelPlayer;
 
@@ -1498,7 +1505,7 @@ void loop()
 											{
 												if (visiblecheck)
 												{
-													var hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES); //not work maybe
+													var hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES | NOFOG); // #157: واحدها یکسان شد (هر دو استخوان) + NOFOGِ ترِید
 													if ((hit * 0.0009765625) > 0) //var -> float or int for visiblecheck
 													{
 
@@ -1733,18 +1740,9 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		pDevice->GetViewport(&g_ViewPort);
 		Tema();     // احتمالا برای نمایش تم خاصی
 		InputHandler();
-		if (HexSettings::Tab == 1) {
-			ImGui::SetNextWindowSize(ImVec2(650, 400), ImGuiCond_Always);
-		}
-		if (HexSettings::Tab == 4) {
-			ImGui::SetNextWindowSize(ImVec2(535, 450), ImGuiCond_Always);
-		}
-		if (HexSettings::Tab == 2) {
-			ImGui::SetNextWindowSize(ImVec2(535, 430), ImGuiCond_Always);
-		}
-		else {
-			ImGui::SetNextWindowSize(ImVec2(535, 380), ImGuiCond_Always);
-		}
+		// #157: یک اندازهٔ ثابت برای همهٔ تب‌ها — زنجیرهٔ قبلی (elseِ آخر برنده بود)
+		// باعث پرشِ اندازه هنگام تعویض تب می‌شد و Tab1/Tab4 هرگز اعمال نمی‌شدند.
+		ImGui::SetNextWindowSize(ImVec2(650, 430), ImGuiCond_Always);
 
 
 		if (ImGui::Begin("Zula Tracker", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
@@ -1849,7 +1847,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=153",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=154",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
