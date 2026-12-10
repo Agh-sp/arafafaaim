@@ -737,12 +737,18 @@ static int g_loopEnts = 0;
 static uint32_t g_inmatch = 0;
 	// #145: زمانِ جمع‌شدهٔ SafeEntNext در هر فریم — در لاگ nxt/body جدا می‌شود
 static double g_tNextMs = 0;
+// #148: تایمرهای زیربخشِ body — com (مسیر مشترک هر entity) / bone (فراخوانی استخوان) / play (بلوک دروازه)
+static double g_tComMs = 0;
+static double g_tBoneMs = 0;
+static double g_tPlayMs = 0;
+static int g_pEnts = 0;
 static LARGE_INTEGER g_qfN = { 0 };
 void loop()
 {
 	{
 	g_loopEnts = 0;
 	g_loopFrame++;
+	g_tComMs = 0; g_tBoneMs = 0; g_tPlayMs = 0; g_pEnts = 0; // #148: ریست در ابتدای هر فریم (لابی هم صفر چاپ شود)
 		// #123: یک‌بار در هر فریم — قبلاً به‌ازای هر entity اجرا می‌شد (صدها بار در فریم)
 		HandleHotkeysTab4();
 		ApplyFeatures();
@@ -759,10 +765,12 @@ void loop()
 
 		pent = SafeEntNext(NULL);
 		g_tNextMs = 0;
+		Vector LocalPos = readmem<Vector>(LocalPlayer + 0x3DC); // #148: یک‌بار در فریم (قبلاً به‌ازای هر entity)
 		int walkCap = 0; // #145: سقفِ پیمایش — جلوی لیستِ خراب/بی‌انتها (2048 ≫ لیست واقعی)
 		while (pent && walkCap < 2048)
 		{
 			walkCap++;
+			LARGE_INTEGER qc0, qp0; int inGate = 0, hasC0 = 0; // #148
 			LARGE_INTEGER qa, qb; // #145: فقط زمانِ SafeEntNext — body در لاگ = loop − nxt
 			if (!g_qfN.QuadPart) QueryPerformanceFrequency(&g_qfN);
 			QueryPerformanceCounter(&qa);
@@ -772,6 +780,7 @@ void loop()
 			if (pent != NULL && IsMemReadable((const void*)pent, 0x400)) // #123
 			{
 				g_loopEnts++;
+				QueryPerformanceCounter(&qc0); hasC0 = 1; // #148
 				auto dwEntityHandle = readmem<uint32_t>(pent + 0xC);
 
 				if (dwEntityHandle != NULL && IsMemReadable((const void*)dwEntityHandle, 64)) // #123: strstr نباید به حافظهٔ ناخوانا بزند
@@ -815,15 +824,18 @@ void loop()
 							LocalPlayer = pent;
 						}
 
-						Vector LocalPos = readmem<Vector>(LocalPlayer + 0x3DC);
-						Vector LocalScreen = CreateScreen(LocalPos);
-
 
 						// #145: فقط بازیکنِ واقعی (لیست تیم‌ها) — SafeBone×16 به‌ازای هر entityِ غیرتیمی ≈ 1ms هدر بود
 						if (strstr(entity_handle, "CHAR") && (strstr(entity_handle, "ME") || strstr(entity_handle, "HED")) && (ZulaTeam || GladioTeam))
 						{
+							g_pEnts++; inGate = 1; // #148
+							QueryPerformanceCounter(&qp0);
+							g_tComMs += (qp0.QuadPart - qc0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
+							{ LARGE_INTEGER qbb0; QueryPerformanceCounter(&qbb0); // #148
 							SafeBone(&bHead, pent, (char*)"Bip01 Head");
 							if (lookdirection) SafeBone(&bL_Foot, pent, (char*)"Bip01 L Foot");
+							LARGE_INTEGER qbb1; QueryPerformanceCounter(&qbb1);
+							g_tBoneMs += (qbb1.QuadPart - qbb0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart; }
 
 							int die = readmem<int>(readmem<DWORD>(readmem<DWORD>((uintptr_t)pent + 0x4) + 0x4) + 0x34);
 							int DieCustom = readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>(readmem<uint32_t>((uintptr_t)pent + 0x4) + 0x4) + 0x4) + 0x34);
@@ -1107,6 +1119,7 @@ void loop()
 												sc->pent = pent; sc->frame = g_loopFrame - 8; // تازه → همین فریم refresh شود
 											}
 											if (g_loopFrame - sc->frame >= 8) {
+											LARGE_INTEGER qsk0; QueryPerformanceCounter(&qsk0); // #148
 												sc->frame = g_loopFrame;
 										SafeBone(&sc->data.Head, pent, (char*)"Bip01 Head");
 										SafeBone(&sc->data.Spine2, pent, (char*)"Bip01 Spine2");
@@ -1124,6 +1137,7 @@ void loop()
 										SafeBone(&sc->data.R_Thigh, pent, (char*)"Bip01 R Thigh");
 										SafeBone(&sc->data.R_Calf, pent, (char*)"Bip01 R Calf");
 										SafeBone(&sc->data.R_Foot, pent, (char*)"Bip01 R Foot");
+											LARGE_INTEGER qsk1; QueryPerformanceCounter(&qsk1); g_tBoneMs += (qsk1.QuadPart - qsk0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
 											}
 											bones = sc->data;
 										}
@@ -1560,6 +1574,9 @@ void loop()
 					}
 				}
 			}
+		{ LARGE_INTEGER qce; QueryPerformanceCounter(&qce); // #148
+		if (inGate) g_tPlayMs += (qce.QuadPart - qp0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
+		else if (hasC0) g_tComMs += (qce.QuadPart - qc0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart; }
 		}
 	}
 }
@@ -1768,11 +1785,12 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			};
 			char tl[256];
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f ver=147",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f com=%.1f bone=%.1f play=%.1f pents=%d ver=148",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
-				g_tNextMs, toMs(q2, q3, qf) - g_tNextMs);
+				g_tNextMs, toMs(q2, q3, qf) - g_tNextMs,
+				g_tComMs, g_tBoneMs, g_tPlayMs, g_pEnts);
 			LogMessage(tl);
 		}
 	}
