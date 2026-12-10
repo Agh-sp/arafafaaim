@@ -505,10 +505,10 @@ void ApplyFeatures() {
 bool distanceLimitEnabled = false; 
 float maxAimbotDistance = 20.0f;  
 
+extern bool visiblecheck; // #157: تعریف در main.cpp — چک‌باکسِ تب Aimbot
+
 void HmenuRender() {
 
-	ImVec2 defaultSize = ImVec2(535, 340);
-	ImGui::SetNextWindowSize(defaultSize, ImGuiCond_Always);
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, 6));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 8));
 
@@ -525,7 +525,6 @@ void HmenuRender() {
 	ImGui::BeginChild("##RightContent", ImVec2(0, 0), true);
 
 	if (HexSettings::Tab == 1) {
-		defaultSize = ImVec2(650, 400);  // مثلاً کمی عریض‌تر و بلندتر
 		ImGui::Separator();
 		ImGui::Columns(2, nullptr, false);
 		ImGui::Checkbox("Box ESP", &EspBox2D);
@@ -594,6 +593,7 @@ void HmenuRender() {
 		{
 			ImGui::SliderFloat("Max Aimbot Distance", &maxAimbotDistance, 10.0f, 500.0f, "%.1f");
 		}
+		ImGui::Checkbox("Visible Check", &visiblecheck); // #157
 	}
 	if (HexSettings::Tab == 3) // Misc Tab
 	{
