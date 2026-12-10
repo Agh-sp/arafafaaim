@@ -723,6 +723,12 @@ struct BoneData
 	VECTOR R_Foot;
 };
 
+// #147: کشِ استخوانِ espskeleton per-entity — refresh هر8 فریم
+// 16 فراخوانی موتور ≈ 8.8ms به‌ازای هر بازیکن × ~20 بازیکن ≈ 180ms+ هر فریم
+struct SkelCacheEnt { DWORD pent; DWORD frame; BoneData data; };
+static SkelCacheEnt g_skelCache[64];
+static DWORD g_loopFrame = 0;
+
 
 // #142: تعداد entityِ آخرین فریم — برای لاگ FPS-timing
 static int g_loopEnts = 0;
@@ -736,6 +742,7 @@ void loop()
 {
 	{
 	g_loopEnts = 0;
+	g_loopFrame++;
 		// #123: یک‌بار در هر فریم — قبلاً به‌ازای هر entity اجرا می‌شد (صدها بار در فریم)
 		HandleHotkeysTab4();
 		ApplyFeatures();
@@ -1091,24 +1098,35 @@ void loop()
 										BoneData bones;
 
 										// استخوان‌ها را جداگانه می‌گیریم:
-										SafeBone(&bones.Head, pent, (char*)"Bip01 Head");
-										SafeBone(&bones.Spine2, pent, (char*)"Bip01 Spine2");
-										SafeBone(&bones.Spine, pent, (char*)"Bip01 Spine");
-										SafeBone(&bones.Pelvis, pent, (char*)"Bip01 Pelvis");
-
-										SafeBone(&bones.L_UpArm, pent, (char*)"Bip01 L UpperArm");
-										SafeBone(&bones.L_ForeArm, pent, (char*)"Bip01 L Forearm");
-										SafeBone(&bones.L_Hand, pent, (char*)"Bip01 L Hand");
-										SafeBone(&bones.R_UpArm, pent, (char*)"Bip01 R UpperArm");
-										SafeBone(&bones.R_ForeArm, pent, (char*)"Bip01 R Forearm");
-										SafeBone(&bones.R_Hand, pent, (char*)"Bip01 R Hand");
-
-										SafeBone(&bones.L_Thigh, pent, (char*)"Bip01 L Thigh");
-										SafeBone(&bones.L_Calf, pent, (char*)"Bip01 L Calf");
-										SafeBone(&bones.L_Foot, pent, (char*)"Bip01 L Foot");
-										SafeBone(&bones.R_Thigh, pent, (char*)"Bip01 R Thigh");
-										SafeBone(&bones.R_Calf, pent, (char*)"Bip01 R Calf");
-										SafeBone(&bones.R_Foot, pent, (char*)"Bip01 R Foot");
+										{ // #147: کش per-entity — refresh هر8 فریم
+											SkelCacheEnt* sc = NULL;
+											for (int si = 0; si < 64 && !sc; si++) if (g_skelCache[si].pent == pent) sc = &g_skelCache[si];
+											if (!sc) {
+												for (int si = 0; si < 64 && !sc; si++) if (g_skelCache[si].pent == 0) sc = &g_skelCache[si];
+												if (!sc) { DWORD oldAge = 0; for (int si = 0; si < 64; si++) { DWORD age = g_loopFrame - g_skelCache[si].frame; if (!sc || age >= oldAge) { sc = &g_skelCache[si]; oldAge = age; } } }
+												sc->pent = pent; sc->frame = g_loopFrame - 8; // تازه → همین فریم refresh شود
+											}
+											if (g_loopFrame - sc->frame >= 8) {
+												sc->frame = g_loopFrame;
+										SafeBone(&sc->data.Head, pent, (char*)"Bip01 Head");
+										SafeBone(&sc->data.Spine2, pent, (char*)"Bip01 Spine2");
+										SafeBone(&sc->data.Spine, pent, (char*)"Bip01 Spine");
+										SafeBone(&sc->data.Pelvis, pent, (char*)"Bip01 Pelvis");
+										SafeBone(&sc->data.L_UpArm, pent, (char*)"Bip01 L UpperArm");
+										SafeBone(&sc->data.L_ForeArm, pent, (char*)"Bip01 L Forearm");
+										SafeBone(&sc->data.L_Hand, pent, (char*)"Bip01 L Hand");
+										SafeBone(&sc->data.R_UpArm, pent, (char*)"Bip01 R UpperArm");
+										SafeBone(&sc->data.R_ForeArm, pent, (char*)"Bip01 R Forearm");
+										SafeBone(&sc->data.R_Hand, pent, (char*)"Bip01 R Hand");
+										SafeBone(&sc->data.L_Thigh, pent, (char*)"Bip01 L Thigh");
+										SafeBone(&sc->data.L_Calf, pent, (char*)"Bip01 L Calf");
+										SafeBone(&sc->data.L_Foot, pent, (char*)"Bip01 L Foot");
+										SafeBone(&sc->data.R_Thigh, pent, (char*)"Bip01 R Thigh");
+										SafeBone(&sc->data.R_Calf, pent, (char*)"Bip01 R Calf");
+										SafeBone(&sc->data.R_Foot, pent, (char*)"Bip01 R Foot");
+											}
+											bones = sc->data;
+										}
 
 										// حالا این استخوان‌ها را تبدیل به مختصات صفحه می‌کنیم
 										VECTOR vHead = SkeletonScreen(bones.Head);
@@ -1750,7 +1768,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			};
 			char tl[256];
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f ver=147",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
