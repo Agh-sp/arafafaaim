@@ -143,14 +143,34 @@ function Convert-Offset([hashtable]$pe, [int64]$off) {
 # 4) scanner: latin1 string + regex lookahead (1 char == 1 byte)
 # ---------------------------------------------------------------------------
 function Find-Hits([byte[]]$bytes, [string]$hexPat, [int]$cap) {
+    # latin1: 1 char == 1 byte. Patterns are converted from HEX TEXT to the
+    # actual char values (byte 0xDC -> char U+00DC) before searching, so the
+    # search runs on the raw byte stream with perfect alignment.
     $s = [System.Text.Encoding]::GetEncoding(28591).GetString($bytes)
     $len = [int]($hexPat.Length / 2)
     $hits = @()
-    if (-not $hexPat.Contains('??')) {
-        # fast path: plain string search (most patterns)
+    $sbP = New-Object System.Text.StringBuilder   # char-literal pattern
+    $sbR = New-Object System.Text.StringBuilder   # regex body (\xNN / ..)
+    $wild = $false
+    for ($i = 0; $i -lt $hexPat.Length; $i += 2) {
+        $pair = $hexPat.Substring($i, 2)
+        if ($pair -eq '??') {
+            $wild = $true
+            [void]$sbP.Append([char]0xFF)
+            [void]$sbR.Append('..')
+        } else {
+            $b = [Convert]::ToByte($pair, 16)
+            [void]$sbP.Append([char]$b)
+            [void]$sbR.Append('\x')
+            [void]$sbR.Append($pair)
+        }
+    }
+    if (-not $wild) {
+        # fast path: native Ordinal IndexOf on the raw-byte string
+        $pat = $sbP.ToString()
         $start = 0
-        while ($start -lt $s.Length) {
-            $idx = $s.IndexOf($hexPat, $start, [System.StringComparison]::OrdinalIgnoreCase)
+        while ($start -le ($s.Length - $pat.Length)) {
+            $idx = $s.IndexOf($pat, $start, [System.StringComparison]::Ordinal)
             if ($idx -lt 0) { break }
             $hits += ,@{ Off = [int64]$idx; Len = $len }
             if ($hits.Count -ge $cap) { break }
@@ -158,16 +178,11 @@ function Find-Hits([byte[]]$bytes, [string]$hexPat, [int]$cap) {
         }
         return ,$hits
     }
-    # wildcard path: regex lookahead over the latin1 string
-    $body = New-Object System.Text.StringBuilder
-    for ($i = 0; $i -lt $hexPat.Length; $i += 2) {
-        $pair = $hexPat.Substring($i, 2)
-        if ($pair -eq '??') { [void]$body.Append('..') }
-        else { [void]$body.Append($pair) }
-    }
+    # wildcard path: Singleline so ".." also matches 0x0A/0x0D bytes
+    $opts = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor
+            [System.Text.RegularExpressions.RegexOptions]::Singleline
     $rx = New-Object System.Text.RegularExpressions.Regex(
-        ('(?=' + $body.ToString() + ')'),
-        [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        ('(?=' + $sbR.ToString() + ')'), $opts)
     foreach ($m in $rx.Matches($s)) {
         $hits += ,@{ Off = [int64]$m.Index; Len = $len }
         if ($hits.Count -ge $cap) { break }
