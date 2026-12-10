@@ -742,6 +742,12 @@ static double g_tComMs = 0;
 static double g_tBoneMs = 0;
 static double g_tPlayMs = 0;
 static int g_pEnts = 0;
+// #149: تایمرهای کامل — با تقسیم دقیق body هیچ بخشِ ناشناخته‌ای نماند
+static double g_tHkMs = 0;   // HandleHotkeysTab4
+static double g_tFtMs = 0;   // ApplyFeatures
+static double g_tStMs = 0;   // بعد از ApplyFeatures تا شروعِ while (inmatch + اولین ent_next + LocalPos)
+static double g_tVqMs = 0;   // هزینهٔ هر تکرارِ حلقه خارج از com/play (IsMemReadable و ...)
+static double g_qMarkMs = 0; // لبهٔ شروعِ st
 static LARGE_INTEGER g_qfN = { 0 };
 void loop()
 {
@@ -749,9 +755,16 @@ void loop()
 	g_loopEnts = 0;
 	g_loopFrame++;
 	g_tComMs = 0; g_tBoneMs = 0; g_tPlayMs = 0; g_pEnts = 0; // #148: ریست در ابتدای هر فریم (لابی هم صفر چاپ شود)
+	g_tHkMs = 0; g_tFtMs = 0; g_tStMs = 0; g_tVqMs = 0; g_qMarkMs = 0; // #149
+	if (!g_qfN.QuadPart) QueryPerformanceFrequency(&g_qfN); // #149: فرکانس قبل از تایمرهای pre-walk
 		// #123: یک‌بار در هر فریم — قبلاً به‌ازای هر entity اجرا می‌شد (صدها بار در فریم)
+		{ LARGE_INTEGER hk0, hk1; QueryPerformanceCounter(&hk0); // #149
 		HandleHotkeysTab4();
+		QueryPerformanceCounter(&hk1); g_tHkMs = (hk1.QuadPart - hk0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart; }
+		{ LARGE_INTEGER ft0, ft1; QueryPerformanceCounter(&ft0); // #149
 		ApplyFeatures();
+		QueryPerformanceCounter(&ft1); g_tFtMs = (ft1.QuadPart - ft0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
+		g_qMarkMs = ft1.QuadPart * 1000.0 / (double)g_qfN.QuadPart; }
 		// #144: در لابی پیمایش entity بی‌اثر و مرگبار است:
 		// 705 اشاره‌گر کهنه × SafeBone(16) ≈ 11k فراخوانی موتور ≈ 500ms هر فریم ← FPS:2..5.
 		// hotkeys/ApplyFeatures بالا اجرا شدند؛ walk فقط داخل مچ لازم است.
@@ -767,6 +780,8 @@ void loop()
 		g_tNextMs = 0;
 		Vector LocalPos = readmem<Vector>(LocalPlayer + 0x3DC); // #148: یک‌بار در فریم (قبلاً به‌ازای هر entity)
 		int walkCap = 0; // #145: سقفِ پیمایش — جلوی لیستِ خراب/بی‌انتها (2048 ≫ لیست واقعی)
+		{ LARGE_INTEGER st1; QueryPerformanceCounter(&st1); // #149
+		g_tStMs = st1.QuadPart * 1000.0 / (double)g_qfN.QuadPart - g_qMarkMs; }
 		while (pent && walkCap < 2048)
 		{
 			walkCap++;
@@ -781,6 +796,7 @@ void loop()
 			{
 				g_loopEnts++;
 				QueryPerformanceCounter(&qc0); hasC0 = 1; // #148
+				g_tVqMs += (qc0.QuadPart - qb.QuadPart) * 1000.0 / (double)g_qfN.QuadPart; // #149
 				auto dwEntityHandle = readmem<uint32_t>(pent + 0xC);
 
 				if (dwEntityHandle != NULL && IsMemReadable((const void*)dwEntityHandle, 64)) // #123: strstr نباید به حافظهٔ ناخوانا بزند
@@ -1576,7 +1592,8 @@ void loop()
 			}
 		{ LARGE_INTEGER qce; QueryPerformanceCounter(&qce); // #148
 		if (inGate) g_tPlayMs += (qce.QuadPart - qp0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
-		else if (hasC0) g_tComMs += (qce.QuadPart - qc0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart; }
+		else if (hasC0) g_tComMs += (qce.QuadPart - qc0.QuadPart) * 1000.0 / (double)g_qfN.QuadPart;
+		else g_tVqMs += (qce.QuadPart - qb.QuadPart) * 1000.0 / (double)g_qfN.QuadPart; }
 		}
 	}
 }
@@ -1592,7 +1609,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	if (pDevice == nullptr) return presento(pDevice, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
 
 	// #142: زمان‌سنجی فریم — هر2 ثانیه یک‌بار در لاگ تا مقصرِ FPS از لاگ مشخص شود
-	static LARGE_INTEGER qf = { 0 }, q0, q1, q2, q3, q4, q5;
+	static LARGE_INTEGER qf = { 0 }, q0, q1, q2, q3, q4, q5, qA, qB; // #149: qA/qB دورِ دقیقِ loop()
 	static DWORD qLastLog = 0;
 	if (!qf.QuadPart) QueryPerformanceFrequency(&qf);
 	QueryPerformanceCounter(&q0);
@@ -1717,7 +1734,9 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	// رندر کردن اطلاعات ESP
 	ImGui::Begin("##Background", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoCollapse |
 		ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+	QueryPerformanceCounter(&qA); // #149
 	loop();  // اجرای حلقه اصلی برای رندر
+	QueryPerformanceCounter(&qB); // #149
 	auto draw = ImGui::GetOverlayDrawList();
 
 	if (circlefov)
@@ -1783,14 +1802,18 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			auto toMs = [](LARGE_INTEGER a, LARGE_INTEGER b, LARGE_INTEGER freq) {
 				return (b.QuadPart - a.QuadPart) * 1000.0 / (double)freq.QuadPart;
 			};
-			char tl[256];
+			char tl[512]; // #149: خطِ کاملِ تجزیه‌شده
+			double lpMs = toMs(qA, qB, qf); // #149: مدتِ دقیقِ خودِ loop()
+			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
+			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f com=%.1f bone=%.1f play=%.1f pents=%d ver=148",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=149",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
 				g_tNextMs, toMs(q2, q3, qf) - g_tNextMs,
-				g_tComMs, g_tBoneMs, g_tPlayMs, g_pEnts);
+				lpMs, begMs, g_tHkMs, g_tFtMs, g_tStMs, g_tVqMs,
+				g_tComMs, g_tPlayMs, g_tBoneMs, g_pEnts, othMs);
 			LogMessage(tl);
 		}
 	}
