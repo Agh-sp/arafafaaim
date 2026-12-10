@@ -597,6 +597,24 @@ static uint32_t ReadU32Safe(uint32_t addr)
 	__except (1) { return 0; }
 }
 
+// #152: کپیِ امنِ نام زیر SEH — جایگزین IsMemReadable (=VirtualQuery ≈35µs هر entity؛ لاگ ver=151:
+// com≈21ms ≈ کلِ هزینهٔ همین چکِ همیشه‌فعال بود، نه readmem و نه RootPos — #150/#151 مقصر را عوض کرده بودند).
+// خروجی یکسان با #123: ناخوانا → false → entity رد می‌شود؛ strstr روی بافرِ ختم‌شده = بدون AV.
+static bool ProbeCopy(char* dst, const void* src)
+{
+	if (!dst || !src) return false;
+	__try { memcpy(dst, src, 63); dst[63] = '\0'; return true; }
+	__except (1) { return false; }
+}
+
+// #152: نوشتنِ Vector زیر SEH — به‌جای IsMemWritable (VirtualQuery)؛ صفحهٔ فقط‌خواندنی → AV گرفته می‌شود (حفاظتِ #126 پابرجاست)
+static void WriteVecSafe(uintptr_t addr, const Vector& v)
+{
+	__try { *(Vector*)addr = v; }
+	__except (1) {}
+}
+
+
 void LoopMatrix()
 {
 	while (true)
@@ -809,9 +827,10 @@ void loop()
 				g_tVqMs += (qc0.QuadPart - qb.QuadPart) * 1000.0 / (double)g_qfN.QuadPart; // #149
 				auto dwEntityHandle = readmem<uint32_t>(pent + 0xC);
 
-				if (dwEntityHandle != NULL && IsMemReadable((const void*)dwEntityHandle, 64)) // #123: strstr نباید به حافظهٔ ناخوانا بزند
+				char hbuf[64]; // #152: کپیِ SEH به‌جای VirtualQuery — علتِ اصلیِ com≈21ms در ver=151
+				if (dwEntityHandle != NULL && ProbeCopy(hbuf, (const void*)dwEntityHandle)) // #123: ناخوانا → رد؛ strstr روی بافرِ ختم‌شده
 				{
-					const char* entity_handle = (const char*)(dwEntityHandle);
+					const char* entity_handle = hbuf;
 
 #define isLocalPlayer ((strstr(entity_handle, "FPS_")) && (strstr(entity_handle, "MESH.M")))
 #define ZulaTeam (strstr(entity_handle, "CHAR_HALIL") || strstr(entity_handle, "CHAR_CEMAL") || strstr(entity_handle, "CHAR_AZAD") || strstr(entity_handle, "CHAR_DAYI") || strstr(entity_handle, "CHAR_TAHIR") || strstr(entity_handle, "CHAR_CETIN") || strstr(entity_handle, "CHAR_SPIDERF") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_SAMIL") || strstr(entity_handle, "CHAR_CUMALI") || strstr(entity_handle, "KADIN") || strstr(entity_handle, "CHAR_BAHRAM") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_ALMANCI") || strstr(entity_handle, "CHAR_SALAH") || strstr(entity_handle, "CHAR_LEYLA") || strstr(entity_handle, "CHAR_HALIL_HED") || strstr(entity_handle, "CHAR_CEMAL_HED") || strstr(entity_handle, "CHAR_AZAD_HED") || strstr(entity_handle, "CHAR_DAYI_HED") || strstr(entity_handle, "CHAR_TAHIR_HED") || strstr(entity_handle, "CHAR_CETIN_HED") || strstr(entity_handle, "CHAR_OSMAN_HED") || strstr(entity_handle, "CHAR_SAMIL_HED") || strstr(entity_handle, "CHAR_CUMALI_HED") || strstr(entity_handle, "KADIN_HED") || strstr(entity_handle, "CHAR_BAHRAM_HED") || strstr(entity_handle, "CHAR_ALMANCI_HED") || strstr(entity_handle, "CHAR_SALAH_HED") || strstr(entity_handle, "CHAR_SPIDERF_HED")) // CHAR_SPIDERF
@@ -839,8 +858,7 @@ void loop()
 						{
 							if (strstr(entity_handle, "SMOKE") && strstr(entity_handle, "SPRITE") && strstr(entity_handle, ".DDS"))
 							{
-								if (IsMemWritable((const void*)(pent + 0x3DC), sizeof(Vector))) // #126
-									*(Vector*)(pent + 0x3DC) = { 999.f, 999.f, 999.f };
+								WriteVecSafe(pent + 0x3DC, Vector{ 999.f, 999.f, 999.f }); // #152: نوشتن زیر SEH — VirtualQuery حذف
 							}
 						}
 
@@ -1815,7 +1833,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=151",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f ver=152",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
