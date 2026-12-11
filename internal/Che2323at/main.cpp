@@ -191,7 +191,7 @@ static void WriteEntityList()
     std::ofstream f(path, std::ios::trunc);
     if (!f.is_open()) return;
     const int my = EffectiveMyTeam();
-    f << "# Zula Tracker - entity list (ver=166)\n";
+    f << "# " << CHEAT_NAME << " - entity list (ver=" << CHEAT_VERSION << ")\n";
     f << "# local model : " << (g_localModel[0] ? g_localModel : "?") << "\n";
     f << "# my team     : " << (my == TEAM_ZULA ? "ZULA" : my == TEAM_GLADIO ? "GLADIO" : "UNKNOWN")
       << "  auto=" << (g_detectedTeam == TEAM_ZULA ? "ZULA" : g_detectedTeam == TEAM_GLADIO ? "GLADIO" : "UNKNOWN")
@@ -232,7 +232,7 @@ void ReloadCharacterOverrides()
         {
             std::ofstream out(cfg);
             if (out.is_open())
-                out << "# Zula Tracker - custom character list\n"
+                out << "# " << CHEAT_NAME << " - custom character list\n"
                     << "# one per line, no spaces around ':'\n"
                     << "# ZULA:CHAR_NEWMODEL\n"
                     << "# GLADIO:CHAR_NEWMODEL\n"
@@ -598,7 +598,7 @@ void RenderZ() {
 	ImVec2 position = ImVec2(50, 20); // Text position
 	ImGui::SetNextWindowPos(position);
 
-	ImGui::Begin("MR33", nullptr,
+	ImGui::Begin(CHEAT_NAME, nullptr,
 		ImGuiWindowFlags_NoTitleBar |
 		ImGuiWindowFlags_NoResize |
 		ImGuiWindowFlags_NoMove |
@@ -606,7 +606,7 @@ void RenderZ() {
 		ImGuiWindowFlags_NoInputs);
 
 	// متن‌ها
-	const char* mainText = "Mr33 VarKarjoo";
+	const char* mainText = CHEAT_NAME "  //  v" CHEAT_VERSION;
 	char fpsText[32];
 	snprintf(fpsText, sizeof(fpsText), "FPS: %.1f", ImGui::GetIO().Framerate);
 
@@ -1830,7 +1830,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 		ImGui::SetNextWindowSize(ImVec2(650, 430), ImGuiCond_Always);
 
 
-		if (ImGui::Begin("Zula Tracker", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
+		if (ImGui::Begin(CHEAT_NAME, NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
 		{
 			HmenuRender();  // رندر داخلی منوی شما
 		}
@@ -1932,7 +1932,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=166",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=167",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
@@ -2490,7 +2490,7 @@ void LogMessage(const std::string& message) {
 	if (logFile.is_open()) { logFile << message << std::endl; logFile.close(); }
 }
 // ===================== #163: لاگِ جامعِ دیباگ =====================
-// فایل: che2323at_dbg.log کنارِ خودِ بازی. همیشه: HEADER(یک‌بار) · TOGGLES(فقط هنگام تغییر) · رویدادها.
+// فایل: che2323at_dbg.log کنارِ خودِ بازی (هدر لاگها برند Depapex دارد). همیشه: HEADER(یک‌بار) · TOGGLES(فقط هنگام تغییر) · رویدادها.
 // با چک‌باکس Debug Log: SNAP هر2s (entityها/trace/aimbot/ماتریس/فریم) + SNAP فوری هنگام روشن کردن.
 void DbgLog(const std::string& message)
 {
@@ -2521,7 +2521,7 @@ void DbgHeader()
 	int eEn = GetProcAddress((HMODULE)AckBase, "ent_next") ? 1 : 0;
 	int eGv = GetProcAddress((HMODULE)AckBase, "engine_getvar") ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"HEADER ver=166 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
+		"HEADER name=Depapex ver=167 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
 		GetCurrentProcessId(), (void*)zula, (void*)AckBase, (void*)anet, (void*)d3,
 		(void*)(uintptr_t)m1, (void*)(uintptr_t)m2, eCt, eVb, eEn, eGv,
 		(unsigned long)g_inmatch);
@@ -2538,7 +2538,7 @@ void DbgSnapshot()
 	uint32_t mp = AckBase ? ReadU32Safe(AckBase + 0x243F8C) : 0;
 	int mok = (mp && IsMemReadable((const void*)mp, sizeof(D3DXMATRIX))) ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"SNAP ver=166 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
+		"SNAP ver=167 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
 		(unsigned long)g_inmatch, ShowMenu ? 1 : 0, lp, lv.x, lv.y, lv.z,
 		g_loopEnts, g_pEnts, g_dbgAlive, g_dbgBox, g_dbgTrace, g_dbgVis, g_dbgLock, g_dbgFire,
 		mok, (unsigned)g_ViewPort.Width, (unsigned)g_ViewPort.Height, g_dbgFrm, g_dbgPres);

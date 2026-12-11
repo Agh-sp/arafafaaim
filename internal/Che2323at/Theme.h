@@ -537,6 +537,9 @@ extern bool g_dbgLog; // #163: لاگِ جامعِ دیباگ — تعریف د�
 
 void HmenuRender() {
 
+	ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.25f, 1.0f), "%s  //  internal build %s", CHEAT_NAME, CHEAT_VERSION);
+	ImGui::Separator();
+
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, 6));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 8));
 

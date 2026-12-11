@@ -1,4 +1,4 @@
-# رفع مشکلات نسخهٔ اینترنال (ver=165 + ver=166)
+# Depapex — رفع مشکلات نسخهٔ اینترنال (ver=165 / 166 / 167)
 
 سورس تغییرکرده: `internal/Che2323at/` → `main.cpp` / `main.h` / `Theme.h`.
 همون فایلی که `internal/build_internal.bat` کامپایل میکند (`d3dref9.dll`). کپی قدیمی
@@ -136,3 +136,22 @@ GLADIO:CHAR_SALAH        #Override لیست داخلی (SALAH تو نسخهها 
 `unknowncheats.me` مستقیم قابل خوندن نبود (چالش مرورگر). بیلد نهایی هم اینجا ویندوزی
 نیست — سینتکس تموم بلوکای جدید رو با هارنس `g++ -std=c++17 -Wall -Wextra` چک کردم،
 ولی کامپایل اصلیمون همونه که همیشه زدی: `internal/build_internal.bat`.
+
+
+---
+
+## ver=167 — نامگذاری Depapex
+
+همهٔ جاهایی که اسم چیت به چشم میاد عوض شدن:
+
+- عنوان پنجرهٔ منو (`ImGui::Begin`) و هدر رنگی بالای تبها → `Depapex // internal build 167`
+- واترمارک روی صفحه (`RenderZ`) → `Depapex // v167` (جای `Mr33 VarKarjoo`)
+- هدر `entity_list.txt` و قالب `characters.txt` → `# Depapex - ...`
+- هدر لاگ دیباگ → `HEADER name=Depapex ver=167 ...`
+- عنوان کنسول `kminject.exe`، بنر استارتش، عنوان پنجره و پیغامهای `launcher.exe`
+- عنوان منوی بیلد اکسترنال (`ZULAEXT`) و کپشن خطاهاش
+
+اسم فایلها **عمداً دستنخورده موندن**: `d3dref9.dll` (بازی اونو بهعنوان پروکسی لود میکنه)،
+`zulaext.exe`، `kminject.exe`، و لاگهای `che2323at*.log` / `kminject.log` که
+`fix_bsod.ps1`، `faststep_log.ps1` و `full_diag.ps1` دقیقاً دنبال همین اسمها میگردن.
+عوض کردنشون یعنی شکستن بیلد و دیاگ بدون هیچ فایدهای.
