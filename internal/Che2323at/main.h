@@ -35,7 +35,7 @@ bool imguiStarted = false;
 
 // #167: نام رسمی بیلد — فقط برندِ کاربرپسند؛ اسم فایلها ثابت ماند تا اسکریپتها نشکنند
 #define CHEAT_NAME    "Depapex"
-#define CHEAT_VERSION "167"
+#define CHEAT_VERSION "168"
 /* DETOURS <3 */
 D3DVIEWPORT9 viewport;
 LPDIRECT3DTEXTURE9 ZulaChamsColor, GladyoChamsColor;

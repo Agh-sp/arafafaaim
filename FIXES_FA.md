@@ -1,4 +1,4 @@
-# Depapex — رفع مشکلات نسخهٔ اینترنال (ver=165 / 166 / 167)
+# Depapex — رفع مشکلات نسخهٔ اینترنال (ver=165 / 166 / 167 / 168)
 
 سورس تغییرکرده: `internal/Che2323at/` → `main.cpp` / `main.h` / `Theme.h`.
 همون فایلی که `internal/build_internal.bat` کامپایل میکند (`d3dref9.dll`). کپی قدیمی
@@ -144,10 +144,10 @@ GLADIO:CHAR_SALAH        #Override لیست داخلی (SALAH تو نسخهها 
 
 همهٔ جاهایی که اسم چیت به چشم میاد عوض شدن:
 
-- عنوان پنجرهٔ منو (`ImGui::Begin`) و هدر رنگی بالای تبها → `Depapex // internal build 167`
-- واترمارک روی صفحه (`RenderZ`) → `Depapex // v167` (جای `Mr33 VarKarjoo`)
+- عنوان پنجرهٔ منو (`ImGui::Begin`) و هدر رنگی بالای تبها → `Depapex // internal build 168`
+- واترمارک روی صفحه (`RenderZ`) → `Depapex // v168` (جای `Mr33 VarKarjoo`)
 - هدر `entity_list.txt` و قالب `characters.txt` → `# Depapex - ...`
-- هدر لاگ دیباگ → `HEADER name=Depapex ver=167 ...`
+- هدر لاگ دیباگ → `HEADER name=Depapex ver=168 ...`
 - عنوان کنسول `kminject.exe`، بنر استارتش، عنوان پنجره و پیغامهای `launcher.exe`
 - عنوان منوی بیلد اکسترنال (`ZULAEXT`) و کپشن خطاهاش
 
@@ -155,3 +155,24 @@ GLADIO:CHAR_SALAH        #Override لیست داخلی (SALAH تو نسخهها 
 `zulaext.exe`، `kminject.exe`، و لاگهای `che2323at*.log` / `kminject.log` که
 `fix_bsod.ps1`، `faststep_log.ps1` و `full_diag.ps1` دقیقاً دنبال همین اسمها میگردن.
 عوض کردنشون یعنی شکستن بیلد و دیاگ بدون هیچ فایدهای.
+
+
+---
+
+## ver=168 — ادغام PR #165 (TraceVisible)
+
+PR #165 (`#165: retry visibility trace before target endpoint`) روی برنچ
+`arena/4288eeac-arafafaaim` باز مونده بود و مرجش توی لوکال نیمهکاره گیر کرده بود.
+دیفش فقط `internal/Che2323at/main.cpp` بود (۱۰۸ خط) و ایدهاش درست بود، ولی روی
+سورس قدیمی `ver=157` نوشته شده بود — جایی که ۴ شاخهٔ تکراری هدفگیری هنوز بودن.
+
+چیزی که ادغام شد:
+
+- `TraceVisible()` کنار `SafeTrace()`: اگه `c_trace` برخورد داد، یه بار دیگر تا
+  ۳۰cm پیش از هدف trace میکنه تا برخورد با خودِ مدل هدف از برخورد با دیوار جدا بشه.
+  لاگ هم `tr1` / `tr2` مینویسه تا معلوم بشه کدوم حالت پیش اومده.
+- توی `CollectAimTarget()` (جایگزین ۴ شاخهٔ قدیمی) استفاده میشه:
+  `if (!TraceVisible(&src, &dst, mode)) return;`
+- واحدها یکسان موندن (`cm*1024`) و `Ignore Passable Objects` هم روی هر دو trace اعمال میشه.
+
+PR #165 بعد از این مرج بسته میشه تا دو تا نسخه از همین فیکس تو ریپو نمونه.
