@@ -80,6 +80,27 @@ static bool AutoLock = false; // #158: بدون کلیدِ ایمبات — رو
 static bool AutoFire = false; // #158: شلیک خودکار به هدفِ قفل‌شده (LMB)
 static bool AimZula = true;   // #158: فیلتر تیمِ ایمبات — پیش‌فرض All (رفتار قبلی)
 static bool AimGladyo = true;
+
+// #165: يک کليد براي قفل + شليک سريع، فيلتر دشمن، و خروجي متني انتيتيها
+static bool AimFull = false;         // قفل + شليک، بدون نياز به کليد ايمبات
+static int  AimFullFireMs = 45;      // فاصله بين شليکها (ميليثانيه)
+static bool EnemyOnly = true;        // هيچ ESP/چمز/ايمباتي روي همتيمي نرود
+static bool IncludeUnknown = false;  // مدلهاي ناشناخته هم بهعنوان دشمن حساب شوند
+static bool EntityListLog = false;   // ذخيره entity_list.txt کنار exe بازي
+static const char* MyTeamNames[] = { "Auto (detect)", "Zula", "Gladio" };
+static int currentMyTeam = 0;        // 0 = تشخيص خودکار
+
+enum ModelTeam { TEAM_UNKNOWN = 0, TEAM_ZULA = 1, TEAM_GLADIO = 2 };
+void RefreshTeamFilter();
+void ReloadCharacterOverrides();
+int  GetDetectedTeam();
+int  GetEffectiveMyTeam();
+
+// #166: گزینههای ایمبات
+static bool IgnorePassable = false;    // c_trace → IGNORE_PASSABLE | IGNORE_PASSENTS
+static int  aimPriority = 0;           // 0=Crosshair 1=Nearest 2=Hybrid
+static const char* AimPriorityNames[] = { "Crosshair", "Nearest", "Hybrid" };
+static float aimLockTolerance = 14.f;  // px — «قفل شد» یعنی کراسهر تو این فاصله از هدف
 static bool norec1 = false;
 static bool norec2 = false;
 static bool nospr1 = false;

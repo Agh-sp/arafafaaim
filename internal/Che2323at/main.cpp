@@ -26,6 +26,9 @@
 #include <wininet.h>
 #include <fstream>
 #include <string>
+#include <map>
+#include <cctype>
+#include <utility>
 
 #pragma comment(lib, "wininet.lib")
 #pragma comment(lib, "wininet.lib")
@@ -35,8 +38,271 @@ const char* entity_handle;
 uint32_t LocalPlayer = NULL;
 #define isLocalPlayer ((strstr(entity_handle, "FPS_")) && (strstr(entity_handle, "MESH.M")))
 #define isPlayer (strstr(entity_handle, "CHAR") && (strstr(XorString, "MESH.MD") || strstr(entity_handle, "HED")))
-#define ZulaTeam (strstr(entity_handle, "CHAR_HALIL") || strstr(entity_handle, "CHAR_CEMAL") || strstr(entity_handle, "CHAR_AZAD") || strstr(entity_handle, "CHAR_DAYI") || strstr(entity_handle, "CHAR_TAHIR") || strstr(entity_handle, "CHAR_CETIN") || strstr(entity_handle, "CHAR_SPIDERF") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_SAMIL") || strstr(entity_handle, "CHAR_CUMALI") || strstr(entity_handle, "KADIN") || strstr(entity_handle, "CHAR_BAHRAM") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_ALMANCI") || strstr(entity_handle, "CHAR_SALAH") || strstr(entity_handle, "CHAR_LEYLA") || strstr(entity_handle, "CHAR_HALIL_HED") || strstr(entity_handle, "CHAR_CEMAL_HED") || strstr(entity_handle, "CHAR_AZAD_HED") || strstr(entity_handle, "CHAR_DAYI_HED") || strstr(entity_handle, "CHAR_TAHIR_HED") || strstr(entity_handle, "CHAR_CETIN_HED") || strstr(entity_handle, "CHAR_OSMAN_HED") || strstr(entity_handle, "CHAR_SAMIL_HED") || strstr(entity_handle, "CHAR_CUMALI_HED") || strstr(entity_handle, "KADIN_HED") || strstr(entity_handle, "CHAR_BAHRAM_HED") || strstr(entity_handle, "CHAR_ALMANCI_HED") || strstr(entity_handle, "CHAR_SALAH_HED") || strstr(entity_handle, "CHAR_SPIDERF_HED")) // CHAR_SPIDERF
-#define GladioTeam (strstr(entity_handle, "CHAR_AZER") || strstr(entity_handle, "CHAR_PIERRE") || strstr(entity_handle, "CHAR_BOB") || strstr(entity_handle, "CHAR_AVI") || strstr(entity_handle, "CHAR_EDWARD") || strstr(entity_handle, "CHAR_GEORGE") || strstr(entity_handle, "CHAR_IVAN") || strstr(entity_handle, "CHAR_JACK") || strstr(entity_handle, "CHAR_ROSA") || strstr(entity_handle, "CHAR_PABLO") || strstr(entity_handle, "CHAR_XENO") || strstr(entity_handle, "CHAR_ASYALI") || strstr(entity_handle, "CHAR_KIERA") || strstr(entity_handle, "CHAR_AZER_HED") || strstr(entity_handle, "CHAR_PIERRE_HED") || strstr(entity_handle, "CHAR_BOB_HED") || strstr(entity_handle, "CHAR_AVI_HED") || strstr(entity_handle, "CHAR_EDWARD_HED") || strstr(entity_handle, "CHAR_GEORGE_HED") || strstr(entity_handle, "CHAR_IVAN_HED") || strstr(entity_handle, "CHAR_JACK_HED") || strstr(entity_handle, "CHAR_ROSA_HED") || strstr(entity_handle, "CHAR_PABLO_HED") || strstr(entity_handle, "CHAR_MILLA_HED") || strstr(entity_handle, "CHAR_XENO_HED") || strstr(entity_handle, "CHAR_ASYALI_HED"))
+// ===================== #165: طبقهبندي مدلها، فيلتر تيم، خروجي متني =====================
+// قبلاً ZulaTeam/GladioTeam دو ماکروي ~30 تايي strstr بودند که بهازاي هر رسم دوباره
+// اجرا ميشدند و CHAR_MILLA تو هر دو ليست بود. حالا يک بار طبقهبندي ميکنيم.
+static int g_entTeam = TEAM_UNKNOWN;       // تيمِ entity فعلي
+static int g_detectedTeam = TEAM_UNKNOWN;  // تيم لوکال از روي مدل FPS_*
+static int g_fileMyTeam = TEAM_UNKNOWN;    // MYTEAM: داخل characters.txt
+static char g_localModel[64] = { 0 };
+
+static const char* const kBuiltinZula[] = {
+    "CHAR_HALIL", "CHAR_CEMAL", "CHAR_AZAD", "CHAR_DAYI", "CHAR_TAHIR",
+    "CHAR_CETIN", "CHAR_SPIDERF", "CHAR_OSMAN", "CHAR_SAMIL", "CHAR_CUMALI",
+    "KADIN", "CHAR_BAHRAM", "CHAR_ALMANCI", "CHAR_SALAH", "CHAR_LEYLA"
+};
+static const char* const kBuiltinGladio[] = {
+    "CHAR_AZER", "CHAR_PIERRE", "CHAR_BOB", "CHAR_AVI", "CHAR_EDWARD",
+    "CHAR_GEORGE", "CHAR_IVAN", "CHAR_JACK", "CHAR_ROSA", "CHAR_PABLO",
+    "CHAR_MILLA", "CHAR_XENO", "CHAR_ASYALI", "CHAR_KIERA"
+};
+static std::vector<std::string> g_customZula, g_customGladio;
+
+static std::string UpperAscii(std::string v)
+{
+    for (char& c : v) c = (char)std::toupper((unsigned char)c);
+    return v;
+}
+static std::string TrimAscii(const std::string& v)
+{
+    const char* ws = " \t\r\n";
+    const size_t b = v.find_first_not_of(ws);
+    if (b == std::string::npos) return "";
+    return v.substr(b, v.find_last_not_of(ws) - b + 1);
+}
+static bool MatchAny(const char* h, const std::vector<std::string>& names)
+{
+    for (const std::string& n : names)
+        if (!n.empty() && strstr(h, n.c_str())) return true;
+    return false;
+}
+static int ClassifyModel(const char* h)
+{
+    if (!h || !*h) return TEAM_UNKNOWN;
+    if (MatchAny(h, g_customZula))   return TEAM_ZULA;
+    if (MatchAny(h, g_customGladio)) return TEAM_GLADIO;
+    for (const char* n : kBuiltinZula)   if (strstr(h, n)) return TEAM_ZULA;
+    for (const char* n : kBuiltinGladio) if (strstr(h, n)) return TEAM_GLADIO;
+    return TEAM_UNKNOWN;
+}
+static bool IsCharacterModel(const char* h)
+{
+    return h && strstr(h, "CHAR") && (strstr(h, "ME") || strstr(h, "HED"));
+}
+static bool IsDumpCandidate(const char* h)
+{
+    return h && (strstr(h, "CHAR") || strstr(h, "FPS_") || strstr(h, "HED"));
+}
+#define ZulaTeam   (g_entTeam == TEAM_ZULA)
+#define GladioTeam (g_entTeam == TEAM_GLADIO)
+
+int GetDetectedTeam() { return g_detectedTeam; }
+static int EffectiveMyTeam()
+{
+    if (currentMyTeam == TEAM_ZULA || currentMyTeam == TEAM_GLADIO) return currentMyTeam;
+    if (g_fileMyTeam != TEAM_UNKNOWN) return g_fileMyTeam;
+    return g_detectedTeam;
+}
+int GetEffectiveMyTeam() { return EffectiveMyTeam(); }
+
+// #166: دایرهٔ رسمشده و محدودهٔ انتخاب هدف باید دقیقاً یکی باشند.
+// قبلاً رسم aimfov*2 (≈60px) بود ولی انتخاب aimfov*(W/190) (≈303px) — ۵ برابر اختلاف.
+static float AimFovRadius()
+{
+	const float r = aimfov * (ScreenCenterX / 190.f);
+	const float cap = (ScreenCenterX < ScreenCenterY ? ScreenCenterX : ScreenCenterY) * 1.5f;
+	return (r > cap) ? cap : r;
+}
+
+void RefreshTeamFilter()
+{
+    const int my = EffectiveMyTeam();
+    const bool enemyOnly = EnemyOnly && my != TEAM_UNKNOWN;
+    bool z = (currentHexesT == 0 || currentHexesT == 1);
+    bool g = (currentHexesT == 0 || currentHexesT == 2);
+    if (enemyOnly) { z = z && (my == TEAM_GLADIO); g = g && (my == TEAM_ZULA); }
+    Zula = z; Gladyo = g;
+    bool az = (currentAimTeam == 0 || currentAimTeam == 1);
+    bool ag = (currentAimTeam == 0 || currentAimTeam == 2);
+    if (enemyOnly) { az = az && (my == TEAM_GLADIO); ag = ag && (my == TEAM_ZULA); }
+    AimZula = az; AimGladyo = ag;
+}
+
+static std::string GameDirFile(const char* name)
+{
+    char exe[MAX_PATH] = { 0 };
+    if (!GetModuleFileNameA(NULL, exe, MAX_PATH)) return "";
+    const std::string path(exe);
+    const size_t slash = path.find_last_of('\\');
+    if (slash == std::string::npos) return "";
+    return path.substr(0, slash + 1) + name;
+}
+
+struct EntityRecord
+{
+    uint32_t addr;
+    int team;
+    float x, y, z;
+    unsigned long long seen;
+    DWORD lastTick;
+};
+static std::map<std::string, EntityRecord> g_entityRecords;
+static DWORD g_lastDumpTick = 0, g_lastReloadTick = 0;
+static bool g_dumpDirty = false, g_elPrev = false;
+
+static std::string ModelToken(const char* h)
+{
+    const char* p = strstr(h, "CHAR_");
+    if (!p) p = h;
+    std::string v(p);
+    size_t cut = v.size();
+    const size_t mesh = v.find("_MESH");
+    const size_t hed = v.find("_HED");
+    const size_t dot = v.find('.');
+    if (mesh != std::string::npos) cut = mesh;
+    if (hed != std::string::npos && hed < cut) cut = hed;
+    if (dot != std::string::npos && dot < cut) cut = dot;
+    v.resize(cut);
+    return v;
+}
+
+static void NoteEntity(const char* h, uint32_t addr)
+{
+    if (!EntityListLog || !IsDumpCandidate(h)) return;
+    const Vector p = readmem<Vector>(addr + 0x3DC);
+    auto ins = g_entityRecords.emplace(std::string(h),
+        EntityRecord{ addr, g_entTeam, p.x, p.y, p.z, 0, GetTickCount() });
+    EntityRecord& r = ins.first->second;
+    if (ins.second)
+    {
+        g_dumpDirty = true;
+        if (g_entTeam == TEAM_UNKNOWN)
+            DbgLog((std::string("EVT: unknown-model ") + h).c_str());
+    }
+    r.addr = addr; r.team = g_entTeam;
+    r.x = p.x; r.y = p.y; r.z = p.z;
+    r.seen++; r.lastTick = GetTickCount();
+}
+
+static void WriteEntityList()
+{
+    const std::string path = GameDirFile("entity_list.txt");
+    if (path.empty()) return;
+    std::ofstream f(path, std::ios::trunc);
+    if (!f.is_open()) return;
+    const int my = EffectiveMyTeam();
+    f << "# Zula Tracker - entity list (ver=166)\n";
+    f << "# local model : " << (g_localModel[0] ? g_localModel : "?") << "\n";
+    f << "# my team     : " << (my == TEAM_ZULA ? "ZULA" : my == TEAM_GLADIO ? "GLADIO" : "UNKNOWN")
+      << "  auto=" << (g_detectedTeam == TEAM_ZULA ? "ZULA" : g_detectedTeam == TEAM_GLADIO ? "GLADIO" : "UNKNOWN")
+      << "  file=" << (g_fileMyTeam == TEAM_ZULA ? "ZULA" : g_fileMyTeam == TEAM_GLADIO ? "GLADIO" : "-") << "\n";
+    f << "# enemy only  : " << (EnemyOnly ? "ON" : "OFF") << "\n";
+    f << "# TEAM | MODEL | ADDRESS | POS | SEEN | LAST(ms)\n\n";
+    for (const auto& kv : g_entityRecords)
+    {
+        const EntityRecord& r = kv.second;
+        const char* team = r.team == TEAM_ZULA ? "ZULA" : r.team == TEAM_GLADIO ? "GLADIO" : "UNKNOWN";
+        char line[512];
+        snprintf(line, sizeof(line), "[%-7s] %-40s 0x%08X (%.0f,%.0f,%.0f) seen=%llu last=%lu\n",
+            team, kv.first.c_str(), r.addr, r.x, r.y, r.z, r.seen, r.lastTick);
+        f << line;
+    }
+    f << "\n# --- UNKNOWN MODELS: copy into characters.txt, pick the right team ---\n";
+    int unknown = 0;
+    for (const auto& kv : g_entityRecords)
+    {
+        if (kv.second.team != TEAM_UNKNOWN) continue;
+        f << "# ZULA:" << ModelToken(kv.first.c_str()) << "   (or GLADIO:)\n";
+        unknown++;
+    }
+    if (!unknown) f << "# (none)\n";
+    f << "\n# characters.txt:  ZULA:CHAR_NAME / GLADIO:CHAR_NAME / MYTEAM:ZULA|GLADIO\n";
+    g_dumpDirty = false;
+}
+
+void ReloadCharacterOverrides()
+{
+    std::vector<std::string> z, g;
+    int fileTeam = TEAM_UNKNOWN;
+    const std::string cfg = GameDirFile("characters.txt");
+    if (!cfg.empty())
+    {
+        std::ifstream f(cfg);
+        if (!f.is_open())
+        {
+            std::ofstream out(cfg);
+            if (out.is_open())
+                out << "# Zula Tracker - custom character list\n"
+                    << "# one per line, no spaces around ':'\n"
+                    << "# ZULA:CHAR_NEWMODEL\n"
+                    << "# GLADIO:CHAR_NEWMODEL\n"
+                    << "# MYTEAM:GLADIO     (when Auto cannot read your FPS_ model)\n"
+                    << "# lines starting with # are ignored; edits reload every 3 seconds\n";
+        }
+        else
+        {
+            std::string line;
+            while (std::getline(f, line))
+            {
+                const std::string t = TrimAscii(line);
+                if (t.empty() || t[0] == '#' || t[0] == ';') continue;
+                const std::string up = UpperAscii(t);
+                if (up.compare(0, 5, "ZULA:") == 0)
+                {
+                    const std::string n = UpperAscii(TrimAscii(t.substr(5)));
+                    if (!n.empty()) z.push_back(n);
+                }
+                else if (up.compare(0, 7, "GLADIO:") == 0)
+                {
+                    const std::string n = UpperAscii(TrimAscii(t.substr(7)));
+                    if (!n.empty()) g.push_back(n);
+                }
+                else if (up.compare(0, 7, "MYTEAM:") == 0)
+                {
+                    const std::string v = UpperAscii(TrimAscii(t.substr(7)));
+                    if (v.compare(0, 4, "ZULA") == 0) fileTeam = TEAM_ZULA;
+                    else if (v.compare(0, 6, "GLADIO") == 0) fileTeam = TEAM_GLADIO;
+                }
+            }
+        }
+    }
+    const bool changed = (z != g_customZula) || (g != g_customGladio) || (fileTeam != g_fileMyTeam);
+    g_customZula = std::move(z);
+    g_customGladio = std::move(g);
+    g_fileMyTeam = fileTeam;
+    if (changed)
+    {
+        if (g_localModel[0])
+        {
+            const int lt = ClassifyModel(g_localModel);
+            if (lt != TEAM_UNKNOWN && lt != g_detectedTeam) g_detectedTeam = lt;
+        }
+        char b[192];
+        snprintf(b, sizeof(b), "EVT: characters.txt zula=%u gladi=%u myteam=%d",
+            (unsigned)g_customZula.size(), (unsigned)g_customGladio.size(), g_fileMyTeam);
+        DbgLog(b);
+        g_dumpDirty = true;
+        RefreshTeamFilter();
+    }
+}
+
+static void EntityListTick()
+{
+    if (!EntityListLog) { g_elPrev = false; return; }
+    const DWORD now = GetTickCount();
+    if (!g_elPrev || now - g_lastReloadTick >= 3000)
+    {
+        g_lastReloadTick = now;
+        ReloadCharacterOverrides();
+    }
+    g_elPrev = true;
+    if (g_dumpDirty || now - g_lastDumpTick >= 1000)
+    {
+        g_lastDumpTick = now;
+        WriteEntityList();
+    }
+}
+// ===================== پايان #165 =====================
 
 
 #define INRANGE(x,a,b)   (x >= a && x <= b)
@@ -58,7 +324,8 @@ uint32_t LocalPlayer = NULL;
 struct ModelPlayer {
 	Vector Player;
 	float CrossDist;
-	Vector Pos3; // #164: موقعیتِ 3بعدیِ هدف برای Silent Aim
+	Vector Pos3;      // #164: موقعیت 3بعدی هدف برای Silent Aim
+	float WorldDist = 9999.f; // #166: فاصلهٔ واقعی (متر) برای Aim Priority
 };
 std::vector<ModelPlayer*>cPlayerA2;
 std::vector<ModelPlayer*>cPlayerManual;
@@ -652,7 +919,7 @@ static void VectorAngles(const Vector& forward, Vector& angles)
 {
 	if (forward.y == 0.0f && forward.x == 0.0f)
 	{
-		angles.x = (forward.z > 0.0f) ? 75.0f : -75.0f; // Pitch (up/down)
+		angles.x = (forward.z > 0.0f) ? 89.9f : -89.9f; // Pitch (up/down)
 		angles.y = 0.0f;  //yaw left/right
 	}
 	else
@@ -660,13 +927,9 @@ static void VectorAngles(const Vector& forward, Vector& angles)
 		angles.x = atan2(forward.z, forward.Length2D()) * -180 / M_PI;
 		angles.y = atan2(forward.y, forward.x) * 180 / M_PI;
 
-		if (angles.y > 75)
-			angles.y -= 180;
-		else if (angles.y < 75)
-			angles.y += 180;
-		else if (angles.y == 75)
-			angles.y = 0;
-
+		if (!std::isfinite(angles.y)) angles.y = 0.f;
+		while (angles.y > 180.f) angles.y -= 360.f;
+		while (angles.y < -180.f) angles.y += 360.f;
 	}
 	angles.z = 0.0f;
 }
@@ -692,18 +955,17 @@ DWORD ANetBase;
 static Vector CalcAngle(Vector src, Vector dst)
 {
 	Vector angles;
-	Vector delta = src - dst;
-	VectorAngles(delta, angles);
-	return Vector(angles.y, angles.x, angles.z);
+	VectorAngles(dst - src, angles); // #166: قبلاً src-dst بود → ۱۸۰ درجه برعکس
+	return Vector(angles.y, angles.x, angles.z); // X=Yaw | Y=Pitch (همان ViewAngles)
 }
 
-void SetViewAngle(Vector angle)
+// #166: برگرداندن نتیجه — اگه نوشتن جواب نداد، ایمبات به حرکت ماوس برمیگردد
+static bool SetViewAngle(Vector angle)
 {
-	__try
-	{
-		writemem(LocalPlayer + 0x3E8, angle, sizeof(angle));
-	}
-	__except (1) {}
+	if (!LocalPlayer) return false;
+	writemem(LocalPlayer + 0x3E8, angle, sizeof(angle));
+	const Vector check = readmem<Vector>(LocalPlayer + 0x3E8);
+	return (fabsf(check.x - angle.x) < 1.0f && fabsf(check.y - angle.y) < 1.0f);
 }
 
 #define IGNORE_ME 	(1<<0)
@@ -791,9 +1053,56 @@ static double g_qMarkMs = 0; // لبهٔ شروعِ st
 static double g_tDrwMs = 0; // #153: زمانِ drawindexed — بین دو Present جمع، هنگام چاپ خوانده و ریست می‌شود
 static double g_tEndMs = 0; // #153: زمانِ endscenee
 static LARGE_INTEGER g_qfN = { 0 };
+// #166: چهار شاخهٔ تکراری (Zula/Gladio × vis/no-vis × ۳ استخوان) → یک مسیر واحد.
+// تمام فیلترها (تیم، فاصله، دید، استخوان) اینجا اعمال میشوند.
+static void CollectAimTarget(uint32_t entity, const Vector& localPos,
+                             const VECTOR& headBone, float distanceMeters)
+{
+    const bool teamOk = (g_entTeam == TEAM_ZULA && AimZula) ||
+                        (g_entTeam == TEAM_GLADIO && AimGladyo) ||
+                        (g_entTeam == TEAM_UNKNOWN && AimZula && AimGladyo);
+    if (!teamOk) return;
+    if (distanceLimitEnabled && distanceMeters > maxAimbotDistance) return;
+
+    if (visiblecheck && !AimFull && LocalPlayer)
+    {
+        // c_trace واحد ثابت ۱/۱۰۲۴ میخواهد؛ SrcPos همیشه همهمقیاس EnemyPos شود
+        VECTOR src = g_visWepOk ? g_visWep
+                                : VECTOR{ _VAR(localPos.x), _VAR(localPos.y), _VAR(localPos.z) };
+        VECTOR dst = headBone;
+        var mode = IGNORE_ME | IGNORE_SPRITES | NOFOG;
+        if (IgnorePassable) mode |= IGNORE_PASSABLE;
+        if (SafeTrace(&src, &dst, mode) > 0) return;
+    }
+
+    constexpr float kBoneToWorld = 0.0009765625f; // 1/1024
+    Vector aimWorld;
+    if (aimbone == 0) // سر
+        aimWorld = Vector(headBone.x * kBoneToWorld, headBone.y * kBoneToWorld,
+                          headBone.z * kBoneToWorld + 5.f);
+    else // گردن / تنه
+    {
+        aimWorld = readmem<Vector>(entity + 0x3DC);
+        aimWorld.z += (aimbone == 1) ? 13.f : -21.f;
+    }
+    if (!aimWorld.IsValid()) return;
+
+    Vector screen; // مختصات موتور: (x, ارتفاع=z, عمق=y)
+    if (!WorldToScreen(Vector(aimWorld.x, aimWorld.z, aimWorld.y), screen, TempMatrix)) return;
+
+    ModelPlayer* target = new ModelPlayer;
+    target->Player = screen;
+    target->Pos3 = aimWorld;
+    target->WorldDist = distanceMeters;
+    target->CrossDist = 0.f;
+    cPlayerManual.push_back(target);
+}
+
 void loop()
 {
 	{
+	RefreshTeamFilter();
+	EntityListTick();
 	g_loopEnts = 0;
 	g_loopFrame++;
 	g_tComMs = 0; g_tBoneMs = 0; g_tPlayMs = 0; g_pEnts = 0; // #148: ریست در ابتدای هر فریم (لابی هم صفر چاپ شود)
@@ -849,10 +1158,11 @@ void loop()
 				if (dwEntityHandle != NULL && ProbeCopy(hbuf, (const void*)dwEntityHandle)) // #123: ناخوانا → رد؛ strstr روی بافرِ ختم‌شده
 				{
 					const char* entity_handle = hbuf;
+					g_entTeam = ClassifyModel(entity_handle);
+					NoteEntity(entity_handle, pent);
+					if (EnemyOnly && g_entTeam != TEAM_UNKNOWN && g_entTeam == EffectiveMyTeam() && !isLocalPlayer)
+						continue; // #165: همتيمي — نه باکس، نه والهک، نه ايمبات
 
-#define isLocalPlayer ((strstr(entity_handle, "FPS_")) && (strstr(entity_handle, "MESH.M")))
-#define ZulaTeam (strstr(entity_handle, "CHAR_HALIL") || strstr(entity_handle, "CHAR_CEMAL") || strstr(entity_handle, "CHAR_AZAD") || strstr(entity_handle, "CHAR_DAYI") || strstr(entity_handle, "CHAR_TAHIR") || strstr(entity_handle, "CHAR_CETIN") || strstr(entity_handle, "CHAR_SPIDERF") || strstr(entity_handle, "CHAR_OSMAN") || strstr(entity_handle, "CHAR_SAMIL") || strstr(entity_handle, "CHAR_CUMALI") || strstr(entity_handle, "KADIN") || strstr(entity_handle, "CHAR_BAHRAM") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_ALMANCI") || strstr(entity_handle, "CHAR_SALAH") || strstr(entity_handle, "CHAR_LEYLA") || strstr(entity_handle, "CHAR_HALIL_HED") || strstr(entity_handle, "CHAR_CEMAL_HED") || strstr(entity_handle, "CHAR_AZAD_HED") || strstr(entity_handle, "CHAR_DAYI_HED") || strstr(entity_handle, "CHAR_TAHIR_HED") || strstr(entity_handle, "CHAR_CETIN_HED") || strstr(entity_handle, "CHAR_OSMAN_HED") || strstr(entity_handle, "CHAR_SAMIL_HED") || strstr(entity_handle, "CHAR_CUMALI_HED") || strstr(entity_handle, "KADIN_HED") || strstr(entity_handle, "CHAR_BAHRAM_HED") || strstr(entity_handle, "CHAR_ALMANCI_HED") || strstr(entity_handle, "CHAR_SALAH_HED") || strstr(entity_handle, "CHAR_SPIDERF_HED")) // CHAR_SPIDERF
-#define GladioTeam (strstr(entity_handle, "CHAR_AZER") || strstr(entity_handle, "CHAR_PIERRE") || strstr(entity_handle, "CHAR_BOB") || strstr(entity_handle, "CHAR_AVI") || strstr(entity_handle, "CHAR_EDWARD") || strstr(entity_handle, "CHAR_GEORGE") || strstr(entity_handle, "CHAR_IVAN") || strstr(entity_handle, "CHAR_JACK") || strstr(entity_handle, "CHAR_ROSA") || strstr(entity_handle, "CHAR_PABLO") || strstr(entity_handle, "CHAR_MILLA") || strstr(entity_handle, "CHAR_XENO") || strstr(entity_handle, "CHAR_ASYALI") || strstr(entity_handle, "CHAR_KIERA") || strstr(entity_handle, "CHAR_AZER_HED") || strstr(entity_handle, "CHAR_PIERRE_HED") || strstr(entity_handle, "CHAR_BOB_HED") || strstr(entity_handle, "CHAR_AVI_HED") || strstr(entity_handle, "CHAR_EDWARD_HED") || strstr(entity_handle, "CHAR_GEORGE_HED") || strstr(entity_handle, "CHAR_IVAN_HED") || strstr(entity_handle, "CHAR_JACK_HED") || strstr(entity_handle, "CHAR_ROSA_HED") || strstr(entity_handle, "CHAR_PABLO_HED") || strstr(entity_handle, "CHAR_MILLA_HED") || strstr(entity_handle, "CHAR_XENO_HED") || strstr(entity_handle, "CHAR_ASYALI_HED"))
 #define BombModels strstr(entity_handle, "SIL_BS_M18_MESH") || strstr(entity_handle, "SIL_BG_DUALK4_MESH") || strstr(entity_handle, "SIL_BS_TRP90_MESH") || strstr(entity_handle, "SIL_BF_M84_MESH") || strstr(entity_handle, "SIL_BG_M61_MESH") || strstr(entity_handle, "SIL_BG_C4KUMANDA_MESH") || strstr(entity_handle, "SIL_BG_MK3_MESH") || strstr(entity_handle, "SIL_BG_MK2_MESH")
 
 					if (entity_handle)
@@ -883,11 +1193,25 @@ void loop()
 						if (isLocalPlayer)
 						{
 							LocalPlayer = pent;
+							if (strcmp(g_localModel, entity_handle) != 0)
+							{
+								strcpy_s(g_localModel, entity_handle);
+								const int localTeam = ClassifyModel(entity_handle);
+								if (localTeam != TEAM_UNKNOWN && localTeam != g_detectedTeam)
+								{
+									g_detectedTeam = localTeam;
+									char teamBuf[192];
+									snprintf(teamBuf, sizeof(teamBuf), "EVT: auto-team %s from %s",
+										localTeam == TEAM_ZULA ? "ZULA" : "GLADIO", g_localModel);
+									DbgLog(teamBuf);
+									RefreshTeamFilter();
+								}
+							}
 						}
 
 
 						// #145: فقط بازیکنِ واقعی (لیست تیم‌ها) — SafeBone×16 به‌ازای هر entityِ غیرتیمی ≈ 1ms هدر بود
-						if (strstr(entity_handle, "CHAR") && (strstr(entity_handle, "ME") || strstr(entity_handle, "HED")) && (ZulaTeam || GladioTeam))
+						if (IsCharacterModel(entity_handle) && pent != LocalPlayer && (g_entTeam != TEAM_UNKNOWN || IncludeUnknown))
 						{
 							g_pEnts++; inGate = 1; // #148
 							QueryPerformanceCounter(&qp0);
@@ -908,11 +1232,6 @@ void loop()
 								float distance = LocalPos.DistTo(RootPos) / 100.f;
 								char xdist[64];
 								sprintf_s(xdist, "%.fm", distance);
-
-								if (isLocalPlayer)
-								{
-									LocalPlayer = pent;
-								}
 
 								Vector vRoot;
 								WorldToScreen(Vector((float)RootPos.x, (float)RootPos.z, (float)RootPos.y), vRoot, TempMatrix);
@@ -1382,264 +1701,8 @@ void loop()
 										}
 									}
 
-									if (Aimbot == true && ShowMenu == false)
-									{
-										if (distanceLimitEnabled && distance > maxAimbotDistance)
-											continue; // اگر بازیکن خارج از محدوده باشد، ادامه نده
-
-										VECTOR SrcPos = { LocalPos.x, LocalPos.y, LocalPos.z }; // موقعیت بازیکن محلی
-										VECTOR EnemyPos = { bHead.x, bHead.y, bHead.z }; // موقعیت بازیکن دشمن (روی سر دشمن)
-										if (visiblecheck && g_visWepOk) SrcPos = g_visWep; // #157: trace از اسلحه نه از پا
-
-										if (AimZula)
-										{
-											if (ZulaTeam)
-											{
-												if (visiblecheck)
-												{
-													// اجرای trace ray برای چک کردن ویزبیلیتی
-													var hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES | NOFOG);
-
-													// بررسی کردن آیا trace ray برخورد با جسمی داشته است یا خیر
-													if (hit <= 0) // #157: ۰/منفی = مسیر باز (روشِ thread)
-													{
-														float z_offset = 0.0f;
-
-														if (aimbone == 0) {
-															// هدفگیری به روی سر
-															Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
-															Vector screen;
-
-															if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
-															{
-																ModelPlayer* aiment = new ModelPlayer;
-
-																aiment->Player = screen;
-																aiment->Pos3 = headpos; // #164
-																cPlayerManual.push_back(aiment);
-															}
-
-														}
-														else if (aimbone == 1) {
-															// هدفگیری به گردن
-															z_offset = 13.0f; // اصلاح فاصله برای گردن
-
-															aimpos.z += z_offset;
-
-															Vector screen;
-															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-															{
-																ModelPlayer* aiment = new ModelPlayer;
-
-																aiment->Player = screen;
-																aiment->Pos3 = aimpos; // #164
-																cPlayerManual.push_back(aiment);
-															}
-														}
-														else if (aimbone == 2) {
-															// هدفگیری به تنه
-															z_offset = -21.0f; // اصلاح فاصله برای تنه
-
-															aimpos.z += z_offset;
-
-															Vector screen;
-															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-															{
-																ModelPlayer* aiment = new ModelPlayer;
-
-																aiment->Player = screen;
-																aiment->Pos3 = aimpos; // #164
-																cPlayerManual.push_back(aiment);
-															}
-														}
-
-													}
-												}
-												else
-												{
-													float z_offset = 0.0f;
-
-													if (aimbone == 0) {
-														Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
-														Vector screen;
-
-														//float distance = LocalPos.DistTo(headpos) / 100.f;
-														//Vector LocPos = LocalPos;
-														//LocPos.z -= distance;
-														//Vector vector_pos = CalcAngle(LocPos, headpos);
-														//SetViewAngle(vector_pos);
-
-														if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
-														{
-															ModelPlayer* aiment = new ModelPlayer;
-
-															aiment->Player = screen;
-															aiment->Pos3 = headpos; // #164
-
-															cPlayerManual.push_back(aiment);
-														}
-
-													}
-													else if (aimbone == 1) {
-														z_offset = 13.0f;
-
-														aimpos.z += z_offset;
-
-														Vector screen;
-														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-														{
-															ModelPlayer* aiment = new ModelPlayer;
-
-															aiment->Player = screen;
-															aiment->Pos3 = aimpos; // #164
-
-															cPlayerManual.push_back(aiment);
-														}
-													}
-													else if (aimbone == 2) {
-														z_offset = -21.0f;
-
-														aimpos.z += z_offset;
-
-														Vector screen;
-														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-														{
-															ModelPlayer* aiment = new ModelPlayer;
-
-															aiment->Player = screen;
-															aiment->Pos3 = aimpos; // #164
-
-															cPlayerManual.push_back(aiment);
-														}
-													}
-												}
-											}
-										}
-										if (AimGladyo)
-										{
-											if (GladioTeam)
-											{
-												if (visiblecheck)
-												{
-													var hit = SafeTrace(&SrcPos, &EnemyPos, IGNORE_ME | IGNORE_SPRITES | NOFOG); // #157: واحدها یکسان شد (هر دو استخوان) + NOFOGِ ترِید
-													if ((hit * 0.0009765625) > 0) //var -> float or int for visiblecheck
-													{
-
-													}
-													else
-													{
-														float z_offset = 0.0f;
-
-														if (aimbone == 0) {
-															Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
-															Vector screen;
-															if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
-															{
-																ModelPlayer* aiment = new ModelPlayer;
-
-																aiment->Player = screen;
-																aiment->Pos3 = headpos; // #164
-
-																cPlayerManual.push_back(aiment);
-															}
-
-														}
-														else if (aimbone == 1) {
-															z_offset = 13.0f;
-
-															aimpos.z += z_offset;
-
-															Vector screen;
-															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-															{
-																ModelPlayer* aiment = new ModelPlayer;
-
-																aiment->Player = screen;
-																aiment->Pos3 = aimpos; // #164
-
-																cPlayerManual.push_back(aiment);
-															}
-														}
-														else if (aimbone == 2) {
-															z_offset = -21.0f;
-
-															aimpos.z += z_offset;
-
-															Vector screen;
-															if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-															{
-																ModelPlayer* aiment = new ModelPlayer;
-
-																aiment->Player = screen;
-																aiment->Pos3 = aimpos; // #164
-
-																cPlayerManual.push_back(aiment);
-															}
-														}
-													}
-												}
-												else
-												{
-													float z_offset = 0.0f;
-
-													if (aimbone == 0) {
-														Vector headpos = Vector(bHead.x * 0.0009765625, bHead.y * 0.0009765625, bHead.z * 0.0009765625);
-														Vector screen;
-
-														//float distance = LocalPos.DistTo(headpos) / 100.f;
-														//Vector LocPos = LocalPos;
-														//LocPos.z -= distance;
-														//Vector vector_pos = CalcAngle(LocPos, headpos);
-														//SetViewAngle(vector_pos);
-
-														if (WorldToScreen(Vector((float)headpos.x, (float)headpos.z + 5.0f, (float)headpos.y), screen, TempMatrix))
-														{
-															ModelPlayer* aiment = new ModelPlayer;
-
-															aiment->Player = screen;
-															aiment->Pos3 = headpos; // #164
-
-															cPlayerManual.push_back(aiment);
-														}
-
-													}
-													else if (aimbone == 1) {
-														z_offset = 13.0f;
-
-														aimpos.z += z_offset;
-
-														Vector screen;
-														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-														{
-															ModelPlayer* aiment = new ModelPlayer;
-
-															aiment->Player = screen;
-															aiment->Pos3 = aimpos; // #164
-
-															cPlayerManual.push_back(aiment);
-														}
-													}
-													else if (aimbone == 2) {
-														z_offset = -21.0f;
-
-														aimpos.z += z_offset;
-
-														Vector screen;
-														if (WorldToScreen(Vector((float)aimpos.x, (float)aimpos.z, (float)aimpos.y), screen, TempMatrix))
-														{
-															ModelPlayer* aiment = new ModelPlayer;
-
-															aiment->Player = screen;
-															aiment->Pos3 = aimpos; // #164
-
-															cPlayerManual.push_back(aiment);
-														}
-													}
-												}
-
-											}
-										}
-									}
+									if ((Aimbot || AimFull || AutoLock || AutoFire) && ShowMenu == false)
+										CollectAimTarget(pent, LocalPos, bHead, distance);
 
 								}
 							}
@@ -1790,7 +1853,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 	if (circlefov)
 	{
 		// رندر کردن دایره FOV برای قابلیت هدف‌گیری خودکار
-		draw->AddCircle(ImVec2(ScreenCenterX, ScreenCenterY), aimfov * 2, ImGui::ColorConvertFloat4ToU32(circlecolor), 100, 1.0f);
+		draw->AddCircle(ImVec2(ScreenCenterX, ScreenCenterY), AimFovRadius(), ImGui::ColorConvertFloat4ToU32(circlecolor), 100, 1.0f);
 	}
 	ImGui::End();
 
@@ -1869,7 +1932,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=157",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=166",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
@@ -2259,105 +2322,127 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 
 #include <windows.h>
 
+static double g_aimRemX = 0.0, g_aimRemY = 0.0; // #166: باقیماندهٔ اعشاری حرکت ماوس
+
 void CLeft(float dwx, float dwy) {
 	g_dbgLock++; // #163
-
-	INPUT Inputs[3] = { 0 };
-	Inputs[0].type = INPUT_MOUSE;
-	Inputs[0].mi.dx = (LONG)dwx; // desired X coordinate
-	Inputs[0].mi.dy = (LONG)dwy; // desired Y coordinate
-	Inputs[0].mi.dwFlags = MOUSEEVENTF_MOVE;
-	SendInput(3, Inputs, sizeof(INPUT));
+	INPUT input = { 0 };
+	input.type = INPUT_MOUSE;
+	input.mi.dx = (LONG)dwx;
+	input.mi.dy = (LONG)dwy;
+	input.mi.dwFlags = MOUSEEVENTF_MOVE;
+	SendInput(1, &input, sizeof(INPUT));
 }
 
-
-
+static void ReleaseAutoFire()
+{
+	if (!g_afDown) return;
+	INPUT up = { 0 }; up.type = INPUT_MOUSE; up.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+	SendInput(1, &up, sizeof(INPUT));
+	g_afDown = false;
+}
 
 HRESULT APIENTRY endscenee(IDirect3DDevice9* pDevice)
 {
 	LARGE_INTEGER en0; QueryPerformanceCounter(&en0); // #153
 	static LARGE_INTEGER enf = { 0 }; if (!enf.QuadPart) QueryPerformanceFrequency(&enf);
-	bool afLocked = false; // #158: هدفِ قفل‌شده برای AutoFire — بیرونِ بلوک تا رهاسازی همیشه اجرا شود
-	bool keyHeld = false;  // #158: کلیدِ ایمبات (۶ حالت) — محاسبهٔ یک‌باره
+	bool afLocked = false;
+	bool keyHeld = false;
 	if (selectedItem == 0) keyHeld = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
 	else if (selectedItem == 1) keyHeld = (GetAsyncKeyState(VK_CAPITAL) & 0x8000) != 0;
 	else if (selectedItem == 2) keyHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 	else if (selectedItem == 3) keyHeld = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
 	else if (selectedItem == 4) keyHeld = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
 	else if (selectedItem == 5) keyHeld = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
-	if (cPlayerManual.size() != NULL && Aimbot == true && ShowMenu == false)
-	{
-		UINT BestTarget = -1;
-		DOUBLE fClosestPos = 9999;
-		float radiusx = aimfov * (ScreenCenterX / 190);
-		float radiusy = aimfov * (ScreenCenterY / 190);
-		for (size_t i = 0; i < cPlayerManual.size(); i += 1)
-		{
-			if (cPlayerManual[i] == nullptr)
-				continue; // جلوگیری از کرش به دلیل اشاره‌گرهای null
 
-			cPlayerManual[i]->CrossDist = GetDistance(cPlayerManual[i]->Player.x, cPlayerManual[i]->Player.y, ScreenCenterX, ScreenCenterY);
-			if (cPlayerManual[i]->Player.x >= ScreenCenterX - radiusx &&
-				cPlayerManual[i]->Player.x <= ScreenCenterX + radiusx &&
-				cPlayerManual[i]->Player.y >= ScreenCenterY - radiusy &&
-				cPlayerManual[i]->Player.y <= ScreenCenterY + radiusy)
+	const bool aimOn = (Aimbot || AimFull || AutoLock || AutoFire) && !ShowMenu;
+	const bool act = AimFull || AutoLock || keyHeld || AutoFire;
+	const float fovRadius = AimFovRadius();
+
+	UINT BestTarget = (UINT)-1;
+	double bestScore = 1e300;
+	float bestCrossDist = 1e9f;
+
+	if (!cPlayerManual.empty() && aimOn)
+	{
+		for (size_t i = 0; i < cPlayerManual.size(); i++)
+		{
+			ModelPlayer* target = cPlayerManual[i];
+			if (!target) continue;
+			const float dx = target->Player.x - ScreenCenterX;
+			const float dy = target->Player.y - ScreenCenterY;
+			target->CrossDist = sqrtf(dx * dx + dy * dy); // #166: دایرهای، مثل دایرهٔ رسمشده
+			if (target->CrossDist > fovRadius) continue;
+
+			double score = 0.0;
+			if (aimPriority == 1)      score = target->WorldDist;                          // نزدیکترین دشمن
+			else if (aimPriority == 2) score = (double)target->CrossDist + (double)target->WorldDist * 2.0;
+			else                       score = target->CrossDist;                          // نزدیکترین به کراسهر
+			if (score < bestScore)
 			{
-				if (cPlayerManual[i]->CrossDist < fClosestPos)
-				{
-					fClosestPos = cPlayerManual[i]->CrossDist;
-					BestTarget = i;
-				}
+				bestScore = score;
+				BestTarget = (UINT)i;
+				bestCrossDist = target->CrossDist;
 			}
 		}
-		//aimhhead mi arıoyrsun
-		if (BestTarget != -1)
-		{
-			afLocked = true; // #158
-			double DistX = (cPlayerManual[BestTarget]->Player.x - ScreenCenterX) / aimsmooth;
-			double DistY = (cPlayerManual[BestTarget]->Player.y - ScreenCenterY) / aimsmooth;
 
-			if (AutoLock || keyHeld) // #158: AutoLock = بدون نیاز به کلیدِ ایمبات
-				{
-					if (SilentAim) // #164: نوشتنِ زاویهٔ هدف در pent+0x3E8 — بدون حرکتِ ماوس (آزمایشی)
-					{
-						Vector lp3 = LocalPlayer ? readmem<Vector>(LocalPlayer + 0x3DC) : Vector{ 0.f, 0.f, 0.f };
-						SetViewAngle(CalcAngle(lp3, cPlayerManual[BestTarget]->Pos3));
-					}
-					else
-						CLeft(DistX, DistY);
-				}
+		if (BestTarget != (UINT)-1 && act)
+		{
+			afLocked = true;
+			const ModelPlayer* target = cPlayerManual[BestTarget];
+			const double dx = target->Player.x - ScreenCenterX;
+			const double dy = target->Player.y - ScreenCenterY;
+			bool aimedSilently = false;
+			if (SilentAim)
+			{
+				const Vector lp3 = LocalPlayer ? readmem<Vector>(LocalPlayer + 0x3DC) : Vector{ 0.f, 0.f, 0.f };
+				aimedSilently = SetViewAngle(CalcAngle(lp3, target->Pos3));
+				g_aimRemX = g_aimRemY = 0.0;
+			}
+			if (!aimedSilently)
+			{
+				// #166: smooth زیر ۱ قبلاً ۳٫۳ برابر اورشوت میداد؛ باقیماندهٔ اعشاری هم
+				// تو int گم میشد و با smooth بالا ایمبات هیچوقت به هدف نمیرسید.
+				const double smoothing = AimFull ? 1.0 : (double)(aimsmooth < 1.f ? 1.f : aimsmooth);
+				const double wantX = dx / smoothing + g_aimRemX;
+				const double wantY = dy / smoothing + g_aimRemY;
+				const LONG moveX = (LONG)wantX;
+				const LONG moveY = (LONG)wantY;
+				g_aimRemX = wantX - (double)moveX;
+				g_aimRemY = wantY - (double)moveY;
+				if (moveX || moveY) CLeft((float)moveX, (float)moveY);
+			}
 		}
-		for (size_t i = 0; i < cPlayerManual.size(); i++) delete cPlayerManual[i]; // #123: قبلاً clear بدون delete = نشتِ هر فریم
-		cPlayerManual.clear();
 	}
-	// #158: AutoFire — تا هدفِ قفل‌شده در FOV و (AutoLock یا کلید) فعال است LMB نگه می‌دارد؛
-	// هر 250ms یک لحظه رها می‌کند تا نیمه‌خودکارها هم شلیک کنند. بیرون از بلوک → باز شدن منو = رهاسازی.
-	if (AutoFire && afLocked && (AutoLock || keyHeld))
+	for (ModelPlayer* target : cPlayerManual) delete target;
+	cPlayerManual.clear();
+
+	// #166: Auto Shoot فقط وقتی قفل واقعاً روی هدف نشسته (یا Aim Full / Silent Aim)
+	const bool onTarget = afLocked && (AimFull || SilentAim || bestCrossDist <= aimLockTolerance);
+	const bool firing = (AimFull || AutoFire) && onTarget && act && !ShowMenu;
+	if (firing)
 	{
-		DWORD afNow = GetTickCount();
+		const DWORD period = (DWORD)(AimFull ? AimFullFireMs : 250);
+		const DWORD now = GetTickCount();
 		if (!g_afDown)
 		{
-			INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-			SendInput(1, &afI, sizeof(INPUT));
+			INPUT down = { 0 }; down.type = INPUT_MOUSE; down.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+			SendInput(1, &down, sizeof(INPUT));
 			g_afDown = true;
-			g_dbgFire++; // #163
-			g_afTick = afNow;
+			g_afTick = now;
+			g_dbgFire++;
 		}
-		else if (afNow - g_afTick >= 250)
+		else if (now - g_afTick >= period)
 		{
-			INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTUP;
-			SendInput(1, &afI, sizeof(INPUT));
-			g_afDown = false; // فریمِ بعد دوباره DOWN می‌شود
+			INPUT pulse[2] = { 0 };
+			pulse[0].type = INPUT_MOUSE; pulse[0].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+			pulse[1].type = INPUT_MOUSE; pulse[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+			SendInput(2, pulse, sizeof(INPUT));
+			g_afTick = now;
+			g_dbgFire++;
 		}
 	}
-	else if (g_afDown)
-	{
-		INPUT afI = { 0 }; afI.type = INPUT_MOUSE; afI.mi.dwFlags = MOUSEEVENTF_LEFTUP;
-		SendInput(1, &afI, sizeof(INPUT));
-		g_afDown = false;
-	}
-
-
+	else ReleaseAutoFire();
 
 	{ LARGE_INTEGER en1; QueryPerformanceCounter(&en1); g_tEndMs = (en1.QuadPart - en0.QuadPart) * 1000.0 / (double)enf.QuadPart; } // #153
 	return endsceneo(pDevice);
@@ -2436,7 +2521,7 @@ void DbgHeader()
 	int eEn = GetProcAddress((HMODULE)AckBase, "ent_next") ? 1 : 0;
 	int eGv = GetProcAddress((HMODULE)AckBase, "engine_getvar") ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"HEADER ver=157 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
+		"HEADER ver=166 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
 		GetCurrentProcessId(), (void*)zula, (void*)AckBase, (void*)anet, (void*)d3,
 		(void*)(uintptr_t)m1, (void*)(uintptr_t)m2, eCt, eVb, eEn, eGv,
 		(unsigned long)g_inmatch);
@@ -2453,7 +2538,7 @@ void DbgSnapshot()
 	uint32_t mp = AckBase ? ReadU32Safe(AckBase + 0x243F8C) : 0;
 	int mok = (mp && IsMemReadable((const void*)mp, sizeof(D3DXMATRIX))) ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"SNAP ver=157 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
+		"SNAP ver=166 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
 		(unsigned long)g_inmatch, ShowMenu ? 1 : 0, lp, lv.x, lv.y, lv.z,
 		g_loopEnts, g_pEnts, g_dbgAlive, g_dbgBox, g_dbgTrace, g_dbgVis, g_dbgLock, g_dbgFire,
 		mok, (unsigned)g_ViewPort.Width, (unsigned)g_ViewPort.Height, g_dbgFrm, g_dbgPres);
@@ -2466,14 +2551,17 @@ static void DbgToggles()
 	static char last[700] = "";
 	char b[700];
 	snprintf(b, sizeof(b),
-		"box=%d wall=%d skel=%d look=%d line=%d name=%d dist=%d radar=%d ant=%d bomb=%d smoke=%d aim=%d aZula=%d aGladyo=%d lock=%d fire=%d silent=%d vis=%d fovC=%d norecoil=%d nospread=%d wswap=%d spam=%d afk=%d fovCh=%d ping=%d ftrig=%d speed=%d knife=%d reload=%d",
+		"box=%d wall=%d skel=%d look=%d line=%d name=%d dist=%d radar=%d ant=%d bomb=%d smoke=%d aim=%d aZula=%d aGladyo=%d lock=%d fire=%d silent=%d vis=%d fovC=%d norecoil=%d nospread=%d wswap=%d spam=%d afk=%d fovCh=%d ping=%d ftrig=%d speed=%d knife=%d reload=%d full=%d enemy=%d elist=%d unk=%d my=%d det=%d firems=%d pass=%d prio=%d tol=%d fovr=%d",
 		EspBox2D ? 1 : 0, Wallhack ? 1 : 0, espskeleton ? 1 : 0, lookdirection ? 1 : 0,
 		espline ? 1 : 0, NameEspAktif ? 1 : 0, espdistance ? 1 : 0, radar ? 1 : 0,
 		EspAntenna ? 1 : 0, bombesp ? 1 : 0, nosmoke ? 1 : 0, Aimbot ? 1 : 0,
 		AimZula ? 1 : 0, AimGladyo ? 1 : 0, AutoLock ? 1 : 0, AutoFire ? 1 : 0, SilentAim ? 1 : 0,
 		visiblecheck ? 1 : 0, circlefov ? 1 : 0, NoRecoil ? 1 : 0, NoSpread ? 1 : 0,
 		FastWeaponSwitch ? 1 : 0, Spammmm ? 1 : 0, AntiAFK ? 1 : 0, FovChanger ? 1 : 0,
-		antiping ? 1 : 0, FastTrigger ? 1 : 0, SpeedHack ? 1 : 0, FastKnife ? 1 : 0, FastReload ? 1 : 0);
+		antiping ? 1 : 0, FastTrigger ? 1 : 0, SpeedHack ? 1 : 0, FastKnife ? 1 : 0, FastReload ? 1 : 0,
+		AimFull ? 1 : 0, EnemyOnly ? 1 : 0, EntityListLog ? 1 : 0, IncludeUnknown ? 1 : 0,
+		GetEffectiveMyTeam(), g_detectedTeam, AimFullFireMs,
+		IgnorePassable ? 1 : 0, aimPriority, (int)aimLockTolerance, (int)AimFovRadius());
 	if (strcmp(b, last) != 0) {
 		strcpy_s(last, b);
 		DbgLog((std::string("TOGGLES: ") + b).c_str());
@@ -2556,6 +2644,7 @@ DWORD WINAPI GU(LPVOID)
 	for (int i = 0; i < 25 && (!GetModuleHandleA("d3dx9_43.dll") || !GetModuleHandleA("dbghelp.dll")); i++)
 		Sleep(200); // حداکثر5ثانیه — اگر LoadLibrary هم نشد، بازی خودش لودشان می‌کند
 	PatchOurImports();
+	ReloadCharacterOverrides(); // #165: اسمهاي اضافهشده تو characters.txt
 	std::thread(LoopMatrix).detach();
 	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	if (d3d == NULL)
