@@ -1411,7 +1411,7 @@ namespace Render
 		{
 			ImGui::SetNextWindowSize(ImVec2(440.0f, 500.0f), ImGuiCond_FirstUseEver);
 			ImGui::SetNextWindowPos(ImVec2(24.0f, 24.0f), ImGuiCond_FirstUseEver);
-			ImGui::Begin(XorString("ZULAEXT"), &menu, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::Begin(XorString("Depapex"), &menu, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 
 			const ImVec4 accentCol(0.49f, 0.36f, 1.00f, 1.00f);
 			const ImVec4 mutedCol(0.55f, 0.57f, 0.66f, 1.00f);
@@ -1574,7 +1574,7 @@ namespace Render
 					ImGui::TextColored(mutedCol, XorString("- Snapshot every 1 second (counters + matrix + first player)"));
 					ImGui::TextColored(mutedCol, XorString("- Every setting / aim / focus / matrix change"));
 					ImGui::TextColored(mutedCol, XorString("- Read failures with addr + error code (first 50)"));
-					ImGui::TextColored(mutedCol, XorString("- All zulaext.log lines are mirrored here"));
+					ImGui::TextColored(mutedCol, XorString("- All Depapex log lines are mirrored here"));
 					ImGui::TextColored(mutedCol, XorString("- Flushed per line (crash-safe)"));
 					ImGui::EndTabItem();
 				}
@@ -1730,7 +1730,7 @@ static void LogLine(const char* msg)
 		snprintf(buf, sizeof(buf), "%s (exit %d)", stage, code);
 
 	LogLine(buf);
-	MessageBoxA(NULL, buf, "zulaext error", MB_OK | MB_ICONERROR);
+	MessageBoxA(NULL, buf, "Depapex error", MB_OK | MB_ICONERROR);
 	exit(code);
 }
 

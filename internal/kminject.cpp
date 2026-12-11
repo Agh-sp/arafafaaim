@@ -1302,9 +1302,10 @@ static bool HookCallEntry(uint32_t pid, uintptr_t base, uintptr_t entry,
 int wmain(int argc, wchar_t** argv)
 {
     InitLogPath();
-    SetConsoleTitleW(L"internal loader");
+    SetConsoleTitleW(L"Depapex // internal loader");
     printf("============================================\n");
-    printf(" internal loader  (kernel injection path)\n");
+    printf(" Depapex  //  internal loader (kernel path)\n");
+    printf(" build 167\n");
     printf("============================================\n");
     JLogf("log file: %s", g_logPath);
 

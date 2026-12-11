@@ -201,15 +201,15 @@ static void DoInject(HWND hwnd)
     GetWindowTextW(hDll,  gDll,  MAX_PATH);
 
     if (!FileExistsW2(gGame))   { MessageBoxW(hwnd, L"Game exe not found:\n(set the path with the ... button)",
-                                              L"Fast Step", MB_ICONERROR); return; }
+                                              L"Depapex", MB_ICONERROR); return; }
     if (gRun[0] && !FileExistsW2(gRun)) {
         MessageBoxW(hwnd, L"Start-via path not found:\n(check the 'Start via' field, or clear it to start the game directly)",
-                    L"Fast Step", MB_ICONERROR); return;
+                    L"Depapex", MB_ICONERROR); return;
     }
     if (!FileExistsW2(gDll))    { MessageBoxW(hwnd, L"DLL not found:\n(build first: internal\\build_internal.bat)",
-                                              L"Fast Step", MB_ICONERROR); return; }
+                                              L"Depapex", MB_ICONERROR); return; }
     if (!FileExistsW2(gKmin))   { MessageBoxW(hwnd, L"kminject.exe not found next to the launcher\n(build first: internal\\build_internal.bat)",
-                                              L"Fast Step", MB_ICONERROR); return; }
+                                              L"Depapex", MB_ICONERROR); return; }
 
     // guard: the DLL must load into the GAME (zula.exe), never its launcher
     {
@@ -222,7 +222,7 @@ static void DoInject(HWND hwnd)
                 L"  Inject into:  F:\\Zula\\Game\\zula.exe\n"
                 L"  Start via:    F:\\Zula\\zula_launcher.exe\n\n"
                 L"The cheat DLL must load into zula.exe.",
-                L"Fast Step - wrong exe", MB_ICONWARNING | MB_OK);
+                L"Depapex - wrong exe", MB_ICONWARNING | MB_OK);
             return;
         }
     }
@@ -400,7 +400,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow)
     wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
     RegisterClassW(&wc);
 
-    HWND hwnd = CreateWindowExW(0, L"FastStepLauncher", L"Fast Step Launcher",
+    HWND hwnd = CreateWindowExW(0, L"FastStepLauncher", L"Depapex Launcher",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 545, 345,
         NULL, NULL, hInst, NULL);
