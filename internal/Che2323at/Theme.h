@@ -87,7 +87,11 @@ char* ReplaceqAddress = nullptr;
 char ReplaceTarget[] = "\x8B\x85\x7C\x09\x00\x00\x50\xE8\x42\x06\x2A\xFF\x81\xC4\x04\x00\x00\x00";
 char ReplaceWith[] = "\x90\x90\x90\x90\x90\x90\x50\xE8\x42\x06\x2A\xFF\x81\xC4\x04\x00\x00\x00";
 char ReplaceMask[] = "xxxxxxxxxxxxxxxxxx";
-char* ReplaceAddress = nullptr;
+char ReplaceKnifeTarget[] = "\x8B\x85\x14\x01\x00\x00\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A";
+char ReplaceKnifeWith[] = "\x90\x90\x90\x90\x90\x90\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A";
+char ReplaceKnifeMask[] = "xxxxxxxxxxxxxxxxxxxxx";
+char* ReplaceAddressSpeed = nullptr;
+char* ReplaceAddressKnife = nullptr;
 
 char* CurrentSpeedHack = nullptr;
 char* CSpeedHack = nullptr;
@@ -313,7 +317,6 @@ void Tema() {
 #include <Windows.h>
 #include <vector>
 #include <iostream>
-#include "aramaold.h"
 
 // ---------------------- ساختار هات‌کی ----------------------
 struct FeatureHotkey {
@@ -394,8 +397,8 @@ void ApplyFeatures() {
 				if (CSpeedHack) {
 					char OriginalBytes[22];
 					ReadProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), OriginalBytes, sizeof(OriginalBytes), NULL);
-					ReplaceAddress = ScanProc(ReplaceTarget, ReplaceMask);
-					LogAobOnce("ReplaceAddress", ReplaceAddress); // #163
+					ReplaceAddressSpeed = ScanProc(ReplaceTarget, ReplaceMask);
+					LogAobOnce("ReplaceAddressSpeed", ReplaceAddressSpeed); // #163
 					speedhackptr = 1;
 				}
 			}
@@ -403,10 +406,10 @@ void ApplyFeatures() {
 
 		if (speedhackptr == 1) {
 			UpdateSpeedHackOffset(SpeedPercentage);
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), CurrentSpeedHack, 22, NULL);
+			SafeSelfPatch(CSpeedHack, CurrentSpeedHack, 22, "SpeedHack");
 
-			if (ReplaceAddress) {
-				WriteProcessMemory(GetCurrentProcess(), (LPVOID)(ReplaceAddress), ReplaceWith, sizeof(ReplaceWith) - 1, NULL);
+			if (ReplaceAddressSpeed) {
+				SafeSelfPatch(ReplaceAddressSpeed, ReplaceWith, sizeof(ReplaceWith) - 1, "SpeedHack Replace");
 			}
 
 			speedhackptr = 2;
@@ -415,7 +418,9 @@ void ApplyFeatures() {
 	else {
 		if (speedhackptr == 1 || speedhackptr == 2) {
 			char OriginalBytes[] = "\x8B\x85\x74\x09\x00\x00\x8B\x95\x78\x09\x00\x00\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpeedHack), OriginalBytes, 22, NULL);
+			SafeSelfPatch(CSpeedHack, OriginalBytes, 22, "SpeedHack restore");
+			if (ReplaceAddressSpeed)
+				SafeSelfPatch(ReplaceAddressSpeed, ReplaceTarget, sizeof(ReplaceTarget) - 1, "SpeedHack Replace restore");
 
 			speedhackptr = 0;
 		}
@@ -430,8 +435,8 @@ void ApplyFeatures() {
 				CFastKnife = ScanProc(FastKnifeSignature, FastKnifeMask);
 				LogAobOnce("CFastKnife", CFastKnife); // #163
 				if (CFastKnife) {
-					ReplaceAddress = ScanProc(const_cast<char*>("\x8B\x85\x14\x01\x00\x00\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A"), const_cast<char*>("xxxxxxxxxxxxxxxxxxxxx"));
-					LogAobOnce("ReplaceAddress", ReplaceAddress); // #163
+					ReplaceAddressKnife = ScanProc(ReplaceKnifeTarget, ReplaceKnifeMask);
+					LogAobOnce("ReplaceAddressKnife", ReplaceAddressKnife); // #163
 
 					fastknifeptr = 1;
 				}
@@ -440,11 +445,10 @@ void ApplyFeatures() {
 
 		if (fastknifeptr == 1) {
 			UpdateFastKnifeOffset(FastKnifeLevel);
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastKnife), CurrentFastKnife, 28, NULL);
+			SafeSelfPatch(CFastKnife, CurrentFastKnife, 28, "FastKnife");
 
-			if (ReplaceAddress) {
-				char ReplaceWith[] = "\x90\x90\x90\x90\x90\x90\x89\x85\x34\x00\x00\x00\x8B\x83\x84\xD1\x06\x02\xC1\xE0\x0A";
-				WriteProcessMemory(GetCurrentProcess(), (LPVOID)(ReplaceAddress), ReplaceWith, sizeof(ReplaceWith) - 1, NULL);
+			if (ReplaceAddressKnife) {
+				SafeSelfPatch(ReplaceAddressKnife, ReplaceKnifeWith, sizeof(ReplaceKnifeWith) - 1, "FastKnife Replace");
 			}
 
 			fastknifeptr = 2;
@@ -453,7 +457,9 @@ void ApplyFeatures() {
 	else {
 		if (fastknifeptr == 1 || fastknifeptr == 2) {
 			char OriginalBytes[] = "\x89\x85\x10\x01\x00\x00\x8B\x85\xF4\x00\x00\x00\x8B\x95\x10\x01\x00\x00\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastKnife), OriginalBytes, 28, NULL);
+			SafeSelfPatch(CFastKnife, OriginalBytes, 28, "FastKnife restore");
+			if (ReplaceAddressKnife)
+				SafeSelfPatch(ReplaceAddressKnife, ReplaceKnifeTarget, sizeof(ReplaceKnifeTarget) - 1, "FastKnife Replace restore");
 
 			fastknifeptr = 0;
 		}
@@ -475,14 +481,14 @@ void ApplyFeatures() {
 
 		if (fastreloadptr == 1) {
 			UpdateFastReloadOffset(FastReloadLevel);
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastReload), CurrentFastReload, 22, NULL);
+			SafeSelfPatch(CFastReload, CurrentFastReload, 22, "FastReload");
 			fastreloadptr = 2;
 		}
 	}
 	else {
 		if (fastreloadptr == 1 || fastreloadptr == 2) {
 			char OriginalBytes[] = "\x8B\x85\xBC\x05\x00\x00\x8B\x93\x38\xFC\x86\x01\xF7\xEA\x0F\xAC\xD0\x0A\x83\xD0\x00";
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastReload), OriginalBytes, 22, NULL);
+			SafeSelfPatch(CFastReload, OriginalBytes, 22, "FastReload restore");
 
 			fastreloadptr = 0;
 		}
@@ -507,14 +513,14 @@ void ApplyFeatures() {
 		}
 
 		if (pauseHeightPtr == 1) {
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CPauseHeight), PauseHeightBytes, sizeof(PauseHeightBytes), NULL);
+			SafeSelfPatch(CPauseHeight, PauseHeightBytes, sizeof(PauseHeightBytes), "PauseHeight");
 			pauseHeightPtr = 2;
 		}
 	}
 	else {
 		if (pauseHeightPtr == 1 || pauseHeightPtr == 2) {
 
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CPauseHeight), OriginalPauseHeightBytes, sizeof(OriginalPauseHeightBytes), NULL);
+			SafeSelfPatch(CPauseHeight, OriginalPauseHeightBytes, sizeof(OriginalPauseHeightBytes), "PauseHeight restore");
 			pauseHeightPtr = 0;
 		}
 	}
@@ -745,7 +751,7 @@ void HmenuRender() {
 			}
 
 			if (ReloadFixAddress) {
-				WriteProcessMemory(GetCurrentProcess(), (LPVOID)(ReloadFixAddress), ReloadFixWith, sizeof(ReloadFixWith) - 1, NULL);
+				SafeSelfPatch(ReloadFixAddress, ReloadFixWith, sizeof(ReloadFixWith) - 1, "ReloadFix");
 			}
 		}
 

@@ -1,4 +1,7 @@
 ﻿#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "imgui\imgui.h"
 #include "imgui\imgui_internal.h"
 #include "imgui\imgui_impl_dx9.h"
@@ -31,6 +34,9 @@ void DbgLog(const std::string& msg);
 void DbgSnapshot();
 void DbgHeader();
 void LogAobOnce(const char* name, char* addr);
+// Patch only a validated range inside zula.exe or acknex.dll.  The helper
+// temporarily changes page protection, verifies the write, and fails closed.
+bool SafeSelfPatch(void* address, const void* bytes, SIZE_T size, const char* feature);
 bool imguiStarted = false;
 
 // #167: نام رسمی بیلد — فقط برندِ کاربرپسند؛ اسم فایلها ثابت ماند تا اسکریپتها نشکنند

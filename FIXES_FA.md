@@ -176,3 +176,27 @@ PR #165 (`#165: retry visibility trace before target endpoint`) روی برنچ
 - واحدها یکسان موندن (`cm*1024`) و `Ignore Passable Objects` هم روی هر دو trace اعمال میشه.
 
 PR #165 بعد از این مرج بسته میشه تا دو تا نسخه از همین فیکس تو ریپو نمونه.
+
+## ver=168 — سخت‌گیری scanner و fail-closed patching
+
+لاگ runtime نشان داد بعضی AoBها مثل `0x3F...`، `0x40...` و `0x42...` آدرس
+کد نبودند و بیرون از بازهٔ `zula.exe`/`acknex.dll` قرار داشتند. علت قابل‌اتکا
+برای ادامهٔ کار، خطای اعتبارسنجی scanner بود؛ این مقادیر نباید به‌عنوان offset
+قابل patch پذیرفته شوند. در سورس build داخلی:
+
+- `internal/Che2323at/arama.h` دیگر حافظهٔ خام `0x20000000..0x40000000` را fallback
+  نمی‌کند و فقط صفحات executable خواندنیِ دو image شناخته‌شده را، با clip به
+  `SizeOfImage`، اسکن می‌کند.
+- `ScanBasic` صراحتاً آدرس اولین byteِ match را برمی‌گرداند و `ScanProc` کل طول
+  signature را دوباره داخل همان image اعتبارسنجی می‌کند.
+- لاگ AoB اکنون `module`, `base`, `RVA` و `image size` را ثبت می‌کند؛ آدرس خارج
+  از دو image با `INVALID ... module=UNKNOWN` ثبت می‌شود، نه به‌عنوان hit معتبر.
+- همهٔ patchهای signature-based در `main.cpp` و `Theme.h` از `SafeSelfPatch` عبور
+  می‌کنند: بررسی module/range و memory region، تغییر موقت protection، write،
+  restore و read-back verification. `ReplaceAddressSpeed` و
+  `ReplaceAddressKnife` نیز جدا شده‌اند تا دو قابلیت محل یکدیگر را overwrite نکنند.
+
+این تغییرها signature جدید برای `ver=168` تولید نمی‌کنند. چهار مورد
+`FastReload`، `FastTrigger`، `ReloadFix` و `Replace (patch)` همچنان تا وقتی باینری
+دقیق `ver=168` در دسترس نباشد باید `NOT-FOUND` باقی بمانند؛ حدس‌زدن VA یا fallback
+از buildهای قدیمی مجاز نیست.

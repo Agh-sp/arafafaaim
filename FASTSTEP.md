@@ -1,9 +1,14 @@
 # Depapex (FAST STEP) — لیست کامل قابلیتها و افستها
 
 > داکیومنت فنی پروژه — نام بیلد: **Depapex** (قبلتر «Zula Tracker»). منو با کلید **INSERT** باز/بسته میشه.
-> اسکنر امضاها: بازه `0x20000000 – 0x40000000`، فقط **صفحات اجرایی** (R/RX/RWX)،
-> حداکثر8 ترد، **محدودیت تکرار شکست: هر2 ثانیه1 بار** (فیکس کرش)، پچ با
-> `VirtualProtectEx` موقت (SafeSelfPatch) + تأیید بایت‌ها.
+> اسکنر runtime امضاها فقط تصویر PE خود بازی (`zula.exe`) و `acknex.dll` را
+> بررسی می‌کند؛ فقط صفحات commit شدهٔ اجراییِ قابل‌خواندن (`PAGE_EXECUTE_READ`،
+> `PAGE_EXECUTE_READWRITE` و `PAGE_EXECUTE_WRITECOPY`) اسکن می‌شوند و regionها
+> به مرز تصویر PE clip می‌شوند. نتیجه، آدرس شروع match است و در لاگ به شکل
+> `module + RVA` ثبت می‌شود؛ دیگر fallback خام `0x20000000 – 0x40000000` وجود ندارد.
+> حداکثر8 ترد، cache برای نتیجهٔ هر signature، و قبل از هر patch اعتبارسنجی
+> کامل بازه داخل `zula.exe`/`acknex.dll` انجام می‌شود. پچ با
+> `VirtualProtect` موقت (`SafeSelfPatch`) + read-back/تأیید بایت‌ها انجام می‌شود.
 
 ---
 
@@ -111,9 +116,11 @@
 
 1. **فیکس کرش FastTrigger** (دو ریشه):
    - قبلاً اگر امضا پیدا نمی‌شد، **هر DrawIndexedPrimitive** (صدها/ثانیه) کل512MB رو با8 ترد اسکن می‌کرد → freeze/کرش. حالا: rate-limit هر2s + لاگ یک‌بار.
-   - پچ خالی `WriteProcessMemory` روی صفحات RX شکست می‌خورد → حالا **SafeSelfPatch** (VirtualProtectEx موقت) برای **همه29 پچ**.
-   - قبل از پچ FastTrigger، **12 بایت سیگنچر تأیید** می‌شود + آدرس در `che2323at.log` لاگ می‌شود.
-2. **اسکنر** حالا صفحات `PAGE_EXECUTE_READ` را هم می‌بیند (قبلاً فقط RWX).
+   - پچ مستقیم `WriteProcessMemory` روی صفحات RX شکست می‌خورد → حالا **SafeSelfPatch** (`VirtualProtect` موقت) برای patchهای signature-based.
+   - قبل از پچ FastTrigger، **12 بایت سیگنچر تأیید** می‌شود + آدرسِ `module+RVA` در لاگ دیباگ ثبت می‌شود.
+2. **اسکنر** صفحات `PAGE_EXECUTE_READ` و `PAGE_EXECUTE_WRITECOPY` را هم می‌بیند
+   (قبلاً فقط RWX)، region را به مرز image محدود می‌کند و نتیجهٔ خارج از
+   `zula.exe`/`acknex.dll` را معتبر نمی‌داند.
 3. **اسم منو:** `Fast Step` (و برند FAST STEP در سایدبار).
 4. لاگ‌های مربوطه در `C:\Users\Public\che2323at.log`:
    - `FastTrigger: signature OK @0x... - patching6xNOP`
@@ -161,4 +168,4 @@ Log lines (`C:\Users\Public\che2323at.log`):
 ## Stability fixes (crash / no-effect)
 1. **Shared `ReplaceAddress` split** — SpeedHack and FastKnife both scanned into ONE global pointer; whichever ran second overwrote it and **neither restored the patched bytes on disable** → NOP'd `mov eax,[ebp+97C]` left in game code → crash or broken movement. Now `ReplaceAddressSpeed` / `ReplaceAddressKnife`, each restored with the original bytes in the OFF branch (`0x8B 0x85 0x7C…` / `0x8B 0x85 0x14…`).
 2. **Removed raw triple-deref `ctrl`** in the entity loop (`*(BYTE*)(*(DWORD*)(*(DWORD*)(pent+4)+4)+0x10D)`) — read every frame, never used, AV when the pointer chain breaks (entity despawn/update). `die`/`DieCustom` kept: they use `readmem` (`ReadProcessMemory` → returns 0 on failure, no AV).
-3. Already in main: FastTrigger 12-byte verify + 2 s retry + `SafeSelfPatch`; ScanProc 2 s rate-limit; all WPM → `SafeSelfPatch`.
+3. Already in main: FastTrigger 12-byte verify + 2 s retry + `SafeSelfPatch`; ScanProc cache/rate-limit; all signature-based WPM → `SafeSelfPatch`.

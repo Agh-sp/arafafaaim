@@ -2017,7 +2017,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (norecoilptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CNoRecoil, ONAray, sizeof(ONAray), "NoRecoil");
 			norecoilptr = 2;
 		}
 
@@ -2025,7 +2025,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (norecoilptr == 1 || norecoilptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoRecoil), &NorecoilOFF, sizeof(NorecoilOFF), NULL); //SpeedHack
+			SafeSelfPatch(CNoRecoil, NorecoilOFF, sizeof(NorecoilOFF), "NoRecoil"); // restore
 			norecoilptr = 0;
 		}
 	}
@@ -2053,7 +2053,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (nospreadptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CNoSpread, ONAray, sizeof(ONAray), "NoSpread");
 			nospreadptr = 2;
 		}
 
@@ -2061,7 +2061,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (nospreadptr == 1 || nospreadptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoSpread), &NospreadOFF, sizeof(NospreadOFF), NULL);
+			SafeSelfPatch(CNoSpread, NospreadOFF, sizeof(NospreadOFF), "NoSpread");
 			nospreadptr = 0;
 		}
 	}
@@ -2087,7 +2087,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (FastTriggerptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CFastTrigger, ONAray, sizeof(ONAray), "FastTrigger");
 			FastTriggerptr = 2;
 		}
 
@@ -2095,7 +2095,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (FastTriggerptr == 1 || FastTriggerptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastTrigger), &FastTriggerOFF, sizeof(FastTriggerOFF), NULL);
+			SafeSelfPatch(CFastTrigger, FastTriggerOFF, sizeof(FastTriggerOFF), "FastTrigger");
 			FastTriggerptr = 0;
 		}
 	}
@@ -2121,7 +2121,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (BurstPistolptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CBurstPistol, ONAray, sizeof(ONAray), "BurstPistol");
 			BurstPistolptr = 2;
 		}
 
@@ -2129,7 +2129,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (BurstPistolptr == 1 || BurstPistolptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CBurstPistol), &BurstPistolOFF, sizeof(BurstPistolOFF), NULL);
+			SafeSelfPatch(CBurstPistol, BurstPistolOFF, sizeof(BurstPistolOFF), "BurstPistol");
 			BurstPistolptr = 0;
 		}
 	}
@@ -2158,7 +2158,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (fastswptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CFastWeapon, ONAray, sizeof(ONAray), "FastWeaponSwitch");
 			fastswptr = 2;
 		}
 
@@ -2166,7 +2166,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (fastswptr == 1 || fastswptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFastWeapon), &FastWeaponOFF, sizeof(FastWeaponOFF), NULL);
+			SafeSelfPatch(CFastWeapon, FastWeaponOFF, sizeof(FastWeaponOFF), "FastWeaponSwitch");
 			fastswptr = 0;
 		}
 	}
@@ -2194,8 +2194,8 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		if (spamptr == 1)
 		{
 			// تغییر مقادیر اسپم به مقادیر جدید
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam1), &NewSpamValue, sizeof(NewSpamValue), NULL);
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam2), &NewSpamValue, sizeof(NewSpamValue), NULL);
+			SafeSelfPatch(CSpam1, NewSpamValue, sizeof(NewSpamValue), "Spam");
+			SafeSelfPatch((void*)(uintptr_t)CSpam2, NewSpamValue, sizeof(NewSpamValue), "Spam");
 			spamptr = 2;
 		}
 	}
@@ -2203,8 +2203,8 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		if (spamptr == 1 || spamptr == 2)
 		{
 			// بازگرداندن مقادیر اصلی اسپم
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam1), &Spam1, sizeof(Spam1), NULL);
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CSpam2), &Spam2, sizeof(Spam2), NULL);
+			SafeSelfPatch(CSpam1, Spam1, sizeof(Spam1), "Spam");
+			SafeSelfPatch((void*)(uintptr_t)CSpam2, Spam2, sizeof(Spam2), "Spam");
 			spamptr = 0;
 		}
 	}
@@ -2230,7 +2230,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (afkptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &ONAray, sizeof(ONAray), NULL);
+			SafeSelfPatch(CAfk, ONAray, sizeof(ONAray), "AntiAFK");
 			afkptr = 2;
 		}
 
@@ -2239,7 +2239,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	{
 		if (afkptr == 1 || afkptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CAfk), &AfkOFF, sizeof(AfkOFF), NULL);
+			SafeSelfPatch(CAfk, AfkOFF, sizeof(AfkOFF), "AntiAFK");
 			afkptr = 0;
 		}
 	}
@@ -2265,7 +2265,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (noreloadptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &RapidSnip, sizeof(RapidSnip), NULL);
+			SafeSelfPatch(CNoReload, RapidSnip, sizeof(RapidSnip), "NoReload");
 			noreloadptr = 2;
 		}
 
@@ -2273,7 +2273,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (noreloadptr == 1 || noreloadptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CNoReload), &NoreloadOFF, sizeof(NoreloadOFF), NULL);
+			SafeSelfPatch(CNoReload, NoreloadOFF, sizeof(NoreloadOFF), "NoReload");
 			noreloadptr = 0;
 		}
 	}
@@ -2298,7 +2298,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 		}
 		if (fovptr == 1)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovON, sizeof(FovON), NULL);
+			SafeSelfPatch(CFov, FovON, sizeof(FovON), "Fov");
 			fovptr = 2;
 		}
 
@@ -2306,7 +2306,7 @@ HRESULT APIENTRY drawindexed(IDirect3DDevice9* pDevice, D3DPRIMITIVETYPE Type, I
 	else {
 		if (fovptr == 1 || fovptr == 2)
 		{
-			WriteProcessMemory(GetCurrentProcess(), (LPVOID)(CFov), &FovOFF, sizeof(FovOFF), NULL);
+			SafeSelfPatch(CFov, FovOFF, sizeof(FovOFF), "Fov");
 			fovptr = 0;
 		}
 	}
@@ -2539,10 +2539,14 @@ void DbgLog(const std::string& message)
 
 void DbgHeader()
 {
-	char b[720];
+	char b[1024];
 	HMODULE zula = GetModuleHandleA(NULL);
 	HMODULE anet = GetModuleHandleA("ANet.dll");
 	HMODULE d3 = GetModuleHandleA("d3d9.dll");
+	ScanModuleInfo zulaInfo;
+	ScanModuleInfo acknexInfo;
+	const bool zulaOk = GetKnownModuleInfo(zula, "zula.exe", zulaInfo);
+	const bool acknexOk = GetKnownModuleInfo((HMODULE)AckBase, "acknex.dll", acknexInfo);
 	uint32_t m1 = AckBase ? ReadU32Safe(AckBase + 0x243F8C) : 0;
 	uint32_t m2 = AckBase ? ReadU32Safe(AckBase + 0x246FF4) : 0;
 	int eCt = GetProcAddress((HMODULE)AckBase, "c_trace") ? 1 : 0;
@@ -2550,8 +2554,10 @@ void DbgHeader()
 	int eEn = GetProcAddress((HMODULE)AckBase, "ent_next") ? 1 : 0;
 	int eGv = GetProcAddress((HMODULE)AckBase, "engine_getvar") ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"HEADER name=Depapex ver=168 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
-		GetCurrentProcessId(), (void*)zula, (void*)AckBase, (void*)anet, (void*)d3,
+		"HEADER name=Depapex ver=168 pid=%lu zula=%p zula_size=0x%lX acknex=%p acknex_size=0x%lX ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
+		GetCurrentProcessId(), (void*)zula,
+		(unsigned long)(zulaOk ? zulaInfo.size : 0), (void*)AckBase,
+		(unsigned long)(acknexOk ? acknexInfo.size : 0), (void*)anet, (void*)d3,
 		(void*)(uintptr_t)m1, (void*)(uintptr_t)m2, eCt, eVb, eEn, eGv,
 		(unsigned long)g_inmatch);
 	DbgLog(b);
@@ -2605,10 +2611,119 @@ void LogAobOnce(const char* name, char* addr)
 	static int nSeen = 0;
 	for (int i = 0; i < nSeen; i++) if (seen[i] == name) return;
 	if (nSeen < 48) seen[nSeen++] = name;
-	char b[192];
-	if (addr) snprintf(b, sizeof(b), "AoB %-16s = 0x%p", name, (void*)addr);
-	else      snprintf(b, sizeof(b), "AoB %-16s = NOT-FOUND", name);
+
+	char b[384];
+	if (!addr)
+	{
+		snprintf(b, sizeof(b), "AoB %-16s = NOT-FOUND", name);
+	}
+	else
+	{
+		ScanModuleInfo module;
+		if (GetKnownModuleForAddress(addr, 1, module))
+		{
+			const uintptr_t rva = reinterpret_cast<uintptr_t>(addr) - module.base;
+			snprintf(b, sizeof(b),
+				"AoB %-16s = 0x%p module=%s RVA=0x%lX base=0x%p image=0x%lX",
+				name, (void*)addr, module.name, (unsigned long)rva,
+				(void*)module.base, (unsigned long)module.size);
+		}
+		else
+		{
+			// Keep an address in the log for diagnosis, but make it explicit that
+			// it is not a patchable match.  Never silently label it as an AoB hit.
+			snprintf(b, sizeof(b), "AoB %-16s = INVALID address=0x%p module=UNKNOWN", name, (void*)addr);
+		}
+	}
 	DbgLog(b);
+}
+
+// Fail-closed patch primitive for all AoB sites.  A scanner result is useful
+// only when the complete write range is still inside a known PE image and a
+// committed memory region.  Protection is changed only for the write and the
+// bytes are read back before reporting success.
+bool SafeSelfPatch(void* address, const void* bytes, SIZE_T size, const char* feature)
+{
+	const char* label = feature ? feature : "unknown";
+	if (!address || !bytes || size == 0 || size > 0x1000)
+	{
+		char line[192];
+		snprintf(line, sizeof(line), "PATCH %s rejected: invalid arguments", label);
+		DbgLog(line);
+		return false;
+	}
+
+	ScanModuleInfo module;
+	if (!GetKnownModuleForAddress(address, size, module))
+	{
+		char line[256];
+		snprintf(line, sizeof(line), "PATCH %s rejected: address=0x%p outside zula.exe/acknex.dll",
+			label, address);
+		DbgLog(line);
+		return false;
+	}
+
+	const uintptr_t begin = reinterpret_cast<uintptr_t>(address);
+	if (size > (std::numeric_limits<uintptr_t>::max)() - begin)
+		return false;
+	const uintptr_t end = begin + static_cast<uintptr_t>(size);
+
+	MEMORY_BASIC_INFORMATION mbi = {};
+	if (VirtualQuery(address, &mbi, sizeof(mbi)) != sizeof(mbi))
+	{
+		char line[192];
+		snprintf(line, sizeof(line), "PATCH %s rejected: VirtualQuery failed @0x%p", label, address);
+		DbgLog(line);
+		return false;
+	}
+
+	const uintptr_t regionBegin = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+	const uintptr_t regionSize = static_cast<uintptr_t>(mbi.RegionSize);
+	const uintptr_t regionEnd = (regionSize <= (std::numeric_limits<uintptr_t>::max)() - regionBegin)
+		? regionBegin + regionSize : 0;
+	const DWORD protection = mbi.Protect & 0xFF;
+	if (mbi.State != MEM_COMMIT || (mbi.Protect & PAGE_GUARD) || protection == PAGE_NOACCESS ||
+		protection == 0 || regionEnd == 0 || begin < regionBegin || end > regionEnd)
+	{
+		char line[256];
+		snprintf(line, sizeof(line), "PATCH %s rejected: memory range is not one committed region @0x%p",
+			label, address);
+		DbgLog(line);
+		return false;
+	}
+
+	DWORD oldProtection = 0;
+	if (!VirtualProtect(address, size, PAGE_EXECUTE_READWRITE, &oldProtection))
+	{
+		char line[192];
+		snprintf(line, sizeof(line), "PATCH %s rejected: VirtualProtect failed @0x%p", label, address);
+		DbgLog(line);
+		return false;
+	}
+
+	SIZE_T written = 0;
+	const BOOL writeOk = WriteProcessMemory(GetCurrentProcess(), address, bytes, size, &written);
+	FlushInstructionCache(GetCurrentProcess(), address, size);
+	DWORD restoreProtection = 0;
+	const BOOL restoreOk = VirtualProtect(address, size, oldProtection, &restoreProtection);
+
+	std::vector<BYTE> actual(size);
+	SIZE_T read = 0;
+	const BOOL readOk = ReadProcessMemory(GetCurrentProcess(), address, actual.data(), size, &read);
+	const bool verified = writeOk && written == size && restoreOk && readOk && read == size &&
+		memcmp(actual.data(), bytes, size) == 0;
+	if (!verified)
+	{
+		char line[320];
+		snprintf(line, sizeof(line),
+			"PATCH %s failed: write=%d/%lu restore=%d verify=%d module=%s RVA=0x%lX",
+			label, writeOk ? 1 : 0, (unsigned long)written, restoreOk ? 1 : 0,
+			verified ? 1 : 0, module.name,
+			(unsigned long)(begin - module.base));
+		DbgLog(line);
+		return false;
+	}
+	return true;
 }
 
 // #140: IAT خودمان را با حقیقتِ داخلِ بازی پر می‌کنیم. کمینجکت (درایورِ walk-free،
