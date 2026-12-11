@@ -215,7 +215,7 @@ const char* radarColors[3] = { "Magenta", "Cyan", "Yellow" };
 int radarPrimaryColor = 0;
 int radarSecondaryColor = 0;
 const char* box[3] = { "2D", "3D", "Corner" };
-const char* bones[3] = { "Head", "Body", "Foot" };
+const char* bones[3] = { "Head", "Neck", "Body" }; // #166: مطابق z_offset واقعی تو کد
 const char* radars[2] = { "Square", "Circle" };
 int radartype = 0;
 
@@ -600,35 +600,43 @@ void HmenuRender() {
 		ImGui::Checkbox("ESP Antenna", &EspAntenna);
 		
 		ImGui::Combo("RDR_Type", &radartype, radars, IM_ARRAYSIZE(radars));
-		if (ImGui::Combo("Team", &currentHexesT, Hexteams, IM_ARRAYSIZE(Hexteams))) {
-			Zula = (currentHexesT == 0 || currentHexesT == 1);
-			Gladyo = (currentHexesT == 0 || currentHexesT == 2);
-		}
+		if (ImGui::Combo("Team", &currentHexesT, Hexteams, IM_ARRAYSIZE(Hexteams))) RefreshTeamFilter();
+		if (ImGui::Combo("My Team", &currentMyTeam, MyTeamNames, IM_ARRAYSIZE(MyTeamNames))) RefreshTeamFilter();
+		ImGui::Checkbox("Enemy Only", &EnemyOnly); // #165
+		ImGui::Checkbox("Include Unknown Models", &IncludeUnknown); // #165
+		const int myTeamNow = GetEffectiveMyTeam();
+		ImGui::TextDisabled("Targeting: %s", myTeamNow == TEAM_ZULA ? "Zula (enemy: Gladio)" : myTeamNow == TEAM_GLADIO ? "Gladio (enemy: Zula)" : "unknown - set My Team");
 	}
 	if (HexSettings::Tab == 2) // Aimbot Tab
 	{
 		ImGui::Separator();
 		ImGui::Checkbox("Enable Aimbot", &Aimbot);
 		ImGui::Combo("Aim Key", &selectedItem, aimkey, IM_ARRAYSIZE(aimkey));
-		ImGui::Combo("Aim Bone", &aimbone, bones, IM_ARRAYSIZE(bones));
+		ImGui::Combo("Aim Position", &aimbone, bones, IM_ARRAYSIZE(bones));
 		ImGui::Spacing();
-		ImGui::Checkbox("Circle Fov", &circlefov);
+		ImGui::Checkbox("Draw Aim FOV", &circlefov);
 		ImGui::ColorEdit4("Circle Fov", (float*)&circlecolor, ImGuiColorEditFlags_NoInputs);
 		ImGui::SliderFloat("Aim FOV", &aimfov, 0, 360);
-		ImGui::SliderFloat("Smooth", &aimsmooth, 0.300, 5);
+		ImGui::SliderFloat("Aim Smooth", &aimsmooth, 1.0f, 10.0f); // #166: دیگه زیر ۱ اورشوت نمیدهد
 		ImGui::Checkbox("Enable Distance Limit", &distanceLimitEnabled);
 		if (distanceLimitEnabled)
 		{
-			ImGui::SliderFloat("Max Aimbot Distance", &maxAimbotDistance, 10.0f, 500.0f, "%.1f");
+			ImGui::SliderFloat("Max Distance", &maxAimbotDistance, 10.0f, 500.0f, "%.1f");
 		}
 		ImGui::Checkbox("Visible Check", &visiblecheck); // #157
-		ImGui::Checkbox("Auto Lock", &AutoLock); // #158: بدون کلید — روی هدف قفل می‌کند
-		ImGui::Checkbox("Auto Fire", &AutoFire); // #158: شلیک خودکار به هدفِ قفل‌شده
-		ImGui::Checkbox("Silent Aim", &SilentAim); // #164: حالتِ آزمایشی — اگر نشانگر نچرخید بگو تا اصلاح کنم
-		if (ImGui::Combo("Aim Team", &currentAimTeam, Hexteams, IM_ARRAYSIZE(Hexteams))) {
-			AimZula = (currentAimTeam == 0 || currentAimTeam == 1);
-			AimGladyo = (currentAimTeam == 0 || currentAimTeam == 2);
+		ImGui::Combo("Aim Priority", &aimPriority, AimPriorityNames, IM_ARRAYSIZE(AimPriorityNames)); // #166
+		ImGui::Checkbox("Ignore Passable Objects", &IgnorePassable); // #166
+		ImGui::SliderFloat("Lock Tolerance (px)", &aimLockTolerance, 2.f, 60.f); // #166
+		if (ImGui::Checkbox("Aim Full (lock + fast fire)", &AimFull)) { // #165
+			if (AimFull) { Aimbot = true; AutoLock = true; AutoFire = true; RefreshTeamFilter(); }
+			DbgLog(AimFull ? "EVT: aim-full ON" : "EVT: aim-full OFF");
 		}
+		ImGui::SliderInt("Fire Delay (ms)", &AimFullFireMs, 15, 250); // #165
+		ImGui::TextDisabled("Aim Full: no Aim Key, no Visible Check, Smooth = 1.0");
+		ImGui::Checkbox("Auto Lock", &AutoLock);
+		ImGui::Checkbox("Auto Shoot", &AutoFire);
+		ImGui::Checkbox("Silent Aimbxt (no crosshair move)", &SilentAim); // #166: زاویه مینویسد، شکست → برگشت به ماوس
+		if (ImGui::Combo("Aim Team", &currentAimTeam, Hexteams, IM_ARRAYSIZE(Hexteams))) RefreshTeamFilter();
 	}
 	if (HexSettings::Tab == 3) // Misc Tab
 	{
@@ -643,6 +651,10 @@ void HmenuRender() {
 			DbgLog(g_dbgLog ? "EVT: debug-log ON" : "EVT: debug-log OFF");
 			if (g_dbgLog) DbgSnapshot(); // لحظهٔ روشن کردن — اولین SNAP همان لحظه
 		}
+		ImGui::Checkbox("Entity List (dump to text)", &EntityListLog); // #165
+		ImGui::SameLine();
+		if (ImGui::Button("Reload characters.txt")) ReloadCharacterOverrides();
+		ImGui::TextDisabled("entity_list.txt + characters.txt next to the game exe");
 		ImGui::Columns(1);  // بازگشت به حالت تک‌ستونی
 	}
 	if (HexSettings::Tab == 4) {
