@@ -422,6 +422,35 @@ static var SafeTrace(VECTOR* a, VECTOR* b, var mode)
 	__except (1) { return 1; } // خطا = «دیده نمی‌شود» — محافظه‌کارانه aim رد می‌شود
 }
 
+// #168 (از PR #165): c_trace به خودِ مدل هدف هم مثبت میدهد، پس «برخورد» همیشه یعنی
+// «دیده نمی‌شود» نیست. اگه برخورد شد، یک بار دیگر تا ۳۰cm پیش از هدف trace میکنیم
+// تا برخورد با خودِ هدف از برخورد با دیوار جدا شود. واحدها cm*1024.
+static var g_dbgTrace1 = -1, g_dbgTrace2 = -1;
+static bool TraceVisible(VECTOR* from, VECTOR* target, var mode)
+{
+	if (!from || !target) { g_dbgTrace1 = g_dbgTrace2 = 1; return false; }
+	const var first = SafeTrace(from, target, mode);
+	g_dbgTrace1 = first;
+	g_dbgTrace2 = -1;
+	if (first <= 0) return true;
+
+	const double dx = (double)target->x - (double)from->x;
+	const double dy = (double)target->y - (double)from->y;
+	const double dz = (double)target->z - (double)from->z;
+	const double length = sqrt(dx * dx + dy * dy + dz * dz);
+	if (length <= 1.0) return false;
+	const double backoff = (length * 0.25 < 30.0 * 1024.0) ? length * 0.25 : 30.0 * 1024.0;
+	const double scale = (length - backoff) / length;
+	VECTOR stop = {
+		(var)(from->x + dx * scale),
+		(var)(from->y + dy * scale),
+		(var)(from->z + dz * scale)
+	};
+	const var second = SafeTrace(from, &stop, mode);
+	g_dbgTrace2 = second;
+	return second <= 0;
+}
+
 struct HEXXModelPlayer2
 {
 	D3DXVECTOR3 Player;
@@ -1072,7 +1101,7 @@ static void CollectAimTarget(uint32_t entity, const Vector& localPos,
         VECTOR dst = headBone;
         var mode = IGNORE_ME | IGNORE_SPRITES | NOFOG;
         if (IgnorePassable) mode |= IGNORE_PASSABLE;
-        if (SafeTrace(&src, &dst, mode) > 0) return;
+        if (!TraceVisible(&src, &dst, mode)) return;
     }
 
     constexpr float kBoneToWorld = 0.0009765625f; // 1/1024
@@ -1932,7 +1961,7 @@ HRESULT APIENTRY presentt(IDirect3DDevice9* pDevice, const RECT* pSourceRect, co
 			double begMs = toMs(q2, q3, qf) - lpMs; // #149: بیرونِ loop (ImGui::Begin/End + رادار)
 			double othMs = (lpMs - g_tNextMs) - (g_tHkMs + g_tFtMs + g_tStMs + g_tVqMs + g_tComMs + g_tPlayMs); // #149: باید ≈0 شود
 			snprintf(tl, sizeof(tl),
-				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=167",
+				"FPS-timing: total=%.1f misc=%.1f menu=%.1f loop=%.1f imgui=%.1f orig=%.1f ents=%d menuOpen=%d inm=%lu nxt=%.1f body=%.1f lp=%.1f beg=%.1f hk=%.1f feat=%.1f st=%.1f vq=%.1f com=%.1f play=%.1f bone=%.1f pents=%d oth=%.1f frm=%.1f drw=%.1f end=%.1f pres=%.1f wh=%d nm=%d ver=168",
 				toMs(q0, q5, qf), toMs(q0, q1, qf), toMs(q1, q2, qf),
 				toMs(q2, q3, qf), toMs(q3, q4, qf), toMs(q4, q5, qf),
 				g_loopEnts, ShowMenu ? 1 : 0, (unsigned long)g_inmatch,
@@ -2521,7 +2550,7 @@ void DbgHeader()
 	int eEn = GetProcAddress((HMODULE)AckBase, "ent_next") ? 1 : 0;
 	int eGv = GetProcAddress((HMODULE)AckBase, "engine_getvar") ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"HEADER name=Depapex ver=167 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
+		"HEADER name=Depapex ver=168 pid=%lu zula=%p acknex=%p ANet=%p d3d9=%p mtx1=%p mtx2=%p exp(c_trace=%d vec_for_bone=%d ent_next=%d engine_getvar=%d) inm=%lu",
 		GetCurrentProcessId(), (void*)zula, (void*)AckBase, (void*)anet, (void*)d3,
 		(void*)(uintptr_t)m1, (void*)(uintptr_t)m2, eCt, eVb, eEn, eGv,
 		(unsigned long)g_inmatch);
@@ -2538,11 +2567,12 @@ void DbgSnapshot()
 	uint32_t mp = AckBase ? ReadU32Safe(AckBase + 0x243F8C) : 0;
 	int mok = (mp && IsMemReadable((const void*)mp, sizeof(D3DXMATRIX))) ? 1 : 0;
 	snprintf(b, sizeof(b),
-		"SNAP ver=167 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
+		"SNAP ver=168 inm=%lu menu=%d lp=0x%X pos=(%.0f,%.0f,%.0f) ents=%d players=%d alive=%d boxes=%d trace=%d vis=%d tr1=%ld tr2=%ld locks=%d fires=%d mtx=%d vpx=%u vpy=%u frm=%.1f pres=%.1f",
 		(unsigned long)g_inmatch, ShowMenu ? 1 : 0, lp, lv.x, lv.y, lv.z,
-		g_loopEnts, g_pEnts, g_dbgAlive, g_dbgBox, g_dbgTrace, g_dbgVis, g_dbgLock, g_dbgFire,
+		g_loopEnts, g_pEnts, g_dbgAlive, g_dbgBox, g_dbgTrace, g_dbgVis, g_dbgTrace1, g_dbgTrace2, g_dbgLock, g_dbgFire,
 		mok, (unsigned)g_ViewPort.Width, (unsigned)g_ViewPort.Height, g_dbgFrm, g_dbgPres);
 	DbgLog(b);
+	g_dbgTrace1 = g_dbgTrace2 = -1;
 	g_dbgAlive = g_dbgBox = g_dbgTrace = g_dbgVis = g_dbgLock = g_dbgFire = 0;
 }
 

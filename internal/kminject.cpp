@@ -1305,7 +1305,7 @@ int wmain(int argc, wchar_t** argv)
     SetConsoleTitleW(L"Depapex // internal loader");
     printf("============================================\n");
     printf(" Depapex  //  internal loader (kernel path)\n");
-    printf(" build 167\n");
+    printf(" build 168\n");
     printf("============================================\n");
     JLogf("log file: %s", g_logPath);
 
